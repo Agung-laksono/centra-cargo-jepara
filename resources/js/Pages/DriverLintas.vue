@@ -573,9 +573,10 @@ const formatRupiah = (angka) => {
 // ==========================================
 import { router } from '@inertiajs/vue3';
 import { useEcho } from '@/Composables/useEcho';
+import { useDriverPartnershipSync, getPartnershipStatusMeta } from '@/Composables/useDriverPartnershipSync';
 const { getEcho } = useEcho();
+const { startSync, stopSync, reloadDriverPageProps } = useDriverPartnershipSync();
 const partnershipNotification = ref(null);
-let driverPageEchoChannel = null;
 
 const playDriverBeep = (isSuccess = true) => {
     try {
@@ -592,32 +593,26 @@ const playDriverBeep = (isSuccess = true) => {
     } catch (e) {}
 };
 
+const handlePartnershipStatus = (e) => {
+    if (navigator.vibrate) navigator.vibrate([200, 100, 200, 100, 300]);
+    playDriverBeep(e.status === 'ACTIVE');
+
+    const meta = getPartnershipStatusMeta(e.status);
+    partnershipNotification.value = {
+        status: e.status,
+        title: meta.title,
+        message: e.message || meta.buildMessage(e.expeditionName || 'Ekspedisi'),
+    };
+
+    setTimeout(() => {
+        reloadDriverPageProps();
+    }, 1500);
+};
+
 const setupDriverPageEcho = () => {
     const echo = getEcho();
     const user = usePage().props.auth?.user;
     if (!echo || !user) return;
-
-    driverPageEchoChannel = echo.channel(`user.${user.id}`);
-
-    const handlePartnershipStatus = (e) => {
-        if (navigator.vibrate) navigator.vibrate([200, 100, 200, 100, 300]);
-        playDriverBeep(e.status === 'ACTIVE');
-
-        partnershipNotification.value = {
-            status: e.status,
-            title: e.status === 'ACTIVE' ? 'Kemitraan Disetujui! 🎉' : 'Permohonan Kemitraan Ditolak',
-            message: e.message || (e.status === 'ACTIVE' 
-                ? `Selamat! Anda telah disetujui sebagai Mitra Aktif di ${e.expeditionName || 'Ekspedisi'}.`
-                : `Permohonan kemitraan Anda di ${e.expeditionName || 'Ekspedisi'} telah ditolak.`),
-        };
-
-        setTimeout(() => {
-            router.reload({ preserveScroll: true });
-        }, 1500);
-    };
-
-    driverPageEchoChannel.listen('.partnership.status_updated', handlePartnershipStatus);
-    driverPageEchoChannel.listen('partnership.status_updated', handlePartnershipStatus);
 
     // Channel Manifest Realtime untuk Tugas Antaran Supir Lintas
     if (props.manifest?.id) {
@@ -644,14 +639,14 @@ const setupDriverPageEcho = () => {
 
 onMounted(() => {
     setupDriverPageEcho();
+    startSync({ onStatusChanged: handlePartnershipStatus });
 });
 
 onUnmounted(() => {
+    stopSync();
     try {
         const echo = getEcho();
-        const user = usePage().props.auth?.user;
-        if (echo && user) {
-            echo.leave(`user.${user.id}`);
+        if (echo) {
             if (props.manifest?.id) {
                 echo.leave(`manifest.${props.manifest.id}`);
             }
@@ -1458,9 +1453,9 @@ onUnmounted(() => {
             <div class="bg-white rounded-3xl p-6 max-w-sm w-full text-center shadow-2xl border border-gray-100 ring-1 ring-black/5">
                 <div 
                     class="w-16 h-16 rounded-2xl mx-auto flex items-center justify-center text-3xl mb-4 shadow-lg"
-                    :class="partnershipNotification.status === 'ACTIVE' ? 'bg-emerald-500 text-white shadow-emerald-500/30' : 'bg-rose-500 text-white shadow-rose-500/30'"
+                    :class="partnershipNotification.status === 'ACTIVE' ? 'bg-emerald-500 text-white shadow-emerald-500/30' : (partnershipNotification.status === 'REJECTED' ? 'bg-rose-500 text-white shadow-rose-500/30' : 'bg-amber-500 text-white shadow-amber-500/30')"
                 >
-                    <i :class="partnershipNotification.status === 'ACTIVE' ? 'ri-checkbox-circle-fill' : 'ri-close-circle-fill'"></i>
+                    <i :class="partnershipNotification.status === 'ACTIVE' ? 'ri-checkbox-circle-fill' : (partnershipNotification.status === 'REJECTED' ? 'ri-close-circle-fill' : 'ri-pause-circle-fill')"></i>
                 </div>
                 <h3 class="text-lg font-black text-gray-900 mb-1.5">{{ partnershipNotification.title }}</h3>
                 <p class="text-xs text-gray-600 leading-relaxed mb-6">{{ partnershipNotification.message }}</p>

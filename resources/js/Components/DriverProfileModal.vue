@@ -1,8 +1,8 @@
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue';
-import { router, usePage } from '@inertiajs/vue3';
+import { ref, computed, onMounted, watch } from 'vue';
+import { usePage } from '@inertiajs/vue3';
 import axios from 'axios';
-import { useEcho } from '@/Composables/useEcho';
+import { useDriverPartnershipSync } from '@/Composables/useDriverPartnershipSync';
 import { useBiometricAuth } from '@/Composables/useBiometricAuth';
 import BarcodeScanner from '@/Components/BarcodeScanner.vue';
 import { BarcodeScanner as NativeBarcodeScanner, BarcodeFormat } from '@capacitor-mlkit/barcode-scanning';
@@ -33,22 +33,16 @@ const driverName = computed(() => {
     return props.manifest?.driver_name || currentUser.value?.name || 'Supir Cargo';
 });
 
-const driverProfile = ref(null);
-
-const driverPhone = computed(() => {
-    return props.manifest?.driver_phone || driverProfile.value?.phone || currentUser.value?.phone || 'Belum diisi';
-});
-
-const vehicleName = computed(() => {
-    return props.manifest?.vehicle_name || driverProfile.value?.vehicle_name || 'Armada Standar';
+const activeExpeditionName = computed(() => {
+    if (props.manifest?.expedition_name) return props.manifest.expedition_name;
+    if (partnerships.value.length > 0) {
+        return activePartnerships.value[0]?.name || null;
+    }
+    return currentUser.value?.expedition?.name || page.props.company?.name || null;
 });
 
 const expeditionName = computed(() => {
-    return props.manifest?.expedition_name || currentUser.value?.expedition?.name || page.props.company?.name || 'Ekspedisi Kemitraan';
-});
-
-const activeExpeditionName = computed(() => {
-    return props.manifest?.expedition_name || currentUser.value?.expedition?.name || page.props.company?.name || null;
+    return activeExpeditionName.value || 'Belum ada mitra aktif';
 });
 
 const activePartnerships = computed(() => {
@@ -79,89 +73,54 @@ const {
 
 const biometricMsg = ref(null);
 
-// Handshake & Kemitraan Ekspedisi
-const partnerships = ref([]);
-const isLoadingPartnerships = ref(false);
+const driverPhone = computed(() => {
+    return props.manifest?.driver_phone || driverProfile.value?.phone || currentUser.value?.phone || 'Belum diisi';
+});
+
+const vehicleName = computed(() => {
+    return props.manifest?.vehicle_name || driverProfile.value?.vehicle_name || 'Armada Standar';
+});
+
+// Handshake & Kemitraan Ekspedisi (shared sync dengan halaman utama supir)
+const {
+    partnerships,
+    driverProfile,
+    isLoadingPartnerships,
+    latestStatusEvent,
+    fetchPartnerships,
+    setModalOpen,
+} = useDriverPartnershipSync();
+
 const isHandshakeScannerOpen = ref(false);
 const showManualInput = ref(false);
 const manualTokenInput = ref('');
 const isSubmittingHandshake = ref(false);
 const handshakeMsg = ref(null);
 
-const { getEcho } = useEcho();
-let driverEchoChannel = null;
+watch(latestStatusEvent, (event) => {
+    if (!event || !props.show) return;
 
-const fetchPartnerships = async () => {
-    if (!currentUser.value) return;
+    const type = event.status === 'ACTIVE'
+        ? 'success'
+        : (event.status === 'REJECTED' ? 'error' : 'pending');
 
-    try {
-        isLoadingPartnerships.value = true;
-        const res = await axios.get('/api/driver/partnerships');
-        if (res.data) {
-            if (Array.isArray(res.data.partnerships)) {
-                partnerships.value = res.data.partnerships;
-            }
-            if (res.data.driver) {
-                driverProfile.value = res.data.driver;
-            }
-        }
-    } catch (e) {
-        console.warn('Gagal memuat daftar kemitraan ekspedisi:', e);
-    } finally {
-        isLoadingPartnerships.value = false;
-    }
-};
-
-const setupDriverEcho = () => {
-    cleanupDriverEcho();
-    const echo = getEcho();
-    if (!echo || !currentUser.value) return;
-
-    const channelName = `user.${currentUser.value.id}`;
-    driverEchoChannel = echo.channel(channelName);
-
-    const handleStatusUpdate = (e) => {
-        if (navigator.vibrate) navigator.vibrate([200, 100, 200, 100, 300]);
-
-        handshakeMsg.value = {
-            type: e.status === 'ACTIVE' ? 'success' : 'pending',
-            text: e.message || 'Status kemitraan armada telah diperbarui!'
-        };
-
-        fetchPartnerships();
-        setTimeout(() => {
-            if (handshakeMsg.value?.text === e.message) {
-                handshakeMsg.value = null;
-            }
-        }, 7000);
+    handshakeMsg.value = {
+        type,
+        text: event.message || 'Status kemitraan armada telah diperbarui!',
     };
 
-    driverEchoChannel.listen('.partnership.status_updated', handleStatusUpdate);
-    driverEchoChannel.listen('partnership.status_updated', handleStatusUpdate);
-};
-
-const cleanupDriverEcho = () => {
-    if (driverEchoChannel) {
-        try {
-            driverEchoChannel.stopListening('.partnership.status_updated');
-            driverEchoChannel.stopListening('partnership.status_updated');
-        } catch (err) {}
-        driverEchoChannel = null;
-    }
-};
-
-watch(() => props.show, (isOpen) => {
-    if (isOpen) {
-        fetchPartnerships();
-        setupDriverEcho();
-    } else {
-        showLogoutConfirm.value = false;
-        cleanupDriverEcho();
-    }
+    setTimeout(() => {
+        if (handshakeMsg.value?.text === event.message) {
+            handshakeMsg.value = null;
+        }
+    }, 7000);
 });
 
-onBeforeUnmount(() => {
-    cleanupDriverEcho();
+watch(() => props.show, (isOpen) => {
+    setModalOpen(isOpen);
+    if (!isOpen) {
+        showLogoutConfirm.value = false;
+    }
 });
 
 const handleConnectHandshake = async (tokenCode) => {
@@ -185,7 +144,7 @@ const handleConnectHandshake = async (tokenCode) => {
             isHandshakeScannerOpen.value = false;
             manualTokenInput.value = '';
             showManualInput.value = false;
-            await fetchPartnerships();
+            await fetchPartnerships({ detectChanges: false, silent: true });
             setTimeout(() => { handshakeMsg.value = null; }, 6000);
         } else {
             handshakeMsg.value = { type: 'error', text: res.data.message || 'Gagal menghubungkan kemitraan.' };
@@ -253,7 +212,6 @@ const onHandshakeQrScanned = (scannedText) => {
 onMounted(async () => {
     await checkBiometricSupport();
     await loadBiometricDevice();
-    await fetchPartnerships();
 });
 
 const handleActivateBiometric = async () => {
