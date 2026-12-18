@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
+use Inertia\Testing\AssertableInertia as Assert;
 use Mockery;
 use Tests\TestCase;
 
@@ -92,6 +93,17 @@ class SystemUpdateTest extends TestCase
         $this->assertSame('Agung-laksono/centra-cargo-jepara', Setting::getPlatformValue('github_repo'));
         $this->assertSame('main', Setting::getPlatformValue('github_branch'));
 
+        $this->actingAs($superAdmin)
+            ->get(route('settings.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Settings/Index')
+                ->where('github.repo', 'Agung-laksono/centra-cargo-jepara')
+                ->where('github.branch', 'main')
+                ->where('github.is_saved', true)
+                ->where('github.has_token', true)
+            );
+
         $storedToken = Setting::getPlatformValue('github_token');
         $this->assertNotNull($storedToken);
         $this->assertNotSame('ghp_super_secret_token', $storedToken);
@@ -145,8 +157,26 @@ class SystemUpdateTest extends TestCase
                 'short_sha' => '1111111',
                 'short_local_sha' => '2222222',
                 'is_up_to_date' => false,
+                'is_saved' => true,
+                'has_token' => true,
             ])
             ->assertJsonCount(5, 'recent_commits');
+
+        // Cek bahwa repo, branch, dan token terenkripsi otomatis tersimpan di database saat check berhasil
+        $this->assertSame('Agung-laksono/centra-cargo-jepara', Setting::getPlatformValue('github_repo'));
+        $this->assertSame('main', Setting::getPlatformValue('github_branch'));
+
+        $this->actingAs($superAdmin)
+            ->get(route('settings.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Settings/Index')
+                ->where('github.repo', 'Agung-laksono/centra-cargo-jepara')
+                ->where('github.branch', 'main')
+                ->where('github.is_saved', true)
+                ->where('github.has_token', true)
+            );
+        $this->assertSame('ghp_inline_override', Crypt::decryptString((string) Setting::getPlatformValue('github_token')));
 
         $recentCommits = $response->json('recent_commits');
         $this->assertTrue($recentCommits[0]['is_latest']);

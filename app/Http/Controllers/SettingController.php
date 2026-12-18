@@ -74,11 +74,17 @@ class SettingController extends Controller
             ->whereIn('key', ['github_repo', 'github_branch', 'system_current_sha', 'github_token'])
             ->pluck('value', 'key')->toArray();
 
+        $savedRepo = $githubSettings['github_repo'] ?? '';
+        $configRepo = (string) config('services.github.repo', '');
+        $detectedRepo = $isSuperAdmin ? app(\App\Services\UpdateService::class)->detectDefaultRepo() : null;
+
         $githubData = $isSuperAdmin ? [
-            'repo' => $githubSettings['github_repo'] ?? config('services.github.repo', ''),
+            'repo' => $savedRepo ?: ($configRepo ?: ($detectedRepo ?? '')),
             'branch' => $githubSettings['github_branch'] ?? config('services.github.branch', 'main'),
             'current_sha' => $githubSettings['system_current_sha'] ?? null,
             'has_token' => !empty($githubSettings['github_token']) || !empty(config('services.github.token')),
+            'is_saved' => !empty($savedRepo),
+            'detected_repo' => $detectedRepo,
         ] : null;
 
         // 4. Ambil konfigurasi Integrasi Real-time (Pusher / Reverb)

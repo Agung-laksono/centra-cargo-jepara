@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onUnmounted } from 'vue';
+import { ref, computed, watch, onUnmounted } from 'vue';
 import { useForm, router, Link } from '@inertiajs/vue3';
 import AdminLayout from '@/Layouts/AdminLayout.vue';
 import InputError from '@/Components/InputError.vue';
@@ -14,7 +14,7 @@ const props = defineProps({
     expeditions: { type: Array, default: () => [] },
     roles: Array,
     warehouses: Array,
-    github: { type: Object, default: () => ({ repo: '', branch: 'main', current_sha: null, has_token: false }) },
+    github: { type: Object, default: () => ({ repo: '', branch: 'main', current_sha: null, has_token: false, is_saved: false, detected_repo: null }) },
     integration: { type: Object, default: () => null },
     backups: { type: Array, default: () => [] },
 });
@@ -339,11 +339,24 @@ const deleteWarehouse = (warehouse) => {
 // PEMBARUAN SISTEM DARI GITHUB (MANUAL SYNC)
 // ==========================================
 const githubConfig = ref({
-    repo: props.github?.repo || '',
+    repo: props.github?.repo || props.github?.detected_repo || '',
     branch: props.github?.branch || 'main',
     token: '',
 });
 const hasSavedToken = ref(Boolean(props.github?.has_token));
+const isRepoSaved = ref(Boolean(props.github?.is_saved));
+
+watch(() => props.github, (nextGithub) => {
+    if (!nextGithub) return;
+    if (nextGithub.repo && !githubConfig.value.repo) {
+        githubConfig.value.repo = nextGithub.repo;
+    }
+    if (nextGithub.branch && !githubConfig.value.branch) {
+        githubConfig.value.branch = nextGithub.branch;
+    }
+    hasSavedToken.value = Boolean(nextGithub.has_token);
+    isRepoSaved.value = Boolean(nextGithub.is_saved);
+}, { deep: true });
 
 const isSavingConfig = ref(false);
 const saveConfigSuccess = ref(false);
@@ -388,6 +401,7 @@ const saveGithubConfig = async () => {
         if (typeof res.data?.has_token === 'boolean') {
             hasSavedToken.value = res.data.has_token;
         }
+        isRepoSaved.value = true;
         githubConfig.value.token = '';
         saveConfigSuccess.value = true;
         setTimeout(() => { saveConfigSuccess.value = false; }, 3000);
@@ -418,6 +432,15 @@ const checkUpdate = async () => {
         }
         if (response.data?.repo) {
             githubConfig.value.repo = response.data.repo;
+        }
+        if (response.data?.is_saved) {
+            isRepoSaved.value = true;
+        }
+        if (typeof response.data?.has_token === 'boolean') {
+            hasSavedToken.value = response.data.has_token;
+            if (githubConfig.value.token) {
+                githubConfig.value.token = '';
+            }
         }
         updateCheckResult.value = response.data;
     } catch (err) {
@@ -1992,7 +2015,7 @@ const testBroadcastConnection = async () => {
 
                     <!-- 1. Konfigurasi Repository -->
                     <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 md:p-6 space-y-4">
-                        <div class="flex items-center justify-between border-b border-gray-100 pb-4">
+                        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 pb-4">
                             <div class="flex items-center gap-3">
                                 <div class="w-10 h-10 rounded-xl bg-gray-100 text-dark flex items-center justify-center text-xl">
                                     <i class="ri-github-fill"></i>
@@ -2002,9 +2025,17 @@ const testBroadcastConnection = async () => {
                                     <p class="text-xs text-gray-500">Tentukan repository dan branch target untuk sinkronisasi pembaruan.</p>
                                 </div>
                             </div>
-                            <span v-if="saveConfigSuccess" class="text-xs font-bold text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded-lg flex items-center gap-1">
-                                <i class="ri-check-line"></i> Tersimpan!
-                            </span>
+                            <div class="flex items-center gap-2">
+                                <span v-if="saveConfigSuccess" class="text-xs font-bold text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded-lg flex items-center gap-1">
+                                    <i class="ri-check-line"></i> Tersimpan!
+                                </span>
+                                <span v-else-if="isRepoSaved" class="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg flex items-center gap-1">
+                                    <i class="ri-database-2-line"></i> Tersimpan di Database
+                                </span>
+                                <span v-else-if="githubConfig.repo" class="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg flex items-center gap-1">
+                                    <i class="ri-magic-line"></i> Terdeteksi Otomatis (Belum Disimpan)
+                                </span>
+                            </div>
                         </div>
 
                         <form @submit.prevent="saveGithubConfig" class="space-y-4">

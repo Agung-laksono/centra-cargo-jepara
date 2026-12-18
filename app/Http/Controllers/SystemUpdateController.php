@@ -62,6 +62,16 @@ class SystemUpdateController extends Controller
             return response()->json($result, 422);
         }
 
+        // Simpan otomatis konfigurasi repo/branch (dan token baru bila diisi) ketika koneksi GitHub valid
+        Setting::setPlatformValue('github_repo', (string) ($result['repo'] ?? $updateService->normalizeRepo((string) $repo)));
+        Setting::setPlatformValue('github_branch', (string) ($result['branch'] ?? trim((string) $branch)));
+        if (! empty($validated['token'])) {
+            Setting::setPlatformValue('github_token', $updateService->encryptToken($validated['token']));
+        }
+
+        $result['is_saved'] = true;
+        $result['has_token'] = ! empty(Setting::getPlatformValue('github_token')) || ! empty(config('services.github.token'));
+
         return response()->json($result);
     }
 

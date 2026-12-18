@@ -55,6 +55,30 @@ class UpdateService
     }
 
     /**
+     * Deteksi repository GitHub bawaan dari git remote origin lokal (jika tersedia).
+     */
+    public function detectDefaultRepo(): ?string
+    {
+        if (! File::exists(base_path('.git'))) {
+            return null;
+        }
+
+        $gitOutput = [];
+        $exitCode = 1;
+        @exec('git config --get remote.origin.url 2>/dev/null', $gitOutput, $exitCode);
+
+        if ($exitCode !== 0 || empty($gitOutput[0])) {
+            return null;
+        }
+
+        $rawUrl = trim($gitOutput[0]);
+        $rawUrl = (string) preg_replace('#^git@github\.com:#i', 'https://github.com/', $rawUrl);
+        $normalized = $this->normalizeRepo($rawUrl);
+
+        return $this->isValidRepoFormat($normalized) ? $normalized : null;
+    }
+
+    /**
      * Enkripsi token GitHub sebelum disimpan ke database.
      */
     public function encryptToken(string $token): string
