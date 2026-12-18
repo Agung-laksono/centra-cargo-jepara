@@ -352,6 +352,7 @@ onMounted(() => {
     if (typeof window !== 'undefined' && window.Capacitor?.isNativePlatform?.()) {
         StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
         StatusBar.show().catch(() => {});
+        window.Capacitor?.Plugins?.SystemBars?.hide?.({ bar: 'NavigationBar' }).catch(() => {});
     } else if (typeof window !== 'undefined' && !window.Capacitor?.isNativePlatform?.()) {
         const urlParams = new URLSearchParams(window.location.search);
         const token = urlParams.get('token');
@@ -406,6 +407,7 @@ onUnmounted(() => {
     
     if (typeof window !== 'undefined' && window.Capacitor?.isNativePlatform?.()) {
         StatusBar.show().catch(() => {});
+        window.Capacitor?.Plugins?.SystemBars?.hide?.({ bar: 'NavigationBar' }).catch(() => {});
     }
 });
 

@@ -10,8 +10,15 @@ import { Fullscreen } from '@boengli/capacitor-fullscreen';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 
+const hideAndroidNavigationBar = () => {
+    if (typeof window !== 'undefined' && Capacitor.isNativePlatform()) {
+        window.Capacitor?.Plugins?.SystemBars?.hide?.({ bar: 'NavigationBar' }).catch(() => {});
+    }
+};
+
 // Auto-redirect jika dibuka dari dalam aplikasi mobile native APK dan berada di root /
 if (typeof window !== 'undefined' && Capacitor.isNativePlatform()) {
+    hideAndroidNavigationBar();
     if (window.location.pathname === '/' || window.location.pathname === '') {
         window.location.replace('/app');
     }
@@ -263,6 +270,7 @@ const syncThemeForPage = (page) => {
 
 router.on('navigate', (event) => {
     syncThemeForPage(event.detail.page);
+    hideAndroidNavigationBar();
     setTimeout(disableAutocompleteGlobally, 50);
 });
 
