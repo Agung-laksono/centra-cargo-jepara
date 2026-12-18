@@ -52,6 +52,7 @@ const appForm = useForm({
     contact: props.app?.contact || '',
     description: props.app?.description || '',
     theme: props.app?.theme || '#8B5A2B',
+    apk_url: props.app?.apk_url || '',
 });
 
 const submitApp = () => {
@@ -861,6 +862,18 @@ const testBroadcastConnection = async () => {
                                         <input v-model="appForm.theme" type="text" class="flex-1 px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl font-mono text-sm" placeholder="#8B5A2B" required>
                                     </div>
                                     <InputError class="mt-1" :message="appForm.errors.theme" />
+                                </div>
+
+                                <div class="space-y-1.5 md:col-span-2">
+                                    <label class="text-sm font-bold text-gray-700">Link Tombol Download APK</label>
+                                    <div class="relative">
+                                        <span class="absolute inset-y-0 left-0 flex items-center pl-3 text-gray-400">
+                                            <i class="ri-android-line"></i>
+                                        </span>
+                                        <input v-model="appForm.apk_url" type="text" class="w-full pl-10 pr-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all text-sm" placeholder="Contoh: https://drive.google.com/... atau /downloads/jepara-cargo.apk">
+                                    </div>
+                                    <p class="text-xs text-gray-500">URL tujuan untuk tombol <strong>Download APK</strong> di halaman beranda (<code>/</code>) dan rute <code>/download-apk</code>. Kosongkan untuk memakai file APK bawaan server.</p>
+                                    <InputError class="mt-1" :message="appForm.errors.apk_url" />
                                 </div>
                             </div>
 

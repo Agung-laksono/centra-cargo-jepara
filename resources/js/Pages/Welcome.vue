@@ -1,6 +1,6 @@
 <script setup>
 import { Head, Link, router } from '@inertiajs/vue3';
-import { ref, onMounted, onUnmounted } from 'vue';
+import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { Capacitor } from '@capacitor/core';
 
 // Jika dibuka di dalam APK Android Native, langsung arahkan ke /app (portal operasional)
@@ -12,6 +12,21 @@ const props = defineProps({
     canLogin: { type: Boolean },
     canRegister: { type: Boolean },
     apkDownloadUrl: { type: String, default: '/download-apk' },
+});
+
+const resolvedApkUrl = computed(() => props.apkDownloadUrl || '/download-apk');
+const isDirectLocalApk = computed(() => {
+    const url = resolvedApkUrl.value;
+    if (url.startsWith('/')) return true;
+    if (typeof window !== 'undefined') {
+        try {
+            const parsed = new URL(url, window.location.origin);
+            return parsed.origin === window.location.origin && (parsed.pathname === '/download-apk' || parsed.pathname.toLowerCase().endsWith('.apk'));
+        } catch (e) {
+            return false;
+        }
+    }
+    return false;
 });
 
 const showWizard = ref(false);
@@ -309,10 +324,12 @@ onUnmounted(() => {
             <!-- Nav Actions: Download APK Android & Tombol Akses Masuk -->
             <div class="nav-actions">
                 <a 
-                    :href="apkDownloadUrl || '/download-apk'" 
+                    :href="resolvedApkUrl" 
                     class="apk-download-btn"
                     title="Unduh Langsung Aplikasi Android (Khusus Driver & Petugas Gudang)"
-                    download="JeparaCargo-Driver.apk"
+                    :download="isDirectLocalApk ? 'JeparaCargo-Driver.apk' : null"
+                    :target="isDirectLocalApk ? null : '_blank'"
+                    :rel="isDirectLocalApk ? null : 'noopener noreferrer'"
                 >
                     <i class="ri-android-fill apk-android-icon"></i>
                     <span class="apk-btn-text">Download APK</span>

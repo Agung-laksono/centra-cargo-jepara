@@ -13,7 +13,7 @@ class SettingController extends Controller
         $user = auth()->user();
 
         // 1. Ambil pengaturan umum Aplikasi (Owner / Global Platform)
-        $appKeys = ['app_name', 'app_tagline', 'app_theme', 'app_contact', 'app_description'];
+        $appKeys = ['app_name', 'app_tagline', 'app_theme', 'app_contact', 'app_description', 'app_apk_url'];
         $appSettings = Setting::withoutGlobalScope('expedition')
             ->whereNull('expedition_id')
             ->whereIn('key', $appKeys)
@@ -25,6 +25,7 @@ class SettingController extends Controller
             'theme' => $appSettings['app_theme'] ?? '#8B5A2B',
             'contact' => $appSettings['app_contact'] ?? '',
             'description' => $appSettings['app_description'] ?? 'Platform Agregator Logistik & Ekspedisi Terintegrasi',
+            'apk_url' => $appSettings['app_apk_url'] ?? '',
         ];
 
         // 2. Ambil pengaturan khusus Ekspedisi (Tenant)
@@ -129,6 +130,24 @@ class SettingController extends Controller
             'contact' => 'nullable|string|max:255',
             'description' => 'nullable|string',
             'theme' => 'required|string|regex:/^#[a-fA-F0-9]{6}$/',
+            'apk_url' => [
+                'nullable',
+                'string',
+                'max:2048',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    $trimmed = trim((string) $value);
+                    if ($trimmed === '') {
+                        return;
+                    }
+                    $isRelative = str_starts_with($trimmed, '/') && ! str_starts_with($trimmed, '//');
+                    $isHttpUrl = filter_var($trimmed, FILTER_VALIDATE_URL) !== false
+                        && in_array(strtolower((string) parse_url($trimmed, PHP_URL_SCHEME)), ['http', 'https'], true);
+
+                    if (! $isRelative && ! $isHttpUrl) {
+                        $fail('Link APK harus berupa URL valid (http/https) atau path lokal yang diawali "/".');
+                    }
+                },
+            ],
         ]);
 
         $settingsToSave = [
@@ -137,6 +156,7 @@ class SettingController extends Controller
             'app_contact' => $validated['contact'] ?? '',
             'app_description' => $validated['description'] ?? '',
             'app_theme' => $validated['theme'],
+            'app_apk_url' => isset($validated['apk_url']) ? trim($validated['apk_url']) : '',
         ];
 
         foreach ($settingsToSave as $key => $value) {

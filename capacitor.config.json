@@ -3,7 +3,7 @@
   "appName": "JeparaCargo",
   "webDir": "public",
   "server": {
-    "url": "https://cargo.juraganfurniture.com/app",
+    "url": "https://cargo.monggomebel.com/app",
     "cleartext": true
   },
   "plugins": {

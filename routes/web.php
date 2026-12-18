@@ -15,6 +15,7 @@ use App\Models\Expedition;
 use App\Models\Koli;
 use App\Models\Manifest;
 use App\Models\Sender;
+use App\Models\Setting;
 use App\Models\Shipment;
 use App\Models\TrackingLog;
 use App\Models\Unit;
@@ -34,10 +35,12 @@ Route::get('/', function (Request $request) {
         return redirect()->route('dashboard');
     }
 
+    $apkUrl = Setting::getPlatformValue('app_apk_url');
+
     return Inertia::render('Welcome', [
         'canLogin' => Route::has('login'),
         'canRegister' => Route::has('register'),
-        'apkDownloadUrl' => route('download.apk'),
+        'apkDownloadUrl' => filled($apkUrl) ? $apkUrl : route('download.apk'),
     ]);
 })->name('welcome');
 
@@ -80,6 +83,17 @@ Route::post('/api/driver/claim-manifest-guest', [DriverOnboardingController::cla
 
 // Direct Download APK Supir & Gudang
 Route::get('/download-apk', function () {
+    $apkUrl = Setting::getPlatformValue('app_apk_url');
+    if (filled($apkUrl)) {
+        $parsedPath = parse_url($apkUrl, PHP_URL_PATH);
+        $parsedHost = parse_url($apkUrl, PHP_URL_HOST);
+        $isSelfRoute = $parsedPath === '/download-apk' && ($parsedHost === null || $parsedHost === request()->getHost());
+
+        if (! $isSelfRoute) {
+            return redirect()->away($apkUrl);
+        }
+    }
+
     $path = public_path('downloads/jepara-cargo.apk');
     if (file_exists($path)) {
         return response()->download($path, 'JeparaCargo-Driver.apk', [
