@@ -51,4 +51,28 @@ class AuthenticationTest extends TestCase
         $this->assertGuest();
         $response->assertRedirect('/');
     }
+
+    public function test_driver_mobile_logout_redirects_to_app_login(): void
+    {
+        $user = User::factory()->create(['role' => 'DRIVER_PICKUP']);
+
+        $response = $this->actingAs($user)->post('/logout', ['mobile' => true]);
+
+        $this->assertGuest();
+        $response->assertRedirect('/login?mode=app');
+    }
+
+    public function test_driver_json_logout_returns_app_login_redirect(): void
+    {
+        $user = User::factory()->create(['role' => 'DRIVER_LINTAS']);
+
+        $response = $this->actingAs($user)->postJson('/logout', ['mobile' => true]);
+
+        $this->assertGuest();
+        $response->assertOk()
+            ->assertJson([
+                'status' => 'success',
+                'redirect_url' => route('login', ['mode' => 'app']),
+            ]);
+    }
 }

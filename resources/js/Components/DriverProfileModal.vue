@@ -155,6 +155,7 @@ watch(() => props.show, (isOpen) => {
         fetchPartnerships();
         setupDriverEcho();
     } else {
+        showLogoutConfirm.value = false;
         cleanupDriverEcho();
     }
 });
@@ -575,43 +576,11 @@ const handleLogout = async () => {
                             </div>
                         </div>
 
-                        <!-- Konfirmasi Logout -->
-                        <div v-if="showLogoutConfirm" class="bg-red-50 border border-red-200 p-4 rounded-2xl space-y-2.5 animate-fadeIn">
-                            <div class="flex items-start gap-2.5">
-                                <i class="ri-error-warning-fill text-red-500 text-lg shrink-0 mt-0.5"></i>
-                                <div>
-                                    <h6 class="font-bold text-xs text-red-800">Yakin ingin keluar aplikasi?</h6>
-                                    <p class="text-[11px] text-red-600 mt-0.5">
-                                        Anda harus masuk kembali menggunakan kata sandi atau kunci layar HP untuk melanjutkan tugas.
-                                    </p>
-                                </div>
-                            </div>
-                            <div class="flex gap-2 pt-1">
-                                <button
-                                    type="button"
-                                    @click="showLogoutConfirm = false"
-                                    class="flex-1 py-2 bg-white hover:bg-gray-100 border border-gray-300 text-gray-700 rounded-xl text-xs font-bold transition"
-                                >
-                                    Batal
-                                </button>
-                                <button
-                                    type="button"
-                                    @click="handleLogout"
-                                    :disabled="isLoggingOut"
-                                    class="flex-1 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-sm"
-                                >
-                                    <i v-if="isLoggingOut" class="ri-loader-4-line animate-spin"></i>
-                                    <span>{{ isLoggingOut ? 'Keluar...' : 'Ya, Keluar' }}</span>
-                                </button>
-                            </div>
-                        </div>
-
                     </div>
 
                     <!-- Footer Action -->
                     <div class="p-4 bg-white border-t border-gray-100 shrink-0 space-y-2">
                         <button
-                            v-if="!showLogoutConfirm"
                             type="button"
                             @click="showLogoutConfirm = true"
                             class="w-full py-3 px-4 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 font-bold text-xs flex items-center justify-center gap-2 transition border border-red-200/80 active:scale-[0.99]"
@@ -629,6 +598,55 @@ const handleLogout = async () => {
                         </button>
                     </div>
 
+                </div>
+            </div>
+        </Transition>
+
+        <!-- MODAL KONFIRMASI LOGOUT -->
+        <Transition
+            enter-active-class="transition duration-200 ease-out"
+            enter-from-class="opacity-0"
+            enter-to-class="opacity-100"
+            leave-active-class="transition duration-150 ease-in"
+            leave-from-class="opacity-100"
+            leave-to-class="opacity-0"
+        >
+            <div
+                v-if="showLogoutConfirm"
+                class="fixed inset-0 z-[260] flex items-center justify-center p-5 bg-black/70 backdrop-blur-sm"
+                @click.self="!isLoggingOut && (showLogoutConfirm = false)"
+            >
+                <div class="bg-white w-full max-w-xs rounded-3xl p-6 shadow-2xl border border-gray-100 text-center space-y-4 animate-fadeIn">
+                    <div class="w-14 h-14 mx-auto rounded-2xl bg-red-50 border border-red-100 text-red-600 flex items-center justify-center text-2xl shadow-inner">
+                        <i class="ri-logout-box-r-line"></i>
+                    </div>
+
+                    <div class="space-y-1.5">
+                        <h4 class="text-base font-black text-gray-900">Keluar dari Aplikasi?</h4>
+                        <p class="text-xs text-gray-500 leading-relaxed">
+                            Anda harus masuk kembali menggunakan kata sandi atau kunci layar HP untuk melanjutkan tugas.
+                        </p>
+                    </div>
+
+                    <div class="flex gap-2.5 pt-1">
+                        <button
+                            type="button"
+                            @click="showLogoutConfirm = false"
+                            :disabled="isLoggingOut"
+                            class="flex-1 py-2.5 px-3 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-xs transition disabled:opacity-50"
+                        >
+                            Batal
+                        </button>
+                        <button
+                            type="button"
+                            @click="handleLogout"
+                            :disabled="isLoggingOut"
+                            class="flex-1 py-2.5 px-3 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs transition flex items-center justify-center gap-1.5 shadow-lg shadow-red-600/25 disabled:opacity-75"
+                        >
+                            <i v-if="isLoggingOut" class="ri-loader-4-line animate-spin"></i>
+                            <span>{{ isLoggingOut ? 'Keluar...' : 'Ya, Keluar' }}</span>
+                        </button>
+                    </div>
                 </div>
             </div>
         </Transition>
