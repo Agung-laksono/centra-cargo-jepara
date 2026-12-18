@@ -205,6 +205,7 @@ class DriverOnboardingController extends Controller
         }
 
         $expedition = Expedition::where('partnership_token', $rawToken)
+            ->orWhere('partnership_token', strtoupper($rawToken))
             ->orWhere('receipt_code', strtoupper($rawToken))
             ->orWhere('id', is_numeric($rawToken) ? (int)$rawToken : -1)
             ->first();

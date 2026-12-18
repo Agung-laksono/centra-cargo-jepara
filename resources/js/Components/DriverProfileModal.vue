@@ -33,12 +33,14 @@ const driverName = computed(() => {
     return props.manifest?.driver_name || currentUser.value?.name || 'Supir Cargo';
 });
 
+const driverProfile = ref(null);
+
 const driverPhone = computed(() => {
-    return props.manifest?.driver_phone || currentUser.value?.phone || 'Belum diisi';
+    return props.manifest?.driver_phone || driverProfile.value?.phone || currentUser.value?.phone || 'Belum diisi';
 });
 
 const vehicleName = computed(() => {
-    return props.manifest?.vehicle_name || 'Armada Standar';
+    return props.manifest?.vehicle_name || driverProfile.value?.vehicle_name || 'Armada Standar';
 });
 
 const expeditionName = computed(() => {
@@ -88,6 +90,27 @@ const handshakeMsg = ref(null);
 
 const { getEcho } = useEcho();
 let driverEchoChannel = null;
+
+const fetchPartnerships = async () => {
+    if (!currentUser.value) return;
+
+    try {
+        isLoadingPartnerships.value = true;
+        const res = await axios.get('/api/driver/partnerships');
+        if (res.data) {
+            if (Array.isArray(res.data.partnerships)) {
+                partnerships.value = res.data.partnerships;
+            }
+            if (res.data.driver) {
+                driverProfile.value = res.data.driver;
+            }
+        }
+    } catch (e) {
+        console.warn('Gagal memuat daftar kemitraan ekspedisi:', e);
+    } finally {
+        isLoadingPartnerships.value = false;
+    }
+};
 
 const setupDriverEcho = () => {
     cleanupDriverEcho();
@@ -232,12 +255,6 @@ onMounted(async () => {
     await fetchPartnerships();
 });
 
-watch(() => props.show, (isOpen) => {
-    if (isOpen) {
-        fetchPartnerships();
-    }
-});
-
 const handleActivateBiometric = async () => {
     try {
         if (!currentUser.value) {
@@ -268,14 +285,19 @@ const handleRemoveBiometric = async () => {
 const isLoggingOut = ref(false);
 const showLogoutConfirm = ref(false);
 
-const handleLogout = () => {
+const handleLogout = async () => {
+    if (isLoggingOut.value) return;
     isLoggingOut.value = true;
-    router.post(route('logout'), {}, {
-        onFinish: () => {
-            isLoggingOut.value = false;
-            emit('close');
-        }
-    });
+
+    try {
+        await axios.post(route('logout'), { mobile: true }, {
+            headers: { Accept: 'application/json' },
+        });
+    } catch (e) {
+        // Jika sesi/CSRF sudah kedaluwarsa, tetap arahkan bersih ke login mobile
+    } finally {
+        window.location.replace(route('login', { mode: 'app' }));
+    }
 };
 </script>
 
@@ -476,11 +498,15 @@ const handleLogout = () => {
                             </div>
 
                             <!-- Daftar ekspedisi terhubung -->
-                            <div v-if="partnerships.length > 0" class="space-y-1.5 max-h-40 overflow-y-auto">
+                            <div v-if="isLoadingPartnerships && partnerships.length === 0" class="text-center py-4 bg-gray-50 rounded-xl border border-dashed border-gray-200">
+                                <i class="ri-loader-4-line animate-spin text-primary text-xl block mb-1"></i>
+                                <p class="text-xs text-gray-500 font-medium">Memuat daftar kemitraan...</p>
+                            </div>
+                            <div v-else-if="partnerships.length > 0" class="space-y-1.5 max-h-40 overflow-y-auto">
                                 <div v-for="p in partnerships" :key="p.id" class="p-2.5 rounded-xl bg-gray-50 border border-gray-100 flex items-center justify-between text-xs">
                                     <div class="flex items-center gap-2.5">
                                         <div class="w-7 h-7 rounded-lg flex items-center justify-center text-white font-bold text-xs shadow-sm" :style="{ backgroundColor: p.theme_color || '#8B5A2B' }">
-                                            {{ p.name.substring(0, 1) }}
+                                            {{ (p.name || 'E').substring(0, 1) }}
                                         </div>
                                         <div>
                                             <p class="font-bold text-gray-800 leading-tight">{{ p.name }}</p>

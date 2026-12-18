@@ -674,54 +674,62 @@ onUnmounted(() => {
             <!-- Decorative circle -->
             <div class="absolute -top-10 -right-10 w-32 h-32 bg-white/10 rounded-full blur-2xl pointer-events-none"></div>
             
-            <div class="flex justify-between items-center mb-3 relative z-10">
-                <div class="flex items-center gap-2.5">
-                    <div class="w-8 h-8 rounded-xl flex items-center justify-center backdrop-blur-sm transition-colors duration-1000 shadow-sm"
+            <!-- Top Row: Brand Identity & Compact Actions -->
+            <div class="flex justify-between items-center gap-3 mb-4 relative z-10">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <div class="w-9 h-9 rounded-xl flex items-center justify-center backdrop-blur-sm transition-colors duration-1000 shadow-sm shrink-0"
                          :class="hasSynced && !trackingError ? 'bg-green-400/20 border border-green-300/40' : 'bg-white/20 border border-white/30'">
                         <i class="ri-truck-fill text-lg transition-all duration-1000" :class="hasSynced && !trackingError ? 'text-green-100 animate-pulse' : 'text-white'"></i>
                     </div>
-                    <div>
-                        <span class="text-[9px] text-white/70 font-bold uppercase tracking-widest block">{{ activeManifest.expedition_name || $page.props.company?.name || 'Aplikasi Cargo' }}</span>
-                        <h1 class="font-extrabold text-sm tracking-wide text-white">Surat Jalan Lintas</h1>
+                    <div class="min-w-0">
+                        <span class="text-[9px] text-white/70 font-bold uppercase tracking-widest block truncate">{{ activeManifest.expedition_name || $page.props.company?.name || 'Aplikasi Cargo' }}</span>
+                        <h1 class="font-extrabold text-sm tracking-wide text-white whitespace-nowrap">Surat Jalan Lintas</h1>
                     </div>
                 </div>
 
-                <div class="flex items-center gap-2">
-                    <div class="text-[9px] bg-white/20 px-2.5 py-1 rounded-full font-black tracking-widest uppercase border border-white/20 backdrop-blur-md">
-                        {{ isStandby ? 'Siap Muat' : 'Tugas Lintas' }}
-                    </div>
-                    <!-- Tombol Scan Handshake Surat Jalan -->
+                <div class="flex items-center gap-2 shrink-0">
+                    <!-- Tombol Scan Handshake Surat Jalan (muncul saat tugas aktif; saat standby sudah ada CTA utama di bawah) -->
                     <button
+                        v-if="!isStandby && pengantaranData.length > 0"
                         type="button"
                         @click="openManifestScanner"
-                        class="flex items-center gap-1 bg-white/20 hover:bg-white/30 px-2.5 py-1.5 rounded-xl border border-white/30 text-white text-xs font-bold active:scale-95 transition-all shadow-sm"
+                        class="w-9 h-9 flex items-center justify-center bg-white/20 hover:bg-white/30 rounded-xl border border-white/30 text-white active:scale-95 transition-all shadow-sm shrink-0"
                         title="Ambil / Ganti Surat Jalan (Scan QR)"
+                        aria-label="Ambil atau Ganti Surat Jalan"
                     >
-                        <i class="ri-qr-scan-2-line text-amber-300"></i>
-                        <span class="hidden sm:inline">Ambil Manifest</span>
+                        <i class="ri-qr-scan-2-line text-base text-amber-300"></i>
                     </button>
+
                     <!-- Single Tombol Profil & Logout Supir -->
                     <button
                         type="button"
                         @click="isProfileModalOpen = true"
-                        class="flex items-center gap-1.5 bg-white/20 hover:bg-white/30 px-2.5 py-1.5 rounded-xl border border-white/30 text-white text-xs font-bold active:scale-95 transition-all shadow-sm"
+                        class="flex items-center gap-1.5 bg-white/20 hover:bg-white/30 px-3 py-1.5 rounded-xl border border-white/30 text-white text-xs font-bold active:scale-95 transition-all shadow-sm whitespace-nowrap"
                         title="Profil Supir & Kunci Layar HP"
                     >
-                        <i class="ri-user-star-fill text-amber-300"></i>
-                        <span class="max-w-[100px] truncate">{{ activeManifest.driver_name }}</span>
-                        <i v-if="biometricRegisteredUser" class="ri-fingerprint-line text-emerald-300 text-xs ml-0.5" title="Kunci Layar HP Aktif"></i>
+                        <i class="ri-user-star-fill text-amber-300 shrink-0"></i>
+                        <span class="truncate" :class="(!isStandby && pengantaranData.length > 0) ? 'max-w-[125px]' : 'max-w-[165px]'">{{ activeManifest.driver_name }}</span>
+                        <i v-if="biometricRegisteredUser" class="ri-fingerprint-line text-emerald-300 text-xs shrink-0" title="Kunci Layar HP Aktif"></i>
                     </button>
                 </div>
             </div>
-            
-            <div class="relative z-10 flex flex-col items-start mt-2.5">
-                <div class="flex items-center gap-1.5 text-[10px] text-white/80 font-bold uppercase tracking-wider mb-0.5">
-                    <i class="ri-map-pin-range-line text-amber-300"></i>
-                    <span>Tugas Pengantaran Hari Ini</span>
-                    <span v-if="activeManifest.id" class="text-white/40 font-mono text-[9px] ml-1">#{{ activeManifest.id }}</span>
+
+            <!-- Bottom Row: Status Pill & Progres Pengantaran -->
+            <div class="relative z-10 flex flex-col items-start">
+                <div class="w-full flex items-center justify-between gap-2 mb-1">
+                    <div class="flex items-center gap-1.5 text-[10px] text-white/80 font-bold uppercase tracking-wider min-w-0">
+                        <i class="ri-map-pin-range-line text-amber-300 shrink-0"></i>
+                        <span class="truncate">Tugas Pengantaran Hari Ini</span>
+                        <span v-if="activeManifest.id" class="text-white/40 font-mono text-[9px] shrink-0">#{{ activeManifest.id }}</span>
+                    </div>
+
+                    <div class="inline-flex items-center gap-1.5 text-[10px] bg-white/20 px-2.5 py-0.5 rounded-full font-black tracking-wider uppercase border border-white/20 backdrop-blur-md whitespace-nowrap shrink-0">
+                        <span class="w-1.5 h-1.5 rounded-full bg-amber-300 animate-pulse"></span>
+                        <span>{{ isStandby ? 'Siap Muat' : 'Tugas Lintas' }}</span>
+                    </div>
                 </div>
-                
-                <h2 class="text-xl sm:text-2xl font-black tracking-tight drop-shadow-sm text-white">
+
+                <h2 class="text-xl sm:text-2xl font-black tracking-tight drop-shadow-sm text-white leading-tight">
                     <template v-if="isStandby || totalTitik === 0">
                         Standby (Siap Muat)
                     </template>

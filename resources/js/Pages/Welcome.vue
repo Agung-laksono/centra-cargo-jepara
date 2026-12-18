@@ -3,11 +3,6 @@ import { Head, Link, router } from '@inertiajs/vue3';
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { Capacitor } from '@capacitor/core';
 
-// Jika dibuka di dalam APK Android Native, langsung arahkan ke /app (portal operasional)
-if (typeof window !== 'undefined' && Capacitor.isNativePlatform()) {
-    router.replace('/app');
-}
-
 const props = defineProps({
     canLogin: { type: Boolean },
     canRegister: { type: Boolean },
