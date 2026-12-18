@@ -3,7 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Models\Setting;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 
 class SettingController extends Controller
@@ -27,6 +30,7 @@ class SettingController extends Controller
             'description' => $appSettings['app_description'] ?? 'Platform Agregator Logistik & Ekspedisi Terintegrasi',
             'apk_url' => $appSettings['app_apk_url'] ?? '',
         ];
+        $apkInfo = $this->getApkStatusInfo($appData['apk_url']);
 
         // 2. Ambil pengaturan khusus Ekspedisi (Tenant)
         $expedition = $user && $user->expedition_id ? \App\Models\Expedition::find($user->expedition_id) : null;
@@ -106,6 +110,7 @@ class SettingController extends Controller
 
         return Inertia::render('Settings/Index', [
             'app' => $appData,
+            'apkInfo' => $apkInfo,
             'company' => $companyData,
             'users' => $users,
             'expeditions' => $expeditions,
@@ -117,12 +122,76 @@ class SettingController extends Controller
         ]);
     }
 
+    private function authorizeSuperAdmin(): void
+    {
+        abort_unless(
+            auth()->user() && auth()->user()->expedition_id === null,
+            403,
+            'Hanya Owner/Super Admin yang dapat mengubah informasi aplikasi.'
+        );
+    }
+
+    /**
+     * Ringkasan status file/link APK aktif untuk tampilan admin.
+     *
+     * @return array{has_uploaded_apk: bool, has_builtin_apk: bool, active_source: string, active_url: string, file_size_label: ?string, updated_at: ?string}
+     */
+    private function getApkStatusInfo(?string $customApkUrl = null): array
+    {
+        $disk = Storage::disk(Setting::UPLOADED_APK_DISK);
+        $hasUploaded = $disk->exists(Setting::UPLOADED_APK_PATH);
+        $builtinPath = public_path('downloads/jepara-cargo.apk');
+        $hasBuiltin = file_exists($builtinPath);
+
+        $activeSource = 'fallback';
+        if (filled($customApkUrl)) {
+            $activeSource = 'custom_url';
+        } elseif ($hasUploaded) {
+            $activeSource = 'uploaded_file';
+        } elseif ($hasBuiltin) {
+            $activeSource = 'builtin_file';
+        }
+
+        $sizeBytes = null;
+        $updatedAt = null;
+        if ($hasUploaded) {
+            $sizeBytes = $disk->size(Setting::UPLOADED_APK_PATH);
+            $updatedAt = Carbon::createFromTimestamp($disk->lastModified(Setting::UPLOADED_APK_PATH))
+                ->timezone(config('app.timezone', 'Asia/Jakarta'))
+                ->format('d M Y H:i');
+        } elseif ($hasBuiltin) {
+            $sizeBytes = filesize($builtinPath) ?: null;
+            $mtime = filemtime($builtinPath);
+            if ($mtime !== false) {
+                $updatedAt = Carbon::createFromTimestamp($mtime)
+                    ->timezone(config('app.timezone', 'Asia/Jakarta'))
+                    ->format('d M Y H:i');
+            }
+        }
+
+        $sizeLabel = null;
+        if ($sizeBytes !== null) {
+            $sizeLabel = $sizeBytes >= 1048576
+                ? number_format($sizeBytes / 1048576, 2) . ' MB'
+                : number_format($sizeBytes / 1024, 2) . ' KB';
+        }
+
+        return [
+            'has_uploaded_apk' => $hasUploaded,
+            'has_builtin_apk' => $hasBuiltin,
+            'active_source' => $activeSource,
+            'active_url' => filled($customApkUrl) ? $customApkUrl : route('download.apk'),
+            'file_size_label' => $sizeLabel,
+            'updated_at' => $updatedAt,
+        ];
+    }
+
     /**
      * Simpan pembaruan Data Aplikasi Utama (Platform Owner / Super Admin)
      */
     public function updateApp(Request $request)
     {
-        abort_unless(auth()->user() && auth()->user()->expedition_id === null, 403, 'Hanya Owner/Super Admin yang dapat mengubah informasi aplikasi.');
+        $this->authorizeSuperAdmin();
 
         $validated = $request->validate([
             'name' => 'required|string|max:255',
@@ -170,6 +239,87 @@ class SettingController extends Controller
         }
 
         return redirect()->back()->with('success', 'Informasi Aplikasi (Platform Utama) berhasil diperbarui!');
+    }
+
+    /**
+     * Unggah file APK Android langsung ke server agar terunduh di halaman yang sama.
+     */
+    public function uploadApk(Request $request): JsonResponse
+    {
+        $this->authorizeSuperAdmin();
+
+        $request->validate([
+            'apk_file' => [
+                'required',
+                'file',
+                'max:204800', // Maksimal 200MB
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    if (! $value instanceof \Illuminate\Http\UploadedFile) {
+                        $fail('Berkas APK tidak valid.');
+                        return;
+                    }
+
+                    if (strtolower($value->getClientOriginalExtension()) !== 'apk') {
+                        $fail('Format berkas harus berekstensi .apk.');
+                        return;
+                    }
+
+                    $handle = @fopen($value->getRealPath(), 'rb');
+                    $header = $handle ? fread($handle, 4) : '';
+                    if ($handle) {
+                        fclose($handle);
+                    }
+
+                    // Setiap berkas .apk Android yang valid diawali magic bytes arsip ZIP ("PK\x03\x04").
+                    if ($header !== "PK\x03\x04") {
+                        $fail('Isi berkas bukan paket APK Android yang valid.');
+                    }
+                },
+            ],
+        ], [
+            'apk_file.required' => 'Pilih file .apk yang ingin diunggah.',
+            'apk_file.max' => 'Ukuran file APK maksimal 200 MB.',
+        ]);
+
+        Storage::disk(Setting::UPLOADED_APK_DISK)->putFileAs(
+            dirname(Setting::UPLOADED_APK_PATH),
+            $request->file('apk_file'),
+            basename(Setting::UPLOADED_APK_PATH)
+        );
+
+        // Kosongkan custom URL agar tombol Download APK langsung menyajikan file yang baru diunggah.
+        Setting::withoutGlobalScope('expedition')->updateOrCreate(
+            [
+                'key' => 'app_apk_url',
+                'expedition_id' => null,
+            ],
+            ['value' => '']
+        );
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'File APK berhasil diunggah dan langsung aktif untuk tombol Download APK!',
+            'apk_info' => $this->getApkStatusInfo(''),
+        ]);
+    }
+
+    /**
+     * Hapus file APK yang diunggah admin dari server.
+     */
+    public function deleteApk(): JsonResponse
+    {
+        $this->authorizeSuperAdmin();
+
+        $disk = Storage::disk(Setting::UPLOADED_APK_DISK);
+        if ($disk->exists(Setting::UPLOADED_APK_PATH)) {
+            $disk->delete(Setting::UPLOADED_APK_PATH);
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'File APK hasil unggahan telah dihapus dari server.',
+            'apk_info' => $this->getApkStatusInfo(Setting::getPlatformValue('app_apk_url', '')),
+        ]);
     }
 
     /**

@@ -6,6 +6,8 @@ use App\Models\Expedition;
 use App\Models\Setting;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -140,5 +142,105 @@ class ApkDownloadSettingTest extends TestCase
         $response = $this->get(route('download.apk'));
 
         $this->assertNotSame(route('download.apk'), $response->headers->get('Location'));
+    }
+
+    public function test_super_admin_can_upload_and_delete_apk_file_and_download_serves_it(): void
+    {
+        Storage::fake('public');
+
+        $superAdmin = User::factory()->create([
+            'role' => 'ADMIN',
+            'expedition_id' => null,
+        ]);
+
+        Setting::withoutGlobalScope('expedition')->create([
+            'key' => 'app_apk_url',
+            'value' => 'https://drive.google.com/file/d/old/view',
+            'expedition_id' => null,
+        ]);
+
+        $apkFile = UploadedFile::fake()->createWithContent(
+            'JeparaCargo-v2.apk',
+            "PK\x03\x04dummy-apk-binary-payload"
+        );
+
+        $uploadResponse = $this->actingAs($superAdmin)
+            ->postJson(route('settings.app.apk.upload'), [
+                'apk_file' => $apkFile,
+            ]);
+
+        $uploadResponse->assertOk()
+            ->assertJsonPath('status', 'success')
+            ->assertJsonPath('apk_info.has_uploaded_apk', true)
+            ->assertJsonPath('apk_info.active_source', 'uploaded_file');
+
+        Storage::disk('public')->assertExists(Setting::UPLOADED_APK_PATH);
+        $this->assertNull(Setting::getPlatformValue('app_apk_url'));
+
+        auth()->logout();
+
+        $downloadResponse = $this->get(route('download.apk'));
+        $downloadResponse->assertOk()
+            ->assertHeader('Content-Type', 'application/vnd.android.package-archive');
+        $this->assertStringContainsString(
+            'JeparaCargo-Driver.apk',
+            (string) $downloadResponse->headers->get('Content-Disposition')
+        );
+
+        $this->actingAs($superAdmin)
+            ->deleteJson(route('settings.app.apk.delete'))
+            ->assertOk()
+            ->assertJsonPath('status', 'success')
+            ->assertJsonPath('apk_info.has_uploaded_apk', false);
+
+        Storage::disk('public')->assertMissing(Setting::UPLOADED_APK_PATH);
+    }
+
+    public function test_invalid_apk_upload_is_rejected_and_tenant_admin_is_forbidden(): void
+    {
+        Storage::fake('public');
+
+        $superAdmin = User::factory()->create([
+            'role' => 'ADMIN',
+            'expedition_id' => null,
+        ]);
+
+        $invalidPayload = UploadedFile::fake()->createWithContent(
+            'fake.apk',
+            'not-a-zip-or-apk'
+        );
+
+        $this->actingAs($superAdmin)
+            ->postJson(route('settings.app.apk.upload'), [
+                'apk_file' => $invalidPayload,
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('apk_file');
+
+        $expedition = Expedition::create([
+            'name' => 'Mitra B',
+            'domain_slug' => 'mitra-b',
+            'is_active' => true,
+        ]);
+
+        $tenantAdmin = User::factory()->create([
+            'role' => 'ADMIN',
+            'expedition_id' => $expedition->id,
+        ]);
+
+        $validApk = UploadedFile::fake()->createWithContent(
+            'app.apk',
+            "PK\x03\x04valid-header"
+        );
+
+        $this->actingAs($tenantAdmin)
+            ->postJson(route('settings.app.apk.upload'), [
+                'apk_file' => $validApk,
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($tenantAdmin)
+            ->deleteJson(route('settings.app.apk.delete'))
+            ->assertForbidden();
     }
 }

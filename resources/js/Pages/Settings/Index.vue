@@ -8,6 +8,7 @@ import { useTabCache } from '@/Composables/useTabCache';
 
 const props = defineProps({
     app: Object,
+    apkInfo: { type: Object, default: () => ({}) },
     company: Object,
     users: Array,
     expeditions: { type: Array, default: () => [] },
@@ -62,6 +63,103 @@ const submitApp = () => {
             window.location.reload();
         },
     });
+};
+
+// =======================
+// APK UPLOAD & STATUS (PLATFORM OWNER)
+// =======================
+const apkStatus = ref({ ...(props.apkInfo || {}) });
+const apkFileInput = ref(null);
+const isUploadingApk = ref(false);
+const apkUploadProgress = ref(0);
+const isDeletingApk = ref(false);
+const apkNotice = ref(null);
+
+const apkSourceLabel = computed(() => {
+    const source = apkStatus.value?.active_source;
+    if (source === 'custom_url') return 'URL Eksternal / Kustom';
+    if (source === 'uploaded_file') return 'File APK Upload Server (Direct Download)';
+    if (source === 'builtin_file') return 'File APK Bawaan Repo (Direct Download)';
+    return 'Link Fallback Default';
+});
+
+const showApkNotice = (message, type = 'success') => {
+    apkNotice.value = { message, type };
+    setTimeout(() => {
+        apkNotice.value = null;
+    }, 5000);
+};
+
+const triggerApkPicker = () => {
+    apkFileInput.value?.click();
+};
+
+const handleApkUpload = async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    if (!file.name.toLowerCase().endsWith('.apk')) {
+        showApkNotice('Pilih berkas dengan ekstensi .apk.', 'error');
+        event.target.value = '';
+        return;
+    }
+
+    if (file.size > 200 * 1024 * 1024) {
+        showApkNotice('Ukuran file APK maksimal 200 MB.', 'error');
+        event.target.value = '';
+        return;
+    }
+
+    const formData = new FormData();
+    formData.append('apk_file', file);
+
+    isUploadingApk.value = true;
+    apkUploadProgress.value = 0;
+
+    try {
+        const res = await window.axios.post(route('settings.app.apk.upload'), formData, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+            onUploadProgress: (progressEvent) => {
+                if (progressEvent.total) {
+                    apkUploadProgress.value = Math.round((progressEvent.loaded * 100) / progressEvent.total);
+                }
+            },
+        });
+
+        if (res.data.status === 'success') {
+            apkStatus.value = res.data.apk_info || {};
+            appForm.apk_url = '';
+            showApkNotice(res.data.message || 'File APK berhasil diunggah!');
+        }
+    } catch (err) {
+        const msg = err.response?.data?.errors?.apk_file?.[0]
+            || err.response?.data?.message
+            || err.message
+            || 'Gagal mengunggah file APK.';
+        showApkNotice(msg, 'error');
+    } finally {
+        isUploadingApk.value = false;
+        apkUploadProgress.value = 0;
+        if (apkFileInput.value) {
+            apkFileInput.value.value = '';
+        }
+    }
+};
+
+const deleteUploadedApk = async () => {
+    if (!confirm('Hapus file APK yang diunggah dari server?')) return;
+    isDeletingApk.value = true;
+    try {
+        const res = await window.axios.delete(route('settings.app.apk.delete'));
+        if (res.data.status === 'success') {
+            apkStatus.value = res.data.apk_info || {};
+            showApkNotice(res.data.message || 'File APK berhasil dihapus.');
+        }
+    } catch (err) {
+        showApkNotice(err.response?.data?.message || err.message || 'Gagal menghapus file APK.', 'error');
+    } finally {
+        isDeletingApk.value = false;
+    }
 };
 
 // =======================
@@ -864,16 +962,77 @@ const testBroadcastConnection = async () => {
                                     <InputError class="mt-1" :message="appForm.errors.theme" />
                                 </div>
 
-                                <div class="space-y-1.5 md:col-span-2">
-                                    <label class="text-sm font-bold text-gray-700">Link Tombol Download APK</label>
-                                    <div class="relative">
-                                        <span class="absolute inset-y-0 left-0 flex items-center pl-3 text-gray-400">
-                                            <i class="ri-android-line"></i>
+                                <div class="space-y-3 md:col-span-2 pt-2 border-t border-gray-100">
+                                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                        <div>
+                                            <label class="text-sm font-bold text-gray-700 flex items-center gap-2">
+                                                <i class="ri-android-fill text-emerald-600"></i>
+                                                Distribusi File APK Android
+                                            </label>
+                                            <p class="text-xs text-gray-500 mt-0.5">Unggah file <code>.apk</code> ke server agar saat tombol <strong>Download APK</strong> diklik, unduhan langsung berjalan dan user tetap di halaman yang sama.</p>
+                                        </div>
+                                        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold shrink-0 self-start sm:self-center"
+                                            :class="apkStatus.active_source === 'uploaded_file' || apkStatus.active_source === 'builtin_file' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'">
+                                            <span class="w-1.5 h-1.5 rounded-full" :class="apkStatus.active_source === 'uploaded_file' || apkStatus.active_source === 'builtin_file' ? 'bg-emerald-500' : 'bg-amber-500'"></span>
+                                            {{ apkSourceLabel }}
                                         </span>
-                                        <input v-model="appForm.apk_url" type="text" class="w-full pl-10 pr-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all text-sm" placeholder="Contoh: https://drive.google.com/... atau /downloads/jepara-cargo.apk">
                                     </div>
-                                    <p class="text-xs text-gray-500">URL tujuan untuk tombol <strong>Download APK</strong> di halaman beranda (<code>/</code>) dan rute <code>/download-apk</code>. Kosongkan untuk memakai file APK bawaan server.</p>
-                                    <InputError class="mt-1" :message="appForm.errors.apk_url" />
+
+                                    <div class="rounded-xl border border-gray-200 bg-gray-50/70 p-4 space-y-3">
+                                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                            <div class="text-xs text-gray-600 space-y-1">
+                                                <div v-if="apkStatus.file_size_label" class="font-semibold text-gray-800 flex items-center gap-1.5">
+                                                    <i class="ri-file-zip-line text-primary"></i>
+                                                    <span>{{ apkStatus.has_uploaded_apk ? 'File APK Upload Server' : 'File APK Bawaan Repo' }}</span>
+                                                    <span class="text-gray-400">•</span>
+                                                    <span>{{ apkStatus.file_size_label }}</span>
+                                                </div>
+                                                <div v-if="apkStatus.updated_at" class="text-[11px] text-gray-500">
+                                                    Terakhir diperbarui: {{ apkStatus.updated_at }}
+                                                </div>
+                                                <div v-if="!apkStatus.file_size_label" class="text-gray-500">
+                                                    Belum ada file APK lokal di server. Unggah file <code>.apk</code> di sini.
+                                                </div>
+                                            </div>
+
+                                            <div class="flex flex-wrap items-center gap-2">
+                                                <input ref="apkFileInput" type="file" accept=".apk,application/vnd.android.package-archive" class="hidden" @change="handleApkUpload">
+                                                <button type="button" @click="triggerApkPicker" :disabled="isUploadingApk" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all flex items-center gap-1.5 disabled:opacity-60">
+                                                    <i class="ri-upload-cloud-2-line"></i>
+                                                    {{ isUploadingApk ? `Mengunggah ${apkUploadProgress}%...` : (apkStatus.has_uploaded_apk ? 'Ganti File APK' : 'Upload File APK (.apk)') }}
+                                                </button>
+                                                <button v-if="apkStatus.has_uploaded_apk" type="button" @click="deleteUploadedApk" :disabled="isDeletingApk || isUploadingApk" class="px-3 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 text-xs font-bold transition-all flex items-center gap-1 disabled:opacity-60">
+                                                    <i class="ri-delete-bin-line"></i>
+                                                    Hapus
+                                                </button>
+                                                <a :href="route('download.apk')" download="JeparaCargo-Driver.apk" class="px-3 py-2 rounded-xl bg-white hover:bg-gray-100 text-gray-700 border border-gray-200 text-xs font-bold transition-all flex items-center gap-1">
+                                                    <i class="ri-download-2-line"></i>
+                                                    Tes Download
+                                                </a>
+                                            </div>
+                                        </div>
+
+                                        <div v-if="isUploadingApk" class="w-full bg-gray-200 rounded-full h-2 overflow-hidden">
+                                            <div class="bg-emerald-600 h-2 transition-all duration-200" :style="{ width: `${apkUploadProgress}%` }"></div>
+                                        </div>
+
+                                        <div v-if="apkNotice" class="p-2.5 rounded-lg text-xs font-semibold flex items-center gap-2" :class="apkNotice.type === 'error' ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'">
+                                            <i :class="apkNotice.type === 'error' ? 'ri-error-warning-fill' : 'ri-checkbox-circle-fill'"></i>
+                                            <span>{{ apkNotice.message }}</span>
+                                        </div>
+                                    </div>
+
+                                    <div class="space-y-1.5">
+                                        <label class="text-xs font-bold text-gray-600">Atau Link Eksternal / Kustom Download APK (Opsional)</label>
+                                        <div class="relative">
+                                            <span class="absolute inset-y-0 left-0 flex items-center pl-3 text-gray-400">
+                                                <i class="ri-link"></i>
+                                            </span>
+                                            <input v-model="appForm.apk_url" type="text" class="w-full pl-10 pr-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all text-sm" placeholder="Kosongkan untuk memakai file APK yang diunggah ke server">
+                                        </div>
+                                        <p class="text-xs text-gray-500">Isi hanya jika ingin mengarahkan tombol ke URL luar (misalnya GitHub Releases atau S3/R2). Jika dikosongkan, tombol memakai file APK dari server (<code>/download-apk</code>).</p>
+                                        <InputError class="mt-1" :message="appForm.errors.apk_url" />
+                                    </div>
                                 </div>
                             </div>
 

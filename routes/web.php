@@ -94,8 +94,8 @@ Route::get('/download-apk', function () {
         }
     }
 
-    $path = public_path('downloads/jepara-cargo.apk');
-    if (file_exists($path)) {
+    $path = Setting::resolveDownloadableApkPath();
+    if ($path !== null) {
         return response()->download($path, 'JeparaCargo-Driver.apk', [
             'Content-Type' => 'application/vnd.android.package-archive',
             'Content-Disposition' => 'attachment; filename="JeparaCargo-Driver.apk"',
@@ -1367,6 +1367,8 @@ Route::middleware('auth')->group(function () {
     Route::get('/settings', [SettingController::class, 'index'])->name('settings.index');
     Route::post('/settings/company', [SettingController::class, 'updateCompany'])->name('settings.company.update');
     Route::post('/settings/app', [SettingController::class, 'updateApp'])->name('settings.app.update');
+    Route::post('/settings/app/apk', [SettingController::class, 'uploadApk'])->name('settings.app.apk.upload');
+    Route::delete('/settings/app/apk', [SettingController::class, 'deleteApk'])->name('settings.app.apk.delete');
     Route::post('/settings/integration', [SettingController::class, 'updateIntegration'])->name('settings.integration.update');
     Route::post('/settings/integration/test', [SettingController::class, 'testBroadcast'])->name('settings.integration.test');
 
