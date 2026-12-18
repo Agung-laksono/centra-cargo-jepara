@@ -35,4 +35,11 @@ return [
         ],
     ],
 
+    'github' => [
+        'repo' => env('GITHUB_REPO', ''),
+        'branch' => env('GITHUB_BRANCH', 'main'),
+        'token' => env('GITHUB_TOKEN'),
+        'verify_ssl' => env('GITHUB_VERIFY_SSL', true),
+    ],
+
 ];

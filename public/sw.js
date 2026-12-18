@@ -1,5 +1,5 @@
-const CACHE_NAME = 'jepara-cargo-v10';
-const ASSET_CACHE = 'jepara-assets-v10';
+const CACHE_NAME = 'jepara-cargo-v11';
+const ASSET_CACHE = 'jepara-assets-v11';
 
 self.addEventListener('install', (event) => {
     event.waitUntil(self.skipWaiting());
@@ -20,7 +20,13 @@ self.addEventListener('fetch', (event) => {
     if (event.request.method !== 'GET') return;
 
     const url = new URL(event.request.url);
-    const isAsset = url.pathname.match(/\.(js|css|png|jpg|jpeg|svg|gif|woff2?|ttf|eot)$/) || url.pathname.startsWith('/build/');
+    if (url.pathname === '/sw.js' || url.pathname === '/manifest.json') {
+        return;
+    }
+
+    const isHashedBuildAsset = url.pathname.startsWith('/build/');
+    const isStaticMedia = /\.(png|jpg|jpeg|svg|gif|woff2?|ttf|eot)$/i.test(url.pathname);
+    const isAsset = isHashedBuildAsset || isStaticMedia;
     const isInertia = event.request.headers.has('x-inertia');
 
     let cacheKey;

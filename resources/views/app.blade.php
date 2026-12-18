@@ -118,7 +118,10 @@
                 window.addEventListener('load', () => {
                     if (isOfflineCacheActive) {
                         navigator.serviceWorker.register('/sw.js')
-                            .then((reg) => console.log('Service Worker PWA aktif (Offline-First)', reg))
+                            .then((reg) => {
+                                reg.update();
+                                console.log('Service Worker PWA aktif (Offline-First)', reg);
+                            })
                             .catch((err) => console.log('Gagal mendaftar Service Worker', err));
                     } else {
                         // Jika dinonaktifkan: unregister service worker & bersihkan cache seketika

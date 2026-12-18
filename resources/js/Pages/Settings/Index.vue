@@ -14,7 +14,7 @@ const props = defineProps({
     expeditions: { type: Array, default: () => [] },
     roles: Array,
     warehouses: Array,
-    github: { type: Object, default: () => ({ repo: '', branch: 'main', current_sha: null }) },
+    github: { type: Object, default: () => ({ repo: '', branch: 'main', current_sha: null, has_token: false }) },
     integration: { type: Object, default: () => null },
     backups: { type: Array, default: () => [] },
 });
@@ -343,6 +343,7 @@ const githubConfig = ref({
     branch: props.github?.branch || 'main',
     token: '',
 });
+const hasSavedToken = ref(Boolean(props.github?.has_token));
 
 const isSavingConfig = ref(false);
 const saveConfigSuccess = ref(false);
@@ -359,6 +360,16 @@ const updateStatusText = ref('');
 const updateError = ref(null);
 const updateLogs = ref([]);
 
+const formatCommitDate = (dateStr) => {
+    if (!dateStr) return '-';
+    const parsed = new Date(dateStr);
+    if (Number.isNaN(parsed.getTime())) return '-';
+    return parsed.toLocaleString('id-ID', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+    });
+};
+
 const saveGithubConfig = async () => {
     if (!githubConfig.value.repo) {
         alert('Silakan masukkan nama repository GitHub (contoh: username/jepara-cargo-app).');
@@ -367,7 +378,17 @@ const saveGithubConfig = async () => {
     isSavingConfig.value = true;
     saveConfigSuccess.value = false;
     try {
-        await window.axios.post(route('settings.update.config'), githubConfig.value);
+        const res = await window.axios.post(route('settings.update.config'), githubConfig.value);
+        if (res.data?.repo) {
+            githubConfig.value.repo = res.data.repo;
+        }
+        if (res.data?.branch) {
+            githubConfig.value.branch = res.data.branch;
+        }
+        if (typeof res.data?.has_token === 'boolean') {
+            hasSavedToken.value = res.data.has_token;
+        }
+        githubConfig.value.token = '';
         saveConfigSuccess.value = true;
         setTimeout(() => { saveConfigSuccess.value = false; }, 3000);
     } catch (err) {
@@ -391,6 +412,13 @@ const checkUpdate = async () => {
             branch: githubConfig.value.branch,
             token: githubConfig.value.token || null,
         });
+        if (response.data?.status !== 'success') {
+            checkError.value = response.data?.message || 'Gagal memeriksa pembaruan dari GitHub.';
+            return;
+        }
+        if (response.data?.repo) {
+            githubConfig.value.repo = response.data.repo;
+        }
         updateCheckResult.value = response.data;
     } catch (err) {
         checkError.value = err.response?.data?.message || 'Gagal terhubung ke GitHub.';
@@ -443,8 +471,17 @@ onUnmounted(() => {
     unlockBrowserNavigation();
 });
 
-const runManualUpdate = async () => {
-    if (!confirm('Apakah Anda yakin ingin memperbarui aplikasi dari GitHub sekarang?\n\nSistem akan otomatis mencadangkan database dan menimpa berkas aplikasi secara aman.')) {
+const runManualUpdate = async (targetCommit = null) => {
+    const targetSha = targetCommit?.sha || updateCheckResult.value?.commit_sha || null;
+    const targetShortSha = targetCommit?.short_sha || updateCheckResult.value?.short_sha || (targetSha ? targetSha.substring(0, 7) : githubConfig.value.branch);
+    const targetTitle = targetCommit?.title || updateCheckResult.value?.commit_message || '';
+    const isRollback = Boolean(targetCommit && !targetCommit.is_latest);
+
+    const confirmMessage = isRollback
+        ? `Apakah Anda yakin ingin ROLLBACK aplikasi ke commit ${targetShortSha}?\n\n"${targetTitle}"\n\nSistem akan mencadangkan database & media secara otomatis sebelum menimpa kode. Catatan: perubahan skema database dari migrasi sebelumnya tidak di-rollback otomatis.`
+        : `Apakah Anda yakin ingin memperbarui aplikasi ke versi ${targetShortSha} dari GitHub sekarang?\n\nSistem akan otomatis mencadangkan database & media lalu menimpa berkas aplikasi secara aman.`;
+
+    if (!confirm(confirmMessage)) {
         return;
     }
 
@@ -459,20 +496,23 @@ const runManualUpdate = async () => {
         currentStep.value = 1;
         updateProgress.value = 25;
         updateStatusText.value = 'Fase 1/4: Mengamankan database & file penting...';
-        updateLogs.value.push(`[${new Date().toLocaleTimeString()}] Fase 1: Mencadangkan database...`);
+        updateLogs.value.push(`[${new Date().toLocaleTimeString()}] Fase 1: Mencadangkan database & media...`);
         const resStep1 = await window.axios.post(route('settings.update.step'), { step: 1 });
         updateLogs.value.push(`[${new Date().toLocaleTimeString()}] ${resStep1.data.message}`);
 
-        // Fase 2: Download ZIP dari GitHub
+        // Fase 2: Download ZIP dari GitHub (target SHA tertentu atau branch)
         currentStep.value = 2;
         updateProgress.value = 50;
-        updateStatusText.value = `Fase 2/4: Mengunduh paket kode terbaru dari branch '${githubConfig.value.branch}'...`;
-        updateLogs.value.push(`[${new Date().toLocaleTimeString()}] Fase 2: Mengunduh arsip ZIP dari GitHub...`);
+        updateStatusText.value = isRollback
+            ? `Fase 2/4: Mengunduh paket kode commit ${targetShortSha}...`
+            : `Fase 2/4: Mengunduh paket kode terbaru (${targetShortSha}) dari branch '${githubConfig.value.branch}'...`;
+        updateLogs.value.push(`[${new Date().toLocaleTimeString()}] Fase 2: Mengunduh arsip ZIP (${targetShortSha}) dari GitHub...`);
         const resStep2 = await window.axios.post(route('settings.update.step'), {
             step: 2,
             repo: githubConfig.value.repo,
             branch: githubConfig.value.branch,
             token: githubConfig.value.token || null,
+            commit_sha: targetSha,
         });
         updateLogs.value.push(`[${new Date().toLocaleTimeString()}] ${resStep2.data.message}`);
 
@@ -489,13 +529,14 @@ const runManualUpdate = async () => {
         updateProgress.value = 100;
         updateStatusText.value = 'Fase 4/4: Menjalankan migrasi database & mereset cache...';
         updateLogs.value.push(`[${new Date().toLocaleTimeString()}] Fase 4: Menjalankan artisan migrate & optimize:clear...`);
-        const latestSha = updateCheckResult.value?.commit_sha || null;
         const resStep4 = await window.axios.post(route('settings.update.step'), {
             step: 4,
-            commit_sha: latestSha,
+            commit_sha: targetSha,
         });
         updateLogs.value.push(`[${new Date().toLocaleTimeString()}] ${resStep4.data.message}`);
-        updateStatusText.value = 'Pembaruan Berhasil 100%! Memuat ulang aplikasi...';
+        updateStatusText.value = isRollback
+            ? `Rollback ke ${targetShortSha} Berhasil 100%! Memuat ulang aplikasi...`
+            : 'Pembaruan Berhasil 100%! Memuat ulang aplikasi...';
 
         setTimeout(() => {
             unlockBrowserNavigation();
@@ -1974,8 +2015,9 @@ const testBroadcastConnection = async () => {
                                         <span class="absolute inset-y-0 left-0 flex items-center pl-3 text-gray-400">
                                             <i class="ri-git-repository-line"></i>
                                         </span>
-                                        <input v-model="githubConfig.repo" type="text" placeholder="Agung-laksono/centra-cargo-jepara" class="w-full pl-9 pr-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary" required>
+                                        <input v-model="githubConfig.repo" type="text" placeholder="username/nama-repo atau URL GitHub" class="w-full pl-9 pr-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary" required>
                                     </div>
+                                    <p class="text-[10px] text-gray-400 mt-1">Contoh: <code class="font-mono">Agung-laksono/centra-cargo-jepara</code></p>
                                 </div>
 
                                 <div class="sm:col-span-3">
@@ -1989,15 +2031,20 @@ const testBroadcastConnection = async () => {
                                 </div>
 
                                 <div class="sm:col-span-5">
-                                    <label class="block text-xs font-bold text-gray-700 mb-1">
-                                        Personal Access Token (PAT)
-                                        <span class="text-gray-400 font-normal text-[11px]">(Wajib jika Repo Private)</span>
-                                    </label>
+                                    <div class="flex items-center justify-between mb-1">
+                                        <label class="block text-xs font-bold text-gray-700">
+                                            Personal Access Token (PAT)
+                                            <span class="text-gray-400 font-normal text-[11px]">(Wajib jika Repo Private)</span>
+                                        </label>
+                                        <span v-if="hasSavedToken" class="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">
+                                            Token Tersimpan
+                                        </span>
+                                    </div>
                                     <div class="relative">
                                         <span class="absolute inset-y-0 left-0 flex items-center pl-3 text-gray-400">
                                             <i class="ri-key-2-line"></i>
                                         </span>
-                                        <input v-model="githubConfig.token" type="password" placeholder="ghp_xxxxxxxxxxxx (kosongkan jika publik)" class="w-full pl-9 pr-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                                        <input v-model="githubConfig.token" type="password" :placeholder="hasSavedToken ? 'Kosongkan untuk tetap pakai token tersimpan' : 'ghp_xxxxxxxxxxxx (kosongkan jika publik)'" class="w-full pl-9 pr-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary">
                                     </div>
                                 </div>
                             </div>
@@ -2024,8 +2071,8 @@ const testBroadcastConnection = async () => {
                         </div>
                     </div>
 
-                    <!-- 3. Hasil Pengecekan Update -->
-                    <div v-if="updateCheckResult" class="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 md:p-6 space-y-4">
+                    <!-- 3. Hasil Pengecekan Update & Daftar 5 Commit Terakhir -->
+                    <div v-if="updateCheckResult && updateCheckResult.status === 'success'" class="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 md:p-6 space-y-5">
                         
                         <!-- JIKA SUDAH TERBARU -->
                         <div v-if="updateCheckResult.is_up_to_date" class="p-5 bg-emerald-50 rounded-2xl border border-emerald-100 flex items-start sm:items-center justify-between gap-4">
@@ -2040,56 +2087,136 @@ const testBroadcastConnection = async () => {
                                     </p>
                                 </div>
                             </div>
-                            <button @click="checkUpdate" class="text-xs font-bold text-emerald-800 bg-emerald-200/60 hover:bg-emerald-200 px-3 py-1.5 rounded-lg transition shrink-0">
+                            <button type="button" @click="checkUpdate" class="text-xs font-bold text-emerald-800 bg-emerald-200/60 hover:bg-emerald-200 px-3 py-1.5 rounded-lg transition shrink-0">
                                 Cek Ulang
                             </button>
                         </div>
 
                         <!-- JIKA TERDAPAT PEMBARUAN BARU -->
-                        <div v-else class="space-y-4">
-                            <div class="p-5 bg-amber-50 rounded-2xl border border-amber-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                                <div class="flex items-start gap-3.5">
-                                    <div class="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center text-xl shrink-0 shadow-sm">
-                                        <i class="ri-download-cloud-2-fill"></i>
+                        <div v-else class="p-5 bg-amber-50 rounded-2xl border border-amber-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                            <div class="flex items-start gap-3.5">
+                                <div class="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center text-xl shrink-0 shadow-sm">
+                                    <i class="ri-download-cloud-2-fill"></i>
+                                </div>
+                                <div>
+                                    <div class="flex items-center gap-2">
+                                        <h4 class="font-bold text-amber-950 text-base">Pembaruan Kode Ditemukan!</h4>
+                                        <span v-if="updateCheckResult.short_sha" class="px-2 py-0.5 rounded-md bg-amber-200 text-amber-900 font-mono text-[11px] font-bold">
+                                            {{ updateCheckResult.short_sha }}
+                                        </span>
                                     </div>
-                                    <div>
-                                        <div class="flex items-center gap-2">
-                                            <h4 class="font-bold text-amber-950 text-base">Pembaruan Kode Ditemukan!</h4>
-                                            <span class="px-2 py-0.5 rounded-md bg-amber-200 text-amber-900 font-mono text-[11px] font-bold">
-                                                {{ updateCheckResult.short_sha }}
-                                            </span>
-                                        </div>
-                                        <p class="text-xs text-amber-800 mt-1 leading-relaxed">
-                                            <strong>Pesan Commit:</strong> "{{ updateCheckResult.commit_message }}"
-                                        </p>
-                                        <div class="flex items-center gap-3 text-[11px] text-amber-700 mt-1.5">
-                                            <span><i class="ri-user-line"></i> {{ updateCheckResult.author }}</span>
-                                            <span>&bull;</span>
-                                            <span><i class="ri-time-line"></i> {{ new Date(updateCheckResult.date).toLocaleString('id-ID') }}</span>
-                                        </div>
+                                    <p class="text-xs text-amber-800 mt-1 leading-relaxed">
+                                        <strong>Pesan Commit:</strong> "{{ updateCheckResult.commit_message || '-' }}"
+                                    </p>
+                                    <div class="flex items-center gap-3 text-[11px] text-amber-700 mt-1.5">
+                                        <span><i class="ri-user-line"></i> {{ updateCheckResult.author || '-' }}</span>
+                                        <span>&bull;</span>
+                                        <span><i class="ri-time-line"></i> {{ formatCommitDate(updateCheckResult.date) }}</span>
                                     </div>
                                 </div>
-                                
-                                <button
-                                    type="button"
-                                    @click="runManualUpdate"
-                                    :disabled="isUpdating"
-                                    class="px-5 py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 text-white font-black text-xs hover:from-emerald-700 hover:to-teal-700 transition shadow-md shadow-emerald-600/30 flex items-center justify-center gap-2 shrink-0"
-                                >
-                                    <i :class="isUpdating ? 'ri-loader-4-line animate-spin' : 'ri-rocket-line'" class="text-base"></i>
-                                    {{ isUpdating ? 'Sedang Memperbarui...' : 'Perbarui Sekarang' }}
-                                </button>
+                            </div>
+                            
+                            <button
+                                type="button"
+                                @click="runManualUpdate()"
+                                :disabled="isUpdating"
+                                class="px-5 py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 text-white font-black text-xs hover:from-emerald-700 hover:to-teal-700 transition shadow-md shadow-emerald-600/30 flex items-center justify-center gap-2 shrink-0"
+                            >
+                                <i :class="isUpdating ? 'ri-loader-4-line animate-spin' : 'ri-rocket-line'" class="text-base"></i>
+                                {{ isUpdating ? 'Sedang Memperbarui...' : 'Perbarui Sekarang' }}
+                            </button>
+                        </div>
+
+                        <!-- Riwayat 5 Commit Terakhir (Update / Rollback) -->
+                        <div v-if="updateCheckResult.recent_commits && updateCheckResult.recent_commits.length > 0" class="space-y-3">
+                            <div class="flex items-center justify-between">
+                                <div class="flex items-center gap-2">
+                                    <i class="ri-git-commit-line text-primary text-base"></i>
+                                    <h5 class="font-bold text-sm text-dark">Riwayat 5 Commit Terakhir</h5>
+                                    <span class="text-[11px] font-mono text-gray-500 bg-gray-100 px-2 py-0.5 rounded-md">
+                                        {{ updateCheckResult.branch || githubConfig.branch }}
+                                    </span>
+                                </div>
+                                <span class="text-[11px] text-gray-400">Pilih versi untuk update atau rollback</span>
                             </div>
 
-                            <!-- Proteksi Info -->
-                            <div class="p-4 bg-slate-50 rounded-xl border border-slate-200/60 text-xs text-gray-600 flex items-start gap-3">
-                                <i class="ri-shield-check-line text-emerald-600 text-base shrink-0 mt-0.5"></i>
-                                <div class="space-y-1">
-                                    <span class="font-bold text-dark block">Proteksi Keamanan Sistem:</span>
-                                    <p>
-                                        Proses pembaruan akan otomatis mencadangkan file database ke folder <code class="bg-gray-200 px-1 py-0.5 rounded font-mono">storage/app/backups/</code>. Berkas <code class="bg-gray-200 px-1 py-0.5 rounded font-mono">.env</code> dan file upload foto tidak akan tertimpa.
-                                    </p>
+                            <div class="divide-y divide-gray-100 border border-gray-200/80 rounded-2xl overflow-hidden bg-gray-50/40">
+                                <div
+                                    v-for="commit in updateCheckResult.recent_commits"
+                                    :key="commit.sha"
+                                    class="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition"
+                                    :class="commit.is_current ? 'bg-emerald-50/50' : 'bg-white hover:bg-gray-50/80'"
+                                >
+                                    <div class="min-w-0 space-y-1">
+                                        <div class="flex flex-wrap items-center gap-1.5">
+                                            <span class="px-2 py-0.5 rounded-md bg-slate-900 text-white font-mono text-[11px] font-bold">
+                                                {{ commit.short_sha }}
+                                            </span>
+                                            <span v-if="commit.is_current" class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                                                Versi Aktif
+                                            </span>
+                                            <span v-if="commit.is_latest" class="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[10px] font-bold">
+                                                Terbaru
+                                            </span>
+                                            <a
+                                                v-if="commit.url"
+                                                :href="commit.url"
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                class="text-[11px] text-gray-400 hover:text-primary inline-flex items-center gap-0.5 ml-1"
+                                                title="Lihat commit di GitHub"
+                                            >
+                                                <i class="ri-external-link-line"></i>
+                                            </a>
+                                        </div>
+                                        <p class="text-xs sm:text-sm font-semibold text-dark truncate" :title="commit.message">
+                                            {{ commit.title }}
+                                        </p>
+                                        <div class="flex flex-wrap items-center gap-2 text-[11px] text-gray-500">
+                                            <span><i class="ri-user-line"></i> {{ commit.author }}</span>
+                                            <span>&bull;</span>
+                                            <span><i class="ri-time-line"></i> {{ formatCommitDate(commit.date) }}</span>
+                                        </div>
+                                    </div>
+
+                                    <div class="shrink-0 flex items-center justify-end">
+                                        <span
+                                            v-if="commit.is_current"
+                                            class="px-3 py-1.5 rounded-xl bg-emerald-100/80 text-emerald-800 text-xs font-bold inline-flex items-center gap-1"
+                                        >
+                                            <i class="ri-check-double-line"></i> Terpasang
+                                        </span>
+                                        <button
+                                            v-else-if="commit.is_latest"
+                                            type="button"
+                                            @click="runManualUpdate(commit)"
+                                            :disabled="isUpdating"
+                                            class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shadow-sm inline-flex items-center gap-1.5 disabled:opacity-50"
+                                        >
+                                            <i class="ri-download-2-line"></i> Update ke Ini
+                                        </button>
+                                        <button
+                                            v-else
+                                            type="button"
+                                            @click="runManualUpdate(commit)"
+                                            :disabled="isUpdating"
+                                            class="px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-bold transition inline-flex items-center gap-1.5 disabled:opacity-50"
+                                        >
+                                            <i class="ri-history-line"></i> Rollback
+                                        </button>
+                                    </div>
                                 </div>
+                            </div>
+                        </div>
+
+                        <!-- Proteksi Info -->
+                        <div class="p-4 bg-slate-50 rounded-xl border border-slate-200/60 text-xs text-gray-600 flex items-start gap-3">
+                            <i class="ri-shield-check-line text-emerald-600 text-base shrink-0 mt-0.5"></i>
+                            <div class="space-y-1">
+                                <span class="font-bold text-dark block">Proteksi Keamanan Sistem:</span>
+                                <p>
+                                    Proses pembaruan maupun rollback akan otomatis mencadangkan database, media upload, dan konfigurasi ke folder <code class="bg-gray-200 px-1 py-0.5 rounded font-mono">storage/app/backups/</code>. Berkas <code class="bg-gray-200 px-1 py-0.5 rounded font-mono">.env</code> dan file upload foto tidak akan tertimpa.
+                                </p>
                             </div>
                         </div>
 

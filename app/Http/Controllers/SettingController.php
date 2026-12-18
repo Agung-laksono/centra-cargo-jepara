@@ -71,13 +71,14 @@ class SettingController extends Controller
         // 3. Ambil konfigurasi GitHub Repository & Versi SHA
         $githubSettings = Setting::withoutGlobalScope('expedition')
             ->whereNull('expedition_id')
-            ->whereIn('key', ['github_repo', 'github_branch', 'system_current_sha'])
+            ->whereIn('key', ['github_repo', 'github_branch', 'system_current_sha', 'github_token'])
             ->pluck('value', 'key')->toArray();
 
         $githubData = $isSuperAdmin ? [
-            'repo' => $githubSettings['github_repo'] ?? env('GITHUB_REPO', ''),
-            'branch' => $githubSettings['github_branch'] ?? env('GITHUB_BRANCH', 'main'),
+            'repo' => $githubSettings['github_repo'] ?? config('services.github.repo', ''),
+            'branch' => $githubSettings['github_branch'] ?? config('services.github.branch', 'main'),
             'current_sha' => $githubSettings['system_current_sha'] ?? null,
+            'has_token' => !empty($githubSettings['github_token']) || !empty(config('services.github.token')),
         ] : null;
 
         // 4. Ambil konfigurasi Integrasi Real-time (Pusher / Reverb)

@@ -59,4 +59,27 @@ class Setting extends Model
             return $default;
         }
     }
+
+    /**
+     * Persist a global platform setting value (expedition_id = null).
+     */
+    public static function setPlatformValue(string $key, ?string $value): void
+    {
+        $existing = static::withoutGlobalScope('expedition')
+            ->whereNull('expedition_id')
+            ->where('key', $key)
+            ->first();
+
+        if ($existing) {
+            $existing->update(['value' => $value]);
+
+            return;
+        }
+
+        static::withoutGlobalScope('expedition')->create([
+            'key' => $key,
+            'value' => $value,
+            'expedition_id' => null,
+        ]);
+    }
 }
