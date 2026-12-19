@@ -37,6 +37,21 @@ export function getPartnershipStatusMeta(status) {
     return STATUS_META[status] || STATUS_META.PENDING;
 }
 
+export function formatShortDriverName(name) {
+    const raw = (name || '').trim();
+    if (!raw) return 'Profil';
+
+    const clean = raw.split('(')[0].trim();
+    if (!clean) return 'Profil';
+
+    const firstWord = clean.split(/\s+/)[0];
+    if (!firstWord || ['supir', 'driver'].includes(firstWord.toLowerCase())) {
+        return 'Profil';
+    }
+
+    return firstWord;
+}
+
 function buildSnapshotKey(item) {
     return item.partnership_id || item.id;
 }

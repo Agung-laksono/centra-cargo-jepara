@@ -575,7 +575,7 @@ const formatRupiah = (angka) => {
 // ==========================================
 import { router } from '@inertiajs/vue3';
 import { useEcho } from '@/Composables/useEcho';
-import { useDriverPartnershipSync, getPartnershipStatusMeta } from '@/Composables/useDriverPartnershipSync';
+import { useDriverPartnershipSync, getPartnershipStatusMeta, formatShortDriverName } from '@/Composables/useDriverPartnershipSync';
 const { getEcho } = useEcho();
 const { startSync, stopSync, reloadDriverPageProps } = useDriverPartnershipSync();
 const partnershipNotification = ref(null);
@@ -666,22 +666,26 @@ onUnmounted(() => {
 
     <div class="bg-[#f8f9fc] min-h-[100dvh] font-sans antialiased text-gray-800 pb-[95px] max-w-md mx-auto shadow-2xl relative selection:bg-primary/20">
         
-        <!-- Header with Glassmorphism -->
-        <header class="bg-gradient-to-br from-primary to-primaryDark text-white px-4 pb-5 rounded-b-[1.75rem] shadow-md relative z-10 overflow-hidden" style="padding-top: calc(35px + 1.25rem);">
+        <!-- Header Ringkas & Agnostik Ekspedisi -->
+        <header
+            class="bg-gradient-to-br from-primary to-primaryDark text-white px-4 rounded-b-[1.75rem] shadow-md relative z-10 overflow-hidden"
+            :class="(!isStandby && totalTitik > 0) ? 'pb-5' : 'pb-4'"
+            style="padding-top: calc(35px + 1.1rem);"
+        >
             <!-- Decorative circle -->
             <div class="absolute -top-10 -right-10 w-32 h-32 bg-white/10 rounded-full blur-2xl pointer-events-none"></div>
-            
-            <!-- Top Row: Brand Identity & Compact Actions -->
-            <div class="flex justify-between items-center gap-3 mb-4 relative z-10">
+
+            <!-- Top Row: Mode Armada & Aksi Ringkas -->
+            <div
+                class="flex justify-between items-center gap-3 relative z-10"
+                :class="(!isStandby && totalTitik > 0) ? 'mb-3' : ''"
+            >
                 <div class="flex items-center gap-2.5 min-w-0">
                     <div class="w-9 h-9 rounded-xl flex items-center justify-center backdrop-blur-sm transition-colors duration-1000 shadow-sm shrink-0"
                          :class="hasSynced && !trackingError ? 'bg-green-400/20 border border-green-300/40' : 'bg-white/20 border border-white/30'">
                         <i class="ri-truck-fill text-lg transition-all duration-1000" :class="hasSynced && !trackingError ? 'text-green-100 animate-pulse' : 'text-white'"></i>
                     </div>
-                    <div class="min-w-0">
-                        <span class="text-[9px] text-white/70 font-bold uppercase tracking-widest block truncate">{{ activeManifest.expedition_name || $page.props.company?.name || 'Aplikasi Cargo' }}</span>
-                        <h1 class="font-extrabold text-sm tracking-wide text-white whitespace-nowrap">Surat Jalan Lintas</h1>
-                    </div>
+                    <h1 class="font-extrabold text-sm tracking-wide text-white whitespace-nowrap">Surat Jalan Lintas</h1>
                 </div>
 
                 <div class="flex items-center gap-2 shrink-0">
@@ -697,7 +701,7 @@ onUnmounted(() => {
                         <i class="ri-qr-scan-2-line text-base text-amber-300"></i>
                     </button>
 
-                    <!-- Single Tombol Profil & Logout Supir -->
+                    <!-- Tombol Profil & Kunci Layar Supir -->
                     <button
                         type="button"
                         @click="isProfileModalOpen = true"
@@ -705,52 +709,32 @@ onUnmounted(() => {
                         title="Profil Supir & Kunci Layar HP"
                     >
                         <i class="ri-user-star-fill text-amber-300 shrink-0"></i>
-                        <span class="truncate" :class="(!isStandby && pengantaranData.length > 0) ? 'max-w-[125px]' : 'max-w-[165px]'">{{ activeManifest.driver_name }}</span>
+                        <span class="max-w-[110px] truncate">{{ formatShortDriverName(activeManifest.driver_name) }}</span>
                         <i v-if="biometricRegisteredUser" class="ri-fingerprint-line text-emerald-300 text-xs shrink-0" title="Kunci Layar HP Aktif"></i>
                     </button>
                 </div>
             </div>
 
-            <!-- Bottom Row: Status Pill & Progres Pengantaran -->
-            <div class="relative z-10 flex flex-col items-start">
-                <div class="w-full flex items-center justify-between gap-2 mb-1">
-                    <div class="flex items-center gap-1.5 text-[10px] text-white/80 font-bold uppercase tracking-wider min-w-0">
-                        <i class="ri-map-pin-range-line text-amber-300 shrink-0"></i>
-                        <span class="truncate">Tugas Pengantaran Hari Ini</span>
-                        <span v-if="activeManifest.id" class="text-white/40 font-mono text-[9px] shrink-0">#{{ activeManifest.id }}</span>
-                    </div>
-
-                    <div class="inline-flex items-center gap-1.5 text-[10px] bg-white/20 px-2.5 py-0.5 rounded-full font-black tracking-wider uppercase border border-white/20 backdrop-blur-md whitespace-nowrap shrink-0">
-                        <span class="w-1.5 h-1.5 rounded-full bg-amber-300 animate-pulse"></span>
-                        <span>{{ isStandby ? 'Siap Muat' : 'Tugas Lintas' }}</span>
-                    </div>
+            <!-- Active Task Row: Hanya tampil saat ada surat jalan aktif -->
+            <div v-if="!isStandby && totalTitik > 0" class="relative z-10 flex flex-col items-start gap-2">
+                <div class="flex items-center gap-2 w-full">
+                    <span v-if="activeManifest.id" class="text-[11px] font-mono font-bold text-white bg-white/20 px-2 py-0.5 rounded-md border border-white/25 shrink-0">#{{ activeManifest.id }}</span>
+                    <h2 class="text-lg sm:text-xl font-black tracking-tight drop-shadow-sm text-white leading-tight truncate">
+                        <template v-if="sisaTitik === 0">
+                            Semua Paket Terkirim! 🎉
+                        </template>
+                        <template v-else-if="selesaiTitik === 0">
+                            {{ totalTitik }} Titik Siap Kirim
+                        </template>
+                        <template v-else>
+                            Sisa {{ sisaTitik }} dari {{ totalTitik }} Titik
+                        </template>
+                    </h2>
                 </div>
 
-                <h2 class="text-xl sm:text-2xl font-black tracking-tight drop-shadow-sm text-white leading-tight">
-                    <template v-if="isStandby || totalTitik === 0">
-                        Standby (Siap Muat)
-                    </template>
-                    <template v-else-if="sisaTitik === 0">
-                        Semua Paket Terkirim! 🎉
-                    </template>
-                    <template v-else-if="selesaiTitik === 0">
-                        {{ totalTitik }} Titik Antar Siap Kirim
-                    </template>
-                    <template v-else>
-                        Sisa {{ sisaTitik }} dari {{ totalTitik }} Titik Antar
-                    </template>
-                </h2>
-
-                <div v-if="!isStandby && totalTitik > 0" class="flex flex-wrap items-center gap-1.5 mt-2">
-                    <div class="flex items-center gap-1.5 text-xs font-bold bg-white/15 px-2.5 py-1 rounded-lg backdrop-blur-sm border border-white/20 text-white shadow-inner">
-                        <i class="ri-checkbox-circle-fill text-emerald-300 text-xs"></i>
-                        <span>{{ selesaiTitik }}/{{ totalTitik }} Selesai ({{ progressPersen }}%)</span>
-                    </div>
-
-                    <div v-if="totalTagihanCod > 0" class="flex items-center gap-1.5 text-xs font-bold bg-emerald-500/25 text-emerald-100 px-2.5 py-1 rounded-lg border border-emerald-400/30 backdrop-blur-sm shadow-inner">
-                        <i class="ri-money-dollar-circle-fill text-emerald-300 text-sm"></i>
-                        <span>COD: {{ formatRupiah(tagihanTerkumpul) }} / {{ formatRupiah(totalTagihanCod) }}</span>
-                    </div>
+                <div v-if="totalTagihanCod > 0" class="flex items-center gap-1.5 text-xs font-bold bg-emerald-500/25 text-emerald-100 px-2.5 py-1 rounded-lg border border-emerald-400/30 backdrop-blur-sm shadow-inner">
+                    <i class="ri-money-dollar-circle-fill text-emerald-300 text-sm"></i>
+                    <span>COD: {{ formatRupiah(tagihanTerkumpul) }} / {{ formatRupiah(totalTagihanCod) }}</span>
                 </div>
             </div>
         </header>
