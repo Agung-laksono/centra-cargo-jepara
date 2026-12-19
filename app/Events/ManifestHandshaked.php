@@ -14,13 +14,21 @@ class ManifestHandshaked implements ShouldBroadcastNow
     use Dispatchable, InteractsWithSockets, SerializesModels;
 
     public $manifestId;
+
     public $manifestType;
+
     public $driverId;
+
     public $driverName;
+
     public $vehicleName;
+
     public $expeditionId;
+
     public $expeditionName;
+
     public $status;
+
     public $timestamp;
 
     /**
@@ -32,7 +40,7 @@ class ManifestHandshaked implements ShouldBroadcastNow
         $this->manifestType = $manifest->manifest_type;
         $this->driverId = $manifest->driver_id;
         $this->driverName = $manifest->driver?->name ?? 'Supir Armada';
-        $this->vehicleName = $manifest->driver?->vehicle_name ?? '-';
+        $this->vehicleName = $manifest->vehicle_name ?: ($manifest->driver?->vehicle_name ?? '-');
         $this->expeditionId = $manifest->expedition_id;
         $this->expeditionName = $manifest->expedition?->name ?? 'Gudang Ekspedisi';
         $this->status = $manifest->status;
@@ -46,7 +54,7 @@ class ManifestHandshaked implements ShouldBroadcastNow
     {
         return [
             new Channel('manifests'),
-            new Channel('manifest.' . $this->manifestId),
+            new Channel('manifest.'.$this->manifestId),
         ];
     }
 

@@ -2,14 +2,22 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\ManifestHandshaked;
+use App\Events\PartnershipRequested;
+use App\Events\PartnershipStatusUpdated;
 use App\Models\Driver;
 use App\Models\DriverExpedition;
+use App\Models\DriverVehicle;
 use App\Models\Expedition;
+use App\Models\Koli;
 use App\Models\Manifest;
 use App\Models\User;
+use App\Services\FcmService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 
@@ -48,13 +56,25 @@ class DriverOnboardingController extends Controller
         $request->validate([
             'name' => 'required|string|max:255',
             'phone' => 'required|string|max:25',
+            'nik' => 'required|string|max:32',
+            'ktp_photo' => 'required|image|max:5120',
+            'selfie_photo' => 'required|image|max:5120',
             'vehicle_name' => 'required|string|max:255',
+            'extra_vehicles' => 'nullable|array',
+            'extra_vehicles.*' => 'nullable|string|max:255',
             'role' => 'required|in:DRIVER_LINTAS,DRIVER_PICKUP',
             'password' => 'required|string|min:6|confirmed',
             'pairing_token' => 'nullable|string',
         ], [
             'name.required' => 'Nama lengkap wajib diisi.',
             'phone.required' => 'Nomor WhatsApp / HP wajib diisi.',
+            'nik.required' => 'NIK / Nomor KTP wajib diisi.',
+            'ktp_photo.required' => 'Foto KTP / SIM wajib diambil.',
+            'ktp_photo.image' => 'File KTP harus berupa gambar.',
+            'ktp_photo.max' => 'Ukuran foto KTP maksimal 5 MB.',
+            'selfie_photo.required' => 'Foto selfie memegang KTP / SIM wajib diambil.',
+            'selfie_photo.image' => 'File selfie pegang KTP harus berupa gambar.',
+            'selfie_photo.max' => 'Ukuran foto selfie pegang KTP maksimal 5 MB.',
             'vehicle_name.required' => 'Jenis & nomor plat armada wajib diisi.',
             'password.min' => 'Kata sandi / PIN minimal 6 karakter.',
             'password.confirmed' => 'Konfirmasi kata sandi tidak cocok.',
@@ -62,12 +82,12 @@ class DriverOnboardingController extends Controller
 
         $cleanPhone = preg_replace('/\D/', '', $request->phone);
         if (str_starts_with($cleanPhone, '0')) {
-            $cleanPhone = '62' . substr($cleanPhone, 1);
+            $cleanPhone = '62'.substr($cleanPhone, 1);
         }
 
         $email = $request->email;
-        if (!$email) {
-            $email = $cleanPhone . '@supir.cargo';
+        if (! $email) {
+            $email = $cleanPhone.'@supir.cargo';
         }
 
         // Cek apakah nomor atau email sudah terdaftar di users
@@ -96,14 +116,41 @@ class DriverOnboardingController extends Controller
             'expedition_id' => $expedition?->id,
         ]);
 
+        $ktpPhotoPath = $request->file('ktp_photo')->store('driver-kyc/ktp', 'public');
+        $selfiePhotoPath = $request->file('selfie_photo')->store('driver-kyc/selfie', 'public');
+
         // Buat data profil driver
         $driver = Driver::create([
             'name' => $request->name,
             'phone_number' => $request->phone,
+            'nik' => trim($request->nik),
+            'ktp_photo_path' => $ktpPhotoPath,
+            'selfie_photo_path' => $selfiePhotoPath,
+            'kyc_status' => 'PENDING',
             'vehicle_name' => $request->vehicle_name,
             'user_id' => $user->id,
             'expedition_id' => $expedition?->id,
         ]);
+
+        // Simpan armada utama & armada tambahan jika ada
+        DriverVehicle::create([
+            'driver_id' => $driver->id,
+            'user_id' => $user->id,
+            'name' => trim($request->vehicle_name),
+            'is_active' => true,
+        ]);
+
+        foreach ((array) $request->input('extra_vehicles', []) as $extraName) {
+            $trimmed = trim((string) $extraName);
+            if ($trimmed !== '' && $trimmed !== trim($request->vehicle_name)) {
+                DriverVehicle::create([
+                    'driver_id' => $driver->id,
+                    'user_id' => $user->id,
+                    'name' => $trimmed,
+                    'is_active' => false,
+                ]);
+            }
+        }
 
         // Buat relasi kemitraan jika mendaftar lewat pairing token ekspedisi (Menunggu persetujuan gudang)
         if ($expedition) {
@@ -118,9 +165,15 @@ class DriverOnboardingController extends Controller
             ]);
 
             try {
-                broadcast(new \App\Events\PartnershipRequested($partnership));
+                broadcast(new PartnershipRequested($partnership));
+                app(FcmService::class)->sendToExpeditionAdmins(
+                    $expedition->id,
+                    'Permohonan Kemitraan Baru',
+                    "{$driver->name} ({$driver->vehicle_name}) mengajukan kemitraan supir.",
+                    ['url' => '/dashboard', 'type' => 'partnership_requested']
+                );
             } catch (\Throwable $e) {
-                \Illuminate\Support\Facades\Log::warning('Broadcast PartnershipRequested failed: ' . $e->getMessage());
+                Log::warning('Broadcast PartnershipRequested failed: '.$e->getMessage());
             }
         }
 
@@ -130,7 +183,7 @@ class DriverOnboardingController extends Controller
         // Arahkan ke antarmuka operasional sesuai peran
         $redirectUrl = $user->role === 'DRIVER_PICKUP' ? '/supir/pickup' : '/supir/lintas';
 
-        return redirect($redirectUrl)->with('success', 'Pendaftaran mandiri berhasil! Permohonan kemitraan dikirim ke ' . ($expedition ? $expedition->name : 'pusat') . '.');
+        return redirect($redirectUrl)->with('success', 'Pendaftaran mandiri berhasil! Permohonan kemitraan dikirim ke '.($expedition ? $expedition->name : 'pusat').'.');
     }
 
     /**
@@ -139,14 +192,16 @@ class DriverOnboardingController extends Controller
     public function getPartnerships(Request $request)
     {
         $user = Auth::user();
-        if (!$user) {
+        if (! $user) {
             return response()->json(['partnerships' => []], 401);
         }
 
         $driver = $this->resolveDriver($user);
-        if (!$driver) {
-            return response()->json(['partnerships' => []]);
+        if (! $driver) {
+            return response()->json(['partnerships' => [], 'vehicles' => []]);
         }
+
+        $driver->syncInitialVehicle();
 
         $partnerships = $driver->partnerExpeditions()
             ->select(
@@ -167,7 +222,12 @@ class DriverOnboardingController extends Controller
                 'name' => $driver->name,
                 'vehicle_name' => $driver->vehicle_name,
                 'phone' => $driver->phone_number,
+                'nik' => $driver->nik,
+                'kyc_status' => $driver->kyc_status,
+                'ktp_photo_url' => $driver->ktp_photo_path ? Storage::disk('public')->url($driver->ktp_photo_path) : null,
+                'selfie_photo_url' => $driver->selfie_photo_path ? Storage::disk('public')->url($driver->selfie_photo_path) : null,
             ],
+            'vehicles' => $driver->vehicles()->get(['id', 'name', 'is_active']),
             'partnerships' => $partnerships,
         ]);
     }
@@ -182,16 +242,16 @@ class DriverOnboardingController extends Controller
         ]);
 
         $user = Auth::user();
-        if (!$user) {
+        if (! $user) {
             return response()->json(['status' => 'error', 'message' => 'Sesi tidak sah. Silakan masuk terlebih dahulu.'], 401);
         }
 
         $driver = $this->resolveDriver($user);
-        if (!$driver) {
+        if (! $driver) {
             $driver = Driver::create([
                 'name' => $user->name,
                 'phone_number' => $user->phone,
-                'vehicle_name' => 'Armada ' . $user->name,
+                'vehicle_name' => 'Armada '.$user->name,
                 'user_id' => $user->id,
             ]);
         }
@@ -207,10 +267,10 @@ class DriverOnboardingController extends Controller
         $expedition = Expedition::where('partnership_token', $rawToken)
             ->orWhere('partnership_token', strtoupper($rawToken))
             ->orWhere('receipt_code', strtoupper($rawToken))
-            ->orWhere('id', is_numeric($rawToken) ? (int)$rawToken : -1)
+            ->orWhere('id', is_numeric($rawToken) ? (int) $rawToken : -1)
             ->first();
 
-        if (!$expedition) {
+        if (! $expedition) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Kode atau QR Kemitraan tidak cocok atau sudah kadaluarsa (di-reset). Silakan minta QR terbaru di gudang ekspedisi.',
@@ -226,7 +286,7 @@ class DriverOnboardingController extends Controller
             if ($existing->status === 'ACTIVE') {
                 return response()->json([
                     'status' => 'success',
-                    'message' => 'Armada Anda sudah terdaftar sebagai mitra aktif di ' . $expedition->name . '.',
+                    'message' => 'Armada Anda sudah terdaftar sebagai mitra aktif di '.$expedition->name.'.',
                     'expedition' => $expedition,
                 ]);
             }
@@ -234,7 +294,7 @@ class DriverOnboardingController extends Controller
             if ($existing->status === 'PENDING') {
                 return response()->json([
                     'status' => 'pending',
-                    'message' => 'Permohonan kemitraan Anda masih menunggu persetujuan dari petugas gudang ' . $expedition->name . '.',
+                    'message' => 'Permohonan kemitraan Anda masih menunggu persetujuan dari petugas gudang '.$expedition->name.'.',
                     'expedition' => $expedition,
                 ]);
             }
@@ -247,14 +307,20 @@ class DriverOnboardingController extends Controller
             ]);
 
             try {
-                broadcast(new \App\Events\PartnershipRequested($existing));
+                broadcast(new PartnershipRequested($existing));
+                app(FcmService::class)->sendToExpeditionAdmins(
+                    $expedition->id,
+                    'Permohonan Kemitraan Supir',
+                    "{$driver->name} ({$driver->vehicle_name}) mengajukan ulang kemitraan.",
+                    ['url' => '/dashboard', 'type' => 'partnership_requested']
+                );
             } catch (\Throwable $e) {
-                \Illuminate\Support\Facades\Log::warning('Broadcast PartnershipRequested failed: ' . $e->getMessage());
+                Log::warning('Broadcast PartnershipRequested failed: '.$e->getMessage());
             }
 
             return response()->json([
                 'status' => 'pending',
-                'message' => 'Permohonan kemitraan berhasil diajukan ulang ke gudang ' . $expedition->name . '. Menunggu persetujuan staf.',
+                'message' => 'Permohonan kemitraan berhasil diajukan ulang ke gudang '.$expedition->name.'. Menunggu persetujuan staf.',
                 'expedition' => $expedition,
             ]);
         }
@@ -271,14 +337,20 @@ class DriverOnboardingController extends Controller
         ]);
 
         try {
-            broadcast(new \App\Events\PartnershipRequested($partnership));
+            broadcast(new PartnershipRequested($partnership));
+            app(FcmService::class)->sendToExpeditionAdmins(
+                $expedition->id,
+                'Permohonan Kemitraan Baru',
+                "{$driver->name} ({$driver->vehicle_name}) mengajukan kemitraan supir.",
+                ['url' => '/dashboard', 'type' => 'partnership_requested']
+            );
         } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::warning('Broadcast PartnershipRequested failed: ' . $e->getMessage());
+            Log::warning('Broadcast PartnershipRequested failed: '.$e->getMessage());
         }
 
         return response()->json([
             'status' => 'pending',
-            'message' => 'Permohonan kemitraan terkirim ke ' . $expedition->name . '! Menunggu verifikasi dan persetujuan staf gudang.',
+            'message' => 'Permohonan kemitraan terkirim ke '.$expedition->name.'! Menunggu verifikasi dan persetujuan staf gudang.',
             'expedition' => [
                 'id' => $expedition->id,
                 'name' => $expedition->name,
@@ -310,12 +382,12 @@ class DriverOnboardingController extends Controller
         $cleanId = preg_replace('/\D/', '', $rawToken);
         $manifest = Manifest::with(['expedition', 'driver.user'])
             ->where('magic_link_token', $rawToken)
-            ->orWhere('id', is_numeric($rawToken) ? (int)$rawToken : ($cleanId ? (int)$cleanId : -1))
+            ->orWhere('id', is_numeric($rawToken) ? (int) $rawToken : ($cleanId ? (int) $cleanId : -1))
             ->first();
 
         // Jika belum ketemu, cek apakah supir men-scan barcode koli atau nomor resi yang tertera di surat jalan
-        if (!$manifest) {
-            $koli = \App\Models\Koli::where('barcode_id', $rawToken)
+        if (! $manifest) {
+            $koli = Koli::where('barcode_id', $rawToken)
                 ->orWhereHas('shipment', function ($q) use ($rawToken) {
                     $q->where('tracking_number', $rawToken);
                 })->first();
@@ -329,7 +401,7 @@ class DriverOnboardingController extends Controller
             }
         }
 
-        if (!$manifest) {
+        if (! $manifest) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Surat Jalan (Manifest) tidak ditemukan. Pastikan QR code atau kode yang di-scan sesuai.',
@@ -337,11 +409,11 @@ class DriverOnboardingController extends Controller
         }
 
         // Jika user belum login, coba hubungkan dari supir yang ada pada manifest
-        if (!$user && $manifest->driver) {
+        if (! $user && $manifest->driver) {
             $user = $manifest->driver->user;
-            if (!$user && $manifest->driver->phone_number) {
+            if (! $user && $manifest->driver->phone_number) {
                 $cleanPhone = preg_replace('/\D/', '', $manifest->driver->phone_number);
-                $email = ($cleanPhone ?: 'driver'.$manifest->driver->id) . '@supir.cargo';
+                $email = ($cleanPhone ?: 'driver'.$manifest->driver->id).'@supir.cargo';
                 $user = User::firstOrCreate(
                     ['email' => $email],
                     [
@@ -359,16 +431,16 @@ class DriverOnboardingController extends Controller
             }
         }
 
-        if (!$user) {
+        if (! $user) {
             return response()->json(['status' => 'error', 'message' => 'Sesi tidak sah. Silakan masuk terlebih dahulu.'], 401);
         }
 
         $driver = $this->resolveDriver($user);
-        if (!$driver) {
+        if (! $driver) {
             $driver = Driver::create([
                 'name' => $user->name,
                 'phone_number' => $user->phone,
-                'vehicle_name' => 'Armada ' . $user->name,
+                'vehicle_name' => 'Armada '.$user->name,
                 'user_id' => $user->id,
             ]);
         }
@@ -376,7 +448,7 @@ class DriverOnboardingController extends Controller
         if ($manifest->status === 'SELESAI' || $manifest->status === 'COMPLETED' || $manifest->status === 'CANCELLED') {
             return response()->json([
                 'status' => 'error',
-                'message' => 'Surat Jalan #' . $manifest->id . ' sudah selesai atau dibatalkan.',
+                'message' => 'Surat Jalan #'.$manifest->id.' sudah selesai atau dibatalkan.',
             ], 422);
         }
 
@@ -385,7 +457,7 @@ class DriverOnboardingController extends Controller
             $existingDriver = $manifest->driver;
             $forceReassign = $request->boolean('force_reassign');
 
-            if (!$forceReassign) {
+            if (! $forceReassign) {
                 $docName = $manifest->manifest_type === 'PICKUP' ? 'Surat Tugas Pickup' : 'Surat Jalan';
                 $existingDriverName = $existingDriver?->name ?? 'Supir Lain';
                 $existingVehicle = $existingDriver?->vehicle_name ?? 'Armada Terdaftar';
@@ -407,7 +479,11 @@ class DriverOnboardingController extends Controller
         }
 
         // Pasangkan supir dengan manifest ini (Handshake!)
+        $driver->syncInitialVehicle();
         $manifest->driver_id = $driver->id;
+        if (blank($manifest->vehicle_name)) {
+            $manifest->vehicle_name = $driver->vehicle_name;
+        }
         if (in_array($manifest->status, ['DRAFT', 'PREPARING', 'PENDING', 'STANDBY'])) {
             $manifest->status = 'IN_TRANSIT';
         }
@@ -415,9 +491,17 @@ class DriverOnboardingController extends Controller
 
         // Broadcast event real-time handshake ke gudang / dashboard
         try {
-            broadcast(new \App\Events\ManifestHandshaked($manifest->fresh(['driver', 'expedition'])));
+            broadcast(new ManifestHandshaked($manifest->fresh(['driver', 'expedition'])));
+            if ($manifest->expedition_id) {
+                app(FcmService::class)->sendToExpeditionAdmins(
+                    $manifest->expedition_id,
+                    'Surat Jalan Diterima Supir',
+                    "Surat Jalan #{$manifest->id} diterima oleh {$driver->name}.",
+                    ['url' => '/manifest', 'type' => 'manifest_handshaked']
+                );
+            }
         } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::warning('Broadcast ManifestHandshaked failed: ' . $e->getMessage());
+            Log::warning('Broadcast ManifestHandshaked failed: '.$e->getMessage());
         }
 
         // Pastikan relasi kemitraan supir dengan ekspedisi pemilik surat jalan ini otomatis terhubung/aktif
@@ -436,9 +520,9 @@ class DriverOnboardingController extends Controller
             );
         }
 
-        $redirectUrl = $manifest->manifest_type === 'PICKUP' 
-            ? '/supir/pickup?token=' . $manifest->magic_link_token
-            : '/supir/lintas?token=' . $manifest->magic_link_token;
+        $redirectUrl = $manifest->manifest_type === 'PICKUP'
+            ? '/supir/pickup?token='.$manifest->magic_link_token
+            : '/supir/lintas?token='.$manifest->magic_link_token;
 
         $expeditionName = $manifest->expedition?->name ?? 'Gudang Ekspedisi';
 
@@ -462,19 +546,19 @@ class DriverOnboardingController extends Controller
     public function getExpeditionQr(Request $request)
     {
         $user = Auth::user();
-        if (!$user) {
+        if (! $user) {
             return response()->json(['status' => 'error'], 401);
         }
 
         $expedition = $this->resolveExpeditionForUser($user, $request->query('expedition_id'));
 
-        if (!$expedition) {
+        if (! $expedition) {
             return response()->json(['status' => 'error', 'message' => 'Data ekspedisi tidak ditemukan.'], 404);
         }
 
         // Buat token jika belum ada
-        if (!$expedition->partnership_token) {
-            $expedition->partnership_token = 'EXP-' . strtoupper(Str::random(8));
+        if (! $expedition->partnership_token) {
+            $expedition->partnership_token = 'EXP-'.strtoupper(Str::random(8));
             $expedition->save();
         }
 
@@ -506,18 +590,18 @@ class DriverOnboardingController extends Controller
     public function resetExpeditionQr(Request $request)
     {
         $user = Auth::user();
-        if (!$user) {
+        if (! $user) {
             return response()->json(['status' => 'error', 'message' => 'Sesi tidak sah.'], 401);
         }
 
         $expedition = $this->resolveExpeditionForUser($user, $request->input('expedition_id'));
-        if (!$expedition) {
+        if (! $expedition) {
             return response()->json(['status' => 'error', 'message' => 'Ekspedisi tidak ditemukan.'], 404);
         }
 
         // Buat token baru yang unik
         do {
-            $newToken = 'EXP-' . strtoupper(Str::random(8));
+            $newToken = 'EXP-'.strtoupper(Str::random(8));
         } while (Expedition::where('partnership_token', $newToken)->exists());
 
         $expedition->partnership_token = $newToken;
@@ -544,12 +628,12 @@ class DriverOnboardingController extends Controller
     public function getPartnerRequests(Request $request)
     {
         $user = Auth::user();
-        if (!$user) {
+        if (! $user) {
             return response()->json(['status' => 'error', 'message' => 'Sesi tidak sah.'], 401);
         }
 
         $expedition = $this->resolveExpeditionForUser($user, $request->query('expedition_id'));
-        if (!$expedition) {
+        if (! $expedition) {
             return response()->json(['status' => 'error', 'message' => 'Ekspedisi tidak ditemukan.'], 404);
         }
 
@@ -566,7 +650,7 @@ class DriverOnboardingController extends Controller
                 // Format wa link jika ada nomor
                 $cleanPhone = preg_replace('/\D/', '', $phone);
                 if (str_starts_with($cleanPhone, '0')) {
-                    $cleanPhone = '62' . substr($cleanPhone, 1);
+                    $cleanPhone = '62'.substr($cleanPhone, 1);
                 }
                 $waUrl = $cleanPhone ? "https://wa.me/{$cleanPhone}" : null;
 
@@ -577,6 +661,10 @@ class DriverOnboardingController extends Controller
                     'name' => $driverName,
                     'phone' => $phone,
                     'wa_url' => $waUrl,
+                    'nik' => $p->driver?->nik,
+                    'kyc_status' => $p->driver?->kyc_status ?? 'PENDING',
+                    'ktp_photo_url' => $p->driver?->ktp_photo_path ? Storage::disk('public')->url($p->driver->ktp_photo_path) : null,
+                    'selfie_photo_url' => $p->driver?->selfie_photo_path ? Storage::disk('public')->url($p->driver->selfie_photo_path) : null,
                     'vehicle_name' => $vehicle,
                     'role' => $p->role,
                     'role_label' => $p->role === 'DRIVER_PICKUP' ? 'Supir Jemput (Lokal)' : 'Supir Pengantaran (Gudang / Konsumen)',
@@ -615,7 +703,7 @@ class DriverOnboardingController extends Controller
         ]);
 
         $user = Auth::user();
-        if (!$user) {
+        if (! $user) {
             return response()->json(['status' => 'error', 'message' => 'Sesi tidak sah.'], 401);
         }
 
@@ -623,7 +711,7 @@ class DriverOnboardingController extends Controller
 
         // Pastikan user memiliki otoritas terhadap ekspedisi ini (Super Admin atau staf ekspedisi bersangkutan)
         $isAuthorized = ($user->expedition_id === null) || ($user->expedition_id === $partnership->expedition_id);
-        if (!$isAuthorized) {
+        if (! $isAuthorized) {
             return response()->json(['status' => 'error', 'message' => 'Anda tidak memiliki hak akses untuk ekspedisi ini.'], 403);
         }
 
@@ -634,20 +722,38 @@ class DriverOnboardingController extends Controller
             $partnership->partnered_at = now();
 
             // Set default expedition supir jika belum punya
-            if ($partnership->user && !$partnership->user->expedition_id) {
+            if ($partnership->user && ! $partnership->user->expedition_id) {
                 $partnership->user->update(['expedition_id' => $partnership->expedition_id]);
             }
-            if ($partnership->driver && !$partnership->driver->expedition_id) {
-                $partnership->driver->update(['expedition_id' => $partnership->expedition_id]);
+            if ($partnership->driver) {
+                $driverUpdates = ['kyc_status' => 'VERIFIED'];
+                if (! $partnership->driver->expedition_id) {
+                    $driverUpdates['expedition_id'] = $partnership->expedition_id;
+                }
+                $partnership->driver->update($driverUpdates);
             }
+        } elseif ($newStatus === 'REJECTED' && $partnership->driver && $partnership->driver->kyc_status === 'PENDING') {
+            $partnership->driver->update(['kyc_status' => 'REJECTED']);
         }
 
         $partnership->save();
 
         try {
-            broadcast(new \App\Events\PartnershipStatusUpdated($partnership));
+            broadcast(new PartnershipStatusUpdated($partnership));
+            if ($partnership->driver) {
+                $expName = $partnership->expedition?->name ?? 'Ekspedisi';
+                $msg = $newStatus === 'ACTIVE'
+                    ? "Selamat! Kemitraan Anda dengan {$expName} telah disetujui."
+                    : "Status kemitraan Anda dengan {$expName} diperbarui menjadi {$newStatus}.";
+                app(FcmService::class)->sendToDriver(
+                    $partnership->driver,
+                    'Status Kemitraan Diperbarui',
+                    $msg,
+                    ['url' => '/dashboard', 'type' => 'partnership_status']
+                );
+            }
         } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::warning('Broadcast PartnershipStatusUpdated failed: ' . $e->getMessage());
+            Log::warning('Broadcast PartnershipStatusUpdated failed: '.$e->getMessage());
         }
 
         $statusLabels = [
@@ -689,6 +795,150 @@ class DriverOnboardingController extends Controller
         }
 
         return null;
+    }
+
+    /**
+     * Daftar semua armada milik supir yang sedang login.
+     */
+    public function getVehicles(Request $request)
+    {
+        $user = Auth::user();
+        if (! $user) {
+            return response()->json(['vehicles' => []], 401);
+        }
+
+        $driver = $this->resolveOrCreateDriver($user);
+        $driver->syncInitialVehicle();
+
+        return response()->json([
+            'vehicle_name' => $driver->vehicle_name,
+            'vehicles' => $driver->vehicles()->get(['id', 'name', 'is_active']),
+        ]);
+    }
+
+    /**
+     * Tambah armada baru untuk supir yang sedang login.
+     */
+    public function storeVehicle(Request $request)
+    {
+        $request->validate([
+            'name' => 'required|string|max:255',
+            'set_active' => 'nullable|boolean',
+        ], [
+            'name.required' => 'Nama atau plat nomor armada wajib diisi.',
+        ]);
+
+        $user = Auth::user();
+        $driver = $this->resolveOrCreateDriver($user);
+        $driver->syncInitialVehicle();
+
+        $shouldActivate = $request->boolean('set_active', true) || $driver->vehicles()->count() === 0;
+
+        if ($shouldActivate) {
+            $driver->vehicles()->update(['is_active' => false]);
+        }
+
+        $vehicle = DriverVehicle::create([
+            'driver_id' => $driver->id,
+            'user_id' => $user->id,
+            'name' => trim($request->name),
+            'is_active' => $shouldActivate,
+        ]);
+
+        if ($shouldActivate) {
+            $driver->update(['vehicle_name' => $vehicle->name]);
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => "Armada {$vehicle->name} berhasil ditambahkan.",
+            'vehicle_name' => $driver->fresh()->vehicle_name,
+            'vehicles' => $driver->vehicles()->get(['id', 'name', 'is_active']),
+        ]);
+    }
+
+    /**
+     * Pilih salah satu armada sebagai armada aktif yang sedang dipakai.
+     */
+    public function activateVehicle(Request $request, int $id)
+    {
+        $user = Auth::user();
+        $driver = $this->resolveDriver($user);
+
+        if (! $driver) {
+            return response()->json(['status' => 'error', 'message' => 'Profil supir tidak ditemukan.'], 404);
+        }
+
+        $vehicle = DriverVehicle::where('driver_id', $driver->id)->findOrFail($id);
+
+        $driver->vehicles()->update(['is_active' => false]);
+        $vehicle->update(['is_active' => true]);
+        $driver->update(['vehicle_name' => $vehicle->name]);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => "Armada aktif diganti ke {$vehicle->name}.",
+            'vehicle_name' => $vehicle->name,
+            'vehicles' => $driver->vehicles()->get(['id', 'name', 'is_active']),
+        ]);
+    }
+
+    /**
+     * Hapus armada milik supir (minimal tersisa 1 armada).
+     */
+    public function destroyVehicle(Request $request, int $id)
+    {
+        $user = Auth::user();
+        $driver = $this->resolveDriver($user);
+
+        if (! $driver) {
+            return response()->json(['status' => 'error', 'message' => 'Profil supir tidak ditemukan.'], 404);
+        }
+
+        $driver->syncInitialVehicle();
+        $vehiclesCount = $driver->vehicles()->count();
+        if ($vehiclesCount <= 1) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Minimal harus ada 1 armada yang terdaftar.',
+            ], 422);
+        }
+
+        $vehicle = DriverVehicle::where('driver_id', $driver->id)->findOrFail($id);
+        $wasActive = $vehicle->is_active;
+        $vehicleName = $vehicle->name;
+        $vehicle->delete();
+
+        if ($wasActive) {
+            $nextActive = $driver->vehicles()->first();
+            if ($nextActive) {
+                $nextActive->update(['is_active' => true]);
+                $driver->update(['vehicle_name' => $nextActive->name]);
+            }
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => "Armada {$vehicleName} berhasil dihapus.",
+            'vehicle_name' => $driver->fresh()->vehicle_name,
+            'vehicles' => $driver->vehicles()->get(['id', 'name', 'is_active']),
+        ]);
+    }
+
+    protected function resolveOrCreateDriver(User $user): Driver
+    {
+        $driver = $this->resolveDriver($user);
+        if ($driver) {
+            return $driver;
+        }
+
+        return Driver::create([
+            'name' => $user->name,
+            'phone_number' => $user->phone,
+            'vehicle_name' => 'Armada '.$user->name,
+            'user_id' => $user->id,
+            'expedition_id' => $user->expedition_id,
+        ]);
     }
 
     /**

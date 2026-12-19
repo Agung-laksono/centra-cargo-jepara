@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "263022844469",
+    "project_id": "cargo-6400b",
+    "storage_bucket": "cargo-6400b.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:263022844469:android:8a018486c26abeb220af7c",
+        "android_client_info": {
+          "package_name": "com.jeparacargo.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAVU-wHorqhCfrNd2mT-V1eFveOeItQD0c"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

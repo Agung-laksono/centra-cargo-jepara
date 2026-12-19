@@ -5,6 +5,7 @@ import { App as CapacitorApp } from '@capacitor/app';
 import { useEcho } from '@/Composables/useEcho';
 
 const partnerships = ref([]);
+const vehicles = ref([]);
 const driverProfile = ref(null);
 const isLoadingPartnerships = ref(false);
 const latestStatusEvent = ref(null);
@@ -39,17 +40,20 @@ export function getPartnershipStatusMeta(status) {
 
 export function formatShortDriverName(name) {
     const raw = (name || '').trim();
-    if (!raw) return 'Profil';
+    if (!raw) return 'Profil Supir';
 
     const clean = raw.split('(')[0].trim();
-    if (!clean) return 'Profil';
+    if (!clean) return 'Profil Supir';
 
-    const firstWord = clean.split(/\s+/)[0];
-    if (!firstWord || ['supir', 'driver'].includes(firstWord.toLowerCase())) {
-        return 'Profil';
+    const genericPlaceholders = ['supir', 'driver', 'supir cargo', 'supir pickup', 'supir pengantaran', 'supir lintas'];
+    if (genericPlaceholders.includes(clean.toLowerCase())) {
+        return 'Profil Supir';
     }
 
-    return firstWord;
+    const words = clean.split(/\s+/).filter(Boolean);
+    if (words.length === 0) return 'Profil Supir';
+
+    return words.slice(0, 2).join(' ');
 }
 
 function buildSnapshotKey(item) {
@@ -105,6 +109,9 @@ export function useDriverPartnershipSync() {
 
             if (res.data?.driver) {
                 driverProfile.value = res.data.driver;
+            }
+            if (Array.isArray(res.data?.vehicles)) {
+                vehicles.value = res.data.vehicles;
             }
 
             if (detectChanges && snapshotInitialized) {
@@ -276,16 +283,30 @@ export function useDriverPartnershipSync() {
         }
     };
 
+    const syncVehiclesLocal = (nextVehicles, activeVehicleName) => {
+        if (Array.isArray(nextVehicles)) {
+            vehicles.value = nextVehicles;
+        }
+        if (activeVehicleName && driverProfile.value) {
+            driverProfile.value = {
+                ...driverProfile.value,
+                vehicle_name: activeVehicleName,
+            };
+        }
+    };
+
     const reloadDriverPageProps = () => {
         router.reload({ preserveScroll: true });
     };
 
     return {
         partnerships,
+        vehicles,
         driverProfile,
         isLoadingPartnerships,
         latestStatusEvent,
         fetchPartnerships,
+        syncVehiclesLocal,
         setModalOpen,
         startSync,
         stopSync,

@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Auth;
 
+use App\Models\User;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -28,13 +29,13 @@ class LoginRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'email' => ['required', 'string', 'email'],
+            'email' => ['required', 'string'],
             'password' => ['required', 'string'],
         ];
     }
 
     /**
-     * Attempt to authenticate the request's credentials.
+     * Attempt to authenticate using email or WhatsApp / phone number.
      *
      * @throws ValidationException
      */
@@ -42,7 +43,40 @@ class LoginRequest extends FormRequest
     {
         $this->ensureIsNotRateLimited();
 
-        if (! Auth::attempt($this->only('email', 'password'), $this->boolean('remember'))) {
+        $identifier = trim((string) $this->string('email'));
+        $password = (string) $this->input('password');
+        $remember = $this->boolean('remember');
+
+        $authenticated = false;
+
+        if (str_contains($identifier, '@')) {
+            $authenticated = Auth::attempt(['email' => $identifier, 'password' => $password], $remember);
+        } else {
+            $digits = preg_replace('/\D/', '', $identifier);
+            $candidates = array_values(array_unique(array_filter([
+                $identifier,
+                $digits,
+                str_starts_with($digits, '0') ? '62'.substr($digits, 1) : null,
+                str_starts_with($digits, '62') ? '0'.substr($digits, 2) : null,
+            ])));
+
+            $matchedUsers = User::whereIn('phone', $candidates)
+                ->orWhereIn('email', array_filter([
+                    $identifier,
+                    $digits ? $digits.'@supir.cargo' : null,
+                    str_starts_with($digits, '0') ? '62'.substr($digits, 1).'@supir.cargo' : null,
+                ]))
+                ->get();
+
+            foreach ($matchedUsers as $candidateUser) {
+                if (Auth::attempt(['id' => $candidateUser->id, 'password' => $password], $remember)) {
+                    $authenticated = true;
+                    break;
+                }
+            }
+        }
+
+        if (! $authenticated) {
             RateLimiter::hit($this->throttleKey());
 
             throw ValidationException::withMessages([

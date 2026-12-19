@@ -42,4 +42,12 @@ return [
         'verify_ssl' => env('GITHUB_VERIFY_SSL', true),
     ],
 
+    'ai' => [
+        'adapter' => env('AI_ADAPTER', 'openai_compatible'),
+        'preset' => env('AI_PRESET', 'deepseek'),
+        'base_url' => env('AI_BASE_URL', 'https://api.deepseek.com/v1'),
+        'api_key' => env('AI_API_KEY', ''),
+        'model' => env('AI_MODEL', 'deepseek-chat'),
+    ],
+
 ];

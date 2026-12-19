@@ -2,16 +2,55 @@
 
 namespace App\Models;
 
+use App\Traits\BelongsToExpedition;
 use Illuminate\Database\Eloquent\Model;
 
 class Driver extends Model
 {
-    use \App\Traits\BelongsToExpedition;
-    protected $fillable = ['name', 'vehicle_name', 'phone_number', 'avatar_path', 'expedition_id', 'user_id'];
+    use BelongsToExpedition;
+
+    protected $fillable = [
+        'name',
+        'vehicle_name',
+        'phone_number',
+        'nik',
+        'ktp_photo_path',
+        'selfie_photo_path',
+        'kyc_status',
+        'avatar_path',
+        'expedition_id',
+        'user_id',
+    ];
 
     public function user()
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function vehicles()
+    {
+        return $this->hasMany(DriverVehicle::class)
+            ->orderByDesc('is_active')
+            ->orderBy('id');
+    }
+
+    public function activeVehicle()
+    {
+        return $this->hasOne(DriverVehicle::class)->where('is_active', true);
+    }
+
+    /**
+     * Ensure driver has at least one row in driver_vehicles synced with vehicle_name.
+     */
+    public function syncInitialVehicle(): void
+    {
+        if ($this->vehicles()->count() === 0 && filled($this->vehicle_name)) {
+            $this->vehicles()->create([
+                'user_id' => $this->user_id,
+                'name' => $this->vehicle_name,
+                'is_active' => true,
+            ]);
+        }
     }
 
     public function partnerships()

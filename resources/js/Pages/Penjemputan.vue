@@ -304,6 +304,16 @@ const selectedDriver = computed(() => {
     return props.drivers.find(d => d.id === armada.value);
 });
 
+const selectedVehicleName = ref('');
+watch(selectedDriver, (d) => {
+    if (d) {
+        const active = d.vehicles?.find(v => v.is_active);
+        selectedVehicleName.value = active?.name || d.vehicle_name || '';
+    } else {
+        selectedVehicleName.value = '';
+    }
+});
+
 const isFormValid = computed(() => {
     const hasDriver = driverAssignmentMode.value === 'auto' || Boolean(selectedDriver.value);
     return hasDriver && area.value && area.value.trim() !== '' && selectedCount.value > 0;
@@ -339,6 +349,7 @@ const kirimRute = () => {
     
     router.post('/pickup/assign', {
         driver_id: driverAssignmentMode.value === 'manual' ? selectedDriver.value?.id : null,
+        vehicle_name: driverAssignmentMode.value === 'manual' ? selectedVehicleName.value : null,
         shipment_ids: shipmentIds,
         koli_ids: koliIds
     }, {
@@ -446,17 +457,27 @@ const hasActiveFilters = computed(() => {
                                 </option>
                             </select>
 
-                            <div v-else @click="armada = ''" class="p-3 bg-white border border-gray-200 rounded-xl flex items-center justify-between gap-3 animate-fade-in shadow-sm hover:border-primary/50 transition cursor-pointer group" title="Klik untuk mengganti supir">
-                                <div class="flex items-center gap-3">
-                                    <img v-if="selectedDriver.avatar_path" :src="`/storage/${selectedDriver.avatar_path}`" class="w-10 h-10 rounded-full shadow-sm object-cover bg-white" alt="Avatar">
-                                    <img v-else :src="`https://ui-avatars.com/api/?name=${selectedDriver.name}&background=random&color=fff&rounded=true&bold=true`" class="w-10 h-10 rounded-full shadow-sm bg-white" alt="Avatar">
-                                    <div>
-                                        <p class="font-bold text-dark text-sm">{{ selectedDriver.name }}</p>
-                                        <p class="text-xs text-gray-500 font-medium"><i class="ri-truck-fill text-gray-400"></i> {{ selectedDriver.vehicle_name }}</p>
+                            <div v-else class="space-y-2">
+                                <div @click="armada = ''" class="p-3 bg-white border border-gray-200 rounded-xl flex items-center justify-between gap-3 animate-fade-in shadow-sm hover:border-primary/50 transition cursor-pointer group" title="Klik untuk mengganti supir">
+                                    <div class="flex items-center gap-3">
+                                        <img v-if="selectedDriver.avatar_path" :src="`/storage/${selectedDriver.avatar_path}`" class="w-10 h-10 rounded-full shadow-sm object-cover bg-white" alt="Avatar">
+                                        <img v-else :src="`https://ui-avatars.com/api/?name=${selectedDriver.name}&background=random&color=fff&rounded=true&bold=true`" class="w-10 h-10 rounded-full shadow-sm bg-white" alt="Avatar">
+                                        <div>
+                                            <p class="font-bold text-dark text-sm">{{ selectedDriver.name }}</p>
+                                            <p class="text-xs text-gray-500 font-medium"><i class="ri-truck-fill text-gray-400"></i> {{ selectedVehicleName || selectedDriver.vehicle_name }}</p>
+                                        </div>
+                                    </div>
+                                    <div class="text-xs font-bold text-gray-400 group-hover:text-red-500 transition px-2 py-1 bg-gray-50 rounded-md">
+                                        Ubah <i class="ri-arrow-down-s-line"></i>
                                     </div>
                                 </div>
-                                <div class="text-xs font-bold text-gray-400 group-hover:text-red-500 transition px-2 py-1 bg-gray-50 rounded-md">
-                                    Ubah <i class="ri-arrow-down-s-line"></i>
+                                <div v-if="selectedDriver.vehicles && selectedDriver.vehicles.length > 1" @click.stop>
+                                    <label class="block text-xs font-bold text-gray-600 mb-1">Pilih Armada yang Dipakai</label>
+                                    <select v-model="selectedVehicleName" class="w-full border border-gray-300 rounded-lg px-3 py-2 bg-white text-xs font-semibold outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary">
+                                        <option v-for="v in selectedDriver.vehicles" :key="v.id" :value="v.name">
+                                            {{ v.name }}{{ v.is_active ? ' (Aktif)' : '' }}
+                                        </option>
+                                    </select>
                                 </div>
                             </div>
                         </div>

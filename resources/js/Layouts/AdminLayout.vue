@@ -9,6 +9,7 @@ import { ref, onMounted, onUnmounted, onBeforeUnmount, onUpdated, provide, compu
 import { Link, Head, router, usePage } from '@inertiajs/vue3';
 import { useBiometricAuth } from '@/Composables/useBiometricAuth';
 import { useEcho } from '@/Composables/useEcho';
+import { usePushNotifications } from '@/Composables/usePushNotifications';
 import ExpeditionHandshakeModal from '@/Components/ExpeditionHandshakeModal.vue';
 
 // Mendefinisikan properti (props) yang bisa diterima oleh Layout ini
@@ -112,6 +113,22 @@ onMounted(() => {
 
     // Inisialisasi Real-time Event Listener Global
     setupGlobalEcho();
+
+    // Inisialisasi Push Notification FCM jika izin sudah diberikan
+    if (page.props.auth?.user) {
+        initPushIfGranted({
+            fcmWeb: page.props.fcm_web,
+            onForegroundMessage: ({ title, body, data }) => {
+                addLiveToast({
+                    type: data?.type?.includes('manifest') ? 'manifest' : (data?.type?.includes('partnership') ? 'partnership' : 'shipment'),
+                    title,
+                    message: body,
+                    actionLabel: data?.url ? 'Buka' : null,
+                    action: data?.url ? () => router.visit(data.url) : null,
+                });
+            },
+        });
+    }
 });
 
 onBeforeUnmount(() => {
@@ -119,10 +136,37 @@ onBeforeUnmount(() => {
 });
 
 // ==========================================
-// REAL-TIME NOTIFICATIONS LOGIC
+// REAL-TIME & FCM PUSH NOTIFICATIONS LOGIC
 // ==========================================
 const { getEcho } = useEcho();
+const { pushPermission, isRegisteringPush, requestAndEnablePush, initPushIfGranted } = usePushNotifications();
 const liveToasts = ref([]);
+
+const handleEnablePush = async () => {
+    const ok = await requestAndEnablePush({
+        fcmWeb: page.props.fcm_web,
+        onForegroundMessage: ({ title, body, data }) => {
+            addLiveToast({
+                type: data?.type?.includes('manifest') ? 'manifest' : (data?.type?.includes('partnership') ? 'partnership' : 'shipment'),
+                title,
+                message: body,
+                actionLabel: data?.url ? 'Buka' : null,
+                action: data?.url ? () => router.visit(data.url) : null,
+            });
+        },
+    });
+    if (ok) {
+        addLiveToast({
+            type: 'manifest',
+            title: 'Notifikasi Push Aktif',
+            message: 'Perangkat ini siap menerima notifikasi operasional walau aplikasi ditutup.',
+        });
+    } else if (pushPermission.value === 'denied') {
+        alert('Izin notifikasi diblokir. Silakan aktifkan izin notifikasi di pengaturan browser/HP Anda.');
+    } else if (!page.props.fcm_web?.enabled) {
+        alert('Konfigurasi Firebase Cloud Messaging belum diatur oleh Owner/Super Admin di Pengaturan.');
+    }
+};
 let globalEchoChannels = [];
 
 const removeToast = (id) => {
@@ -859,9 +903,18 @@ const transitionProps = computed(() => {
                             <i :class="isFullscreen ? 'ri-fullscreen-exit-line' : 'ri-fullscreen-line'" class="text-lg md:text-xl"></i>
                         </button>
 
-                        <button class="relative p-1 md:p-2 text-gray-500 hover:text-primary transition">
-                            <i class="ri-notification-3-line text-lg md:text-xl"></i>
-                            <span class="absolute top-0.5 right-0.5 md:top-1 md:right-1 w-2 md:w-2.5 h-2 md:h-2.5 bg-red-500 rounded-full border-2 border-white"></span>
+                        <button
+                            type="button"
+                            @click="handleEnablePush"
+                            :disabled="isRegisteringPush"
+                            class="relative p-1 md:p-2 text-gray-500 hover:text-primary transition"
+                            :title="pushPermission === 'granted' ? 'Notifikasi Push Aktif' : 'Aktifkan Notifikasi Push'"
+                        >
+                            <i :class="[isRegisteringPush ? 'ri-loader-4-line animate-spin' : 'ri-notification-3-line', pushPermission === 'granted' ? 'text-emerald-600' : '']" class="text-lg md:text-xl"></i>
+                            <span
+                                class="absolute top-0.5 right-0.5 md:top-1 md:right-1 w-2 md:w-2.5 h-2 md:h-2.5 rounded-full border-2 border-white"
+                                :class="pushPermission === 'granted' ? 'bg-emerald-500' : 'bg-amber-500'"
+                            ></span>
                         </button>
                     </div>
                     <!-- Menutup div.h-12 yang merupakan baris utama header -->
@@ -1192,6 +1245,19 @@ const transitionProps = computed(() => {
                             <i class="ri-arrow-right-s-line text-blue-400"></i>
                         </button>
                         
+                        <button
+                            type="button"
+                            @click="showMobileMenu = false; handleEnablePush()"
+                            class="w-full flex items-center justify-between p-4 rounded-xl transition font-medium bg-gray-50 text-gray-700 hover:bg-gray-100"
+                        >
+                            <div class="flex items-center gap-3">
+                                <i class="ri-notification-3-line text-xl text-primary"></i>
+                                <span>Notifikasi Push HP</span>
+                            </div>
+                            <span v-if="pushPermission === 'granted'" class="text-xs bg-emerald-100 text-emerald-700 px-2.5 py-0.5 rounded-full font-bold">Aktif</span>
+                            <span v-else class="text-xs bg-amber-100 text-amber-700 px-2.5 py-0.5 rounded-full font-bold">Aktifkan</span>
+                        </button>
+
                         <button
                             v-if="isBiometricSupported"
                             type="button"

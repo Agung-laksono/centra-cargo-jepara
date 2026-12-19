@@ -6,11 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Models\Koli;
 use App\Models\Sender;
 use App\Models\Shipment;
-use App\Models\ShipmentItem;
-use App\Services\TrackingService;
+use App\Services\ShipmentCreationService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 
 class CargoApiController extends Controller
 {
@@ -85,113 +83,36 @@ class CargoApiController extends Controller
     /**
      * Buat Resi Baru (REST API)
      */
-    public function storeShipment(Request $request, TrackingService $trackingService)
+    public function storeShipment(Request $request, ShipmentCreationService $shipmentCreationService): JsonResponse
     {
         $validated = $request->validate([
             'sender_id' => 'required|exists:senders,id',
-            'metode_pickup' => 'required|string', // DROP_OFF atau PICKUP
-            'recipient_name' => 'required|string',
-            'recipient_phone' => 'required|string',
+            'metode_pickup' => 'required|in:DROP_OFF,PICKUP',
+            'recipient_name' => 'required|string|max:255',
+            'recipient_phone' => 'required|string|max:50',
             'destination_province' => 'nullable',
             'destination_city' => 'nullable',
             'destination_district' => 'nullable',
-            'destination_village' => 'nullable|string',
-            'recipient_address' => 'nullable|string',
+            'destination_village' => 'nullable|string|max:255',
+            'recipient_address' => 'nullable|string|max:1000',
             'payment_type' => 'required|in:COD,PREPAID',
-            'goods_value' => 'nullable|numeric',
-            'freight_fee' => 'required|numeric',
+            'goods_value' => 'nullable|numeric|min:0',
+            'freight_fee' => 'required|numeric|min:0',
             'items' => 'required|array|min:1',
-            'items.*.name' => 'required|string',
-            'items.*.unit' => 'nullable|string',
+            'items.*.name' => 'required|string|max:255',
+            'items.*.unit' => 'nullable|string|max:100',
             'items.*.qty' => 'required|integer|min:1',
             'items.*.koli_per_item' => 'required|integer|min:1',
         ]);
 
-        $shipment = DB::transaction(function () use ($validated, $trackingService) {
-            $trackingNumber = $trackingService->generateTrackingNumber();
-
-            $totalCod = 0;
-            if ($validated['payment_type'] === 'COD') {
-                $goodsValue = (float) ($validated['goods_value'] ?? 0);
-                $freightFee = (float) $validated['freight_fee'];
-                $totalCod = $goodsValue + $freightFee;
+        foreach ($validated['items'] as &$item) {
+            if (empty($item['unit'])) {
+                $item['unit'] = 'Pcs';
             }
+        }
+        unset($item);
 
-            $shipment = Shipment::create([
-                'tracking_number' => $trackingNumber,
-                'sender_id' => $validated['sender_id'],
-                'recipient_name' => $validated['recipient_name'],
-                'recipient_phone' => $validated['recipient_phone'],
-                'recipient_address' => $validated['recipient_address'] ?? '',
-                'destination_province' => is_array($validated['destination_province']) ? $validated['destination_province'] : ['name' => $validated['destination_province'] ?? 'Jawa'],
-                'destination_city' => is_array($validated['destination_city']) ? $validated['destination_city'] : ['name' => $validated['destination_city'] ?? 'Kota'],
-                'destination_district' => is_array($validated['destination_district']) ? $validated['destination_district'] : ['name' => $validated['destination_district'] ?? 'Kecamatan'],
-                'destination_village' => $validated['destination_village'] ?? null,
-                'payment_type' => $validated['payment_type'],
-                'goods_value' => $validated['goods_value'] ?? 0,
-                'freight_fee' => $validated['freight_fee'],
-                'total_cod' => $totalCod,
-                'payment_status' => 'UNPAID',
-                'current_status' => 'MENUNGGU_BARANG',
-            ]);
-
-            $totalKoli = 0;
-            foreach ($validated['items'] as $item) {
-                $totalKoli += (int) $item['koli_per_item'];
-            }
-
-            $koliStatus = $validated['metode_pickup'] === 'PICKUP' ? 'MENUNGGU_PICKUP' : 'MENUNGGU_DROPOFF';
-            $currentKoliNumber = 1;
-
-            foreach ($validated['items'] as $item) {
-                $itemName = $item['name'];
-                $itemUnit = $item['unit'] ?? 'Pcs';
-                $itemQty = (int) $item['qty'];
-                $koliPerItem = (int) $item['koli_per_item'];
-
-                ShipmentItem::create([
-                    'shipment_id' => $shipment->id,
-                    'name' => $itemName,
-                    'unit' => $itemUnit,
-                    'qty' => $itemQty,
-                    'koli_per_item' => $koliPerItem,
-                ]);
-
-                for ($i = 1; $i <= $koliPerItem; $i++) {
-                    $description = $itemQty.' '.$itemName;
-                    if ($itemUnit) {
-                        $description .= ' ('.$itemUnit.')';
-                    }
-                    if ($koliPerItem > 1) {
-                        $description .= " (Bagian $i/$koliPerItem)";
-                    }
-
-                    do {
-                        $randomSuffix = strtoupper(Str::random(3));
-                        $barcodeId = $trackingNumber.'-'.$randomSuffix;
-                    } while (Koli::where('barcode_id', $barcodeId)->exists());
-
-                    Koli::create([
-                        'shipment_id' => $shipment->id,
-                        'koli_number' => $currentKoliNumber,
-                        'total_koli' => $totalKoli,
-                        'barcode_id' => $barcodeId,
-                        'description' => $description,
-                        'physical_status' => $koliStatus,
-                    ]);
-
-                    $currentKoliNumber++;
-                }
-            }
-
-            $logMsg = $validated['metode_pickup'] === 'PICKUP'
-                ? 'Resi dibuat via Mobile App. Menunggu armada pick-up.'
-                : 'Resi dibuat via Mobile App. Menunggu pengirim mengantar barang ke gudang (Drop-off).';
-
-            $trackingService->logStatus($shipment->id, 'MENUNGGU_BARANG', $logMsg);
-
-            return $shipment->load(['kolis', 'sender', 'items']);
-        });
+        $shipment = $shipmentCreationService->create($validated, $request->user(), 'api');
 
         return response()->json([
             'status' => 'success',

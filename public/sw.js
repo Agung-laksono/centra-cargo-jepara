@@ -1,5 +1,5 @@
-const CACHE_NAME = 'jepara-cargo-v11';
-const ASSET_CACHE = 'jepara-assets-v11';
+const CACHE_NAME = 'jepara-cargo-v12';
+const ASSET_CACHE = 'jepara-assets-v12';
 
 self.addEventListener('install', (event) => {
     event.waitUntil(self.skipWaiting());
@@ -85,4 +85,53 @@ self.addEventListener('fetch', (event) => {
             })
         );
     }
+});
+
+// ==========================================
+// FIREBASE CLOUD MESSAGING (BACKGROUND WEB PUSH)
+// ==========================================
+self.addEventListener('push', (event) => {
+    if (!event.data) return;
+
+    let payload = {};
+    try {
+        payload = event.data.json();
+    } catch (e) {
+        payload = { notification: { title: 'Jepara Cargo', body: event.data.text() } };
+    }
+
+    const title = payload.notification?.title || payload.data?.title || 'Jepara Cargo';
+    const body = payload.notification?.body || payload.data?.body || 'Ada pembaruan operasional baru.';
+    const targetUrl = payload.fcmOptions?.link || payload.data?.url || '/';
+
+    event.waitUntil(
+        self.registration.showNotification(title, {
+            body,
+            icon: payload.notification?.icon || '/icon-192.png',
+            badge: '/icon-192.png',
+            data: { url: targetUrl, ...(payload.data || {}) },
+        })
+    );
+});
+
+self.addEventListener('notificationclick', (event) => {
+    event.notification.close();
+    const targetUrl = event.notification?.data?.url || '/';
+
+    event.waitUntil(
+        clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+            for (const client of clientList) {
+                if ('focus' in client) {
+                    client.focus();
+                    if ('navigate' in client && targetUrl) {
+                        return client.navigate(targetUrl);
+                    }
+                    return client;
+                }
+            }
+            if (clients.openWindow) {
+                return clients.openWindow(targetUrl);
+            }
+        })
+    );
 });

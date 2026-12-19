@@ -1,12 +1,17 @@
 <?php
 
-use App\Http\Controllers\ExpeditionController;
+use App\Events\DriverLocationUpdated;
+use App\Events\ManifestUpdated;
+use App\Http\Controllers\BackupController;
 use App\Http\Controllers\BiometricAuthController;
 use App\Http\Controllers\DriverOnboardingController;
+use App\Http\Controllers\ExpeditionController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\PushTokenController;
 use App\Http\Controllers\SenderController;
 use App\Http\Controllers\SettingController;
 use App\Http\Controllers\ShipmentController;
+use App\Http\Controllers\SystemUpdateController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\WarehouseController;
 use App\Http\Controllers\WilayahController;
@@ -17,15 +22,19 @@ use App\Models\Manifest;
 use App\Models\Sender;
 use App\Models\Setting;
 use App\Models\Shipment;
+use App\Models\ShipmentItem;
 use App\Models\TrackingLog;
 use App\Models\Unit;
 use App\Models\User;
 use App\Models\Warehouse;
+use App\Services\FcmService;
 use App\Services\TrackingService;
+use App\Services\WarehouseInboundService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
@@ -72,10 +81,18 @@ Route::middleware('auth')->group(function () {
     Route::get('/api/driver/partnerships', [DriverOnboardingController::class, 'getPartnerships'])->name('driver.partnerships');
     Route::post('/api/driver/handshake', [DriverOnboardingController::class, 'connectHandshake'])->name('driver.handshake');
     Route::post('/api/driver/claim-manifest', [DriverOnboardingController::class, 'claimManifest'])->name('driver.claim.manifest');
+    Route::get('/api/driver/vehicles', [DriverOnboardingController::class, 'getVehicles'])->name('driver.vehicles.index');
+    Route::post('/api/driver/vehicles', [DriverOnboardingController::class, 'storeVehicle'])->name('driver.vehicles.store');
+    Route::post('/api/driver/vehicles/{id}/activate', [DriverOnboardingController::class, 'activateVehicle'])->name('driver.vehicles.activate');
+    Route::delete('/api/driver/vehicles/{id}', [DriverOnboardingController::class, 'destroyVehicle'])->name('driver.vehicles.destroy');
     Route::get('/api/expedition/handshake-qr', [DriverOnboardingController::class, 'getExpeditionQr'])->name('expedition.handshake.qr');
     Route::post('/api/expedition/reset-qr', [DriverOnboardingController::class, 'resetExpeditionQr'])->name('expedition.reset.qr');
     Route::get('/api/expedition/partner-requests', [DriverOnboardingController::class, 'getPartnerRequests'])->name('expedition.partner.requests');
     Route::post('/api/expedition/partner-requests/{id}/status', [DriverOnboardingController::class, 'updatePartnerStatus'])->name('expedition.partner.update_status');
+
+    // Push Notification Tokens (FCM)
+    Route::post('/api/push-tokens', [PushTokenController::class, 'store'])->name('push-tokens.store');
+    Route::delete('/api/push-tokens', [PushTokenController::class, 'destroy'])->name('push-tokens.destroy');
 });
 
 // Endpoint publik handshake manifest (bisa diakses dengan session aktif atau auto-login via token surat jalan)
@@ -239,6 +256,7 @@ Route::get('/supir/pickup', function (Request $request) {
                     'id' => null,
                     'status' => 'STANDBY',
                     'driver_name' => $user->name,
+                    'vehicle_name' => $driver?->vehicle_name,
                     'expedition_name' => $user->expedition?->name,
                     'token' => null,
                 ],
@@ -255,13 +273,13 @@ Route::get('/supir/pickup', function (Request $request) {
         ->firstOrFail();
 
     // Pastikan supir otomatis terautentikasi agar bisa menggunakan biometrik / kunci layar
-    if (!Auth::check() && $manifest->driver) {
+    if (! Auth::check() && $manifest->driver) {
         $driverUser = $manifest->driver->user;
-        if (!$driverUser && $manifest->driver->phone_number) {
+        if (! $driverUser && $manifest->driver->phone_number) {
             $cleanPhone = preg_replace('/\D/', '', $manifest->driver->phone_number);
-            $email = ($cleanPhone ?: 'driver'.$manifest->driver->id) . '@supir.cargo';
+            $email = ($cleanPhone ?: 'driver'.$manifest->driver->id).'@supir.cargo';
             $driverUser = User::where('email', $email)->orWhere('phone', $manifest->driver->phone_number)->first();
-            if (!$driverUser) {
+            if (! $driverUser) {
                 $driverUser = User::create([
                     'name' => $manifest->driver->name,
                     'email' => $email,
@@ -323,6 +341,7 @@ Route::get('/supir/pickup', function (Request $request) {
             'id' => $manifest->id,
             'status' => $manifest->status,
             'driver_name' => $manifest->driver->name ?? 'Supir',
+            'vehicle_name' => $manifest->vehicle_name ?: ($manifest->driver->vehicle_name ?? null),
             'expedition_name' => $manifest->expedition->name ?? null,
             'token' => $token,
         ],
@@ -419,6 +438,7 @@ Route::get('/supir/lintas', function (Request $request) {
                     'id' => null,
                     'status' => 'STANDBY',
                     'driver_name' => $user->name,
+                    'vehicle_name' => $driver?->vehicle_name,
                     'token' => null,
                     'destination_warehouse' => null,
                     'origin_warehouse' => null,
@@ -436,13 +456,13 @@ Route::get('/supir/lintas', function (Request $request) {
         ->firstOrFail();
 
     // Pastikan supir otomatis terautentikasi agar bisa menggunakan biometrik / kunci layar
-    if (!Auth::check() && $manifest->driver) {
+    if (! Auth::check() && $manifest->driver) {
         $driverUser = $manifest->driver->user;
-        if (!$driverUser && $manifest->driver->phone_number) {
+        if (! $driverUser && $manifest->driver->phone_number) {
             $cleanPhone = preg_replace('/\D/', '', $manifest->driver->phone_number);
-            $email = ($cleanPhone ?: 'driver'.$manifest->driver->id) . '@supir.cargo';
+            $email = ($cleanPhone ?: 'driver'.$manifest->driver->id).'@supir.cargo';
             $driverUser = User::where('email', $email)->orWhere('phone', $manifest->driver->phone_number)->first();
-            if (!$driverUser) {
+            if (! $driverUser) {
                 $driverUser = User::create([
                     'name' => $manifest->driver->name,
                     'email' => $email,
@@ -495,6 +515,7 @@ Route::get('/supir/lintas', function (Request $request) {
             'id' => $manifest->id,
             'status' => $manifest->status,
             'driver_name' => $manifest->driver->name ?? 'Supir',
+            'vehicle_name' => $manifest->vehicle_name ?: ($manifest->driver->vehicle_name ?? null),
             'token' => $token,
             'origin_warehouse' => $manifest->originWarehouse ? [
                 'id' => $manifest->originWarehouse->id,
@@ -531,8 +552,9 @@ Route::post('/api/driver/location', function (Request $request) {
             ]);
 
             try {
-                broadcast(new \App\Events\DriverLocationUpdated($driver, $request->lat, $request->lng));
-            } catch (\Throwable $e) {}
+                broadcast(new DriverLocationUpdated($driver, $request->lat, $request->lng));
+            } catch (Throwable $e) {
+            }
         }
 
         return response()->json(['status' => 'success']);
@@ -768,12 +790,22 @@ Route::middleware(['auth', 'verified'])->group(function () {
             });
 
         return Inertia::render('BuatResi', [
-            'senders' => Sender::all(),
-            'recipients' => Shipment::select('recipient_name', 'recipient_phone', 'recipient_address', 'destination_province', 'destination_city', 'destination_district', 'destination_village')->distinct()->get(),
-            'suggestedItems' => Koli::pluck('description')->map(function ($desc) {
-                return ucwords(strtolower(trim(preg_replace('/(\s+#.*|\s+\(Bagian.*)/', '', $desc))));
-            })->unique()->values(),
-            'units' => Unit::pluck('name'),
+            'senders' => Sender::orderBy('business_name')->get(),
+            'recipients' => Shipment::select('recipient_name', 'recipient_phone', 'recipient_address', 'destination_province', 'destination_city', 'destination_district', 'destination_village')
+                ->whereNotNull('recipient_name')
+                ->distinct()
+                ->orderBy('recipient_name')
+                ->limit(200)
+                ->get(),
+            'suggestedItems' => ShipmentItem::whereHas('shipment')
+                ->distinct()
+                ->orderBy('name')
+                ->limit(200)
+                ->pluck('name')
+                ->map(fn ($name) => ucwords(strtolower(trim($name))))
+                ->unique()
+                ->values(),
+            'units' => Unit::orderBy('name')->pluck('name'),
             'recentShipments' => $recentShipments,
         ]);
     })->name('buat-resi');
@@ -807,8 +839,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         return response()->json(['shipments' => $shipments]);
     })->name('api.recent-shipments');
 
-    // Route untuk memproses form simpan resi
+    // Route untuk memproses form simpan resi & parsing pesan konsumen
     Route::post('/shipments', [ShipmentController::class, 'store'])->name('shipments.store');
+    Route::post('/api/resi/parse-message', [ShipmentController::class, 'parseMessage'])->name('api.resi.parse-message');
 
     // Route Pengrajin
     Route::post('/senders', [SenderController::class, 'store'])->name('senders.store');
@@ -934,7 +967,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             ];
         })->values();
 
-        $drivers = Driver::all();
+        $drivers = Driver::with('vehicles')->get();
 
         // Ambil SEMUA manifest PICKUP (aktif dan non-aktif) untuk riwayat
         $allManifests = Manifest::where('manifest_type', 'PICKUP')
@@ -979,7 +1012,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
                     'created_at_label' => $manifest->created_at->format('d/m/Y H:i'),
                     'driver' => [
                         'name' => $driver?->name ?? 'Tidak diketahui',
-                        'vehicle_name' => $driver?->vehicle_name ?? '-',
+                        'vehicle_name' => $manifest->vehicle_name ?: ($driver?->vehicle_name ?? '-'),
                         'avatar_path' => $driver?->avatar_path,
                     ],
                     'total_resi' => $shipments->count(),
@@ -1002,15 +1035,19 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('/pickup/assign', function (Request $request) {
         $request->validate([
             'driver_id' => 'nullable|exists:drivers,id',
+            'vehicle_name' => 'nullable|string|max:255',
             'shipment_ids' => 'required|array',
             'koli_ids' => 'required|array',
         ]);
 
         $token = Str::random(48);
+        $driver = $request->driver_id ? Driver::find($request->driver_id) : null;
+        $assignedVehicle = trim((string) $request->input('vehicle_name', '')) ?: $driver?->vehicle_name;
 
         $manifest = Manifest::create([
             'manifest_type' => 'PICKUP',
             'driver_id' => $request->driver_id,
+            'vehicle_name' => $assignedVehicle,
             'magic_link_token' => $token,
             'status' => 'PREPARING',
         ]);
@@ -1025,7 +1062,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Koli::whereIn('id', $request->koli_ids)
             ->update(['physical_status' => Koli::STATUS_MENUNGGU_PICKUP]);
 
-        $driver = Driver::find($request->driver_id);
         $waLink = null;
         if ($driver && $driver->phone_number) {
             $phone = preg_replace('/\D/', '', $driver->phone_number);
@@ -1036,6 +1072,17 @@ Route::middleware(['auth', 'verified'])->group(function () {
             $appUrl = 'jeparacargo://supir/pickup?token='.$token;
             $pesan = "Halo *{$driver->name}*,\n\nAda tugas penjemputan barang (pick-up) baru.\n\n📱 *Buka dari Aplikasi:*\n{$appUrl}\n\n🌐 *Buka dari Web:*\n{$magicUrl}\n\nHati-hati di jalan! 🚛💨";
             $waLink = "https://wa.me/{$phone}?text=".urlencode($pesan);
+        }
+
+        try {
+            app(FcmService::class)->sendToDriver(
+                $driver,
+                'Tugas Penjemputan Baru',
+                count($request->koli_ids).' koli siap dijemput. Ketuk untuk membuka surat jalan.',
+                ['url' => '/supir/pickup?token='.$token, 'type' => 'pickup_assigned']
+            );
+        } catch (Throwable $e) {
+            Log::warning('FCM pickup assign failed: '.$e->getMessage());
         }
 
         return back()->with([
@@ -1056,14 +1103,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
             $data['avatar_path'] = $request->file('avatar')->store('avatars', 'public');
         }
 
-        Driver::create($data);
+        $createdDriver = Driver::create($data);
+        $createdDriver->syncInitialVehicle();
 
         return back()->with('success', 'Supir berhasil ditambahkan!');
     })->name('drivers.store');
 
     Route::get('/manifest', function () {
         // Ambil semua driver
-        $drivers = Driver::all();
+        $drivers = Driver::with('vehicles')->get();
         $userWarehouseId = auth()->user()?->warehouse_id;
         $originWarehouseId = Warehouse::orderBy('id')->value('id');
 
@@ -1071,7 +1119,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         $shipmentsQuery = Shipment::with(['sender', 'kolis', 'currentWarehouse'])
             ->where(function ($q) {
                 $q->whereIn('current_status', ['Diterima', 'Di Gudang', 'MENUNGGU_BARANG'])
-                  ->orWhereNull('current_status');
+                    ->orWhereNull('current_status');
             });
 
         if ($userWarehouseId) {
@@ -1157,7 +1205,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
                     'type' => $m->manifest_type,
                     'status' => $m->status,
                     'driver' => $m->driver ? $m->driver->name : 'Vendor',
-                    'vehicle' => $m->driver ? $m->driver->vehicle_name : ($m->vendor_name ?? '-'),
+                    'vehicle' => $m->vehicle_name ?: ($m->driver ? $m->driver->vehicle_name : ($m->vendor_name ?? '-')),
                     'resi_vendor' => $m->vendor_resi,
                     'total_koli' => $m->kolis->count(),
                     'created_at' => $m->created_at->format('Y-m-d H:i:s'),
@@ -1204,7 +1252,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
                     'type' => $m->manifest_type,
                     'status' => $m->status,
                     'driver' => $m->driver ? $m->driver->name : 'Vendor',
-                    'vehicle' => $m->driver ? $m->driver->vehicle_name : ($m->vendor_name ?? '-'),
+                    'vehicle' => $m->vehicle_name ?: ($m->driver ? $m->driver->vehicle_name : ($m->vendor_name ?? '-')),
                     'resi_vendor' => $m->vendor_resi,
                     'total_koli' => $m->kolis->count(),
                     'created_at' => $m->created_at->format('Y-m-d H:i:s'),
@@ -1216,7 +1264,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     })->name('api.manifests');
 
     Route::get('/manifest/{id}/print', function ($id) {
-        $manifest = \App\Models\Manifest::with([
+        $manifest = Manifest::with([
             'driver',
             'expedition',
             'originWarehouse',
@@ -1229,6 +1277,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             ->groupBy(fn ($koli) => $koli->shipment_id)
             ->map(function ($kolis) {
                 $shipment = $kolis->first()->shipment;
+
                 return [
                     'shipment' => $shipment,
                     'kolis' => $kolis,
@@ -1245,6 +1294,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('/manifest', function (Request $request, TrackingService $trackingService) {
         $request->validate([
             'driver_id' => 'nullable|exists:drivers,id',
+            'vehicle_name' => 'nullable|string|max:255',
             'vendor_name' => 'nullable|string|max:255',
             'vendor_resi' => 'nullable|string|max:255',
             'ekspedisi' => 'required|in:Internal,Vendor',
@@ -1255,10 +1305,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ]);
 
         $token = Str::random(48);
+        $driver = $request->driver_id ? Driver::find($request->driver_id) : null;
+        $assignedVehicle = trim((string) $request->input('vehicle_name', '')) ?: $driver?->vehicle_name;
 
         $manifest = Manifest::create([
             'manifest_type' => 'DELIVERY',
             'driver_id' => $request->driver_id,
+            'vehicle_name' => $assignedVehicle,
             'vendor_name' => $request->vendor_name,
             'vendor_resi' => $request->vendor_resi,
             'magic_link_token' => $token,
@@ -1290,7 +1343,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
         }
 
         // Kirim WA ke supir jika internal
-        $driver = $request->driver_id ? Driver::find($request->driver_id) : null;
         $waLink = null;
         if ($driver && $driver->phone_number) {
             $phone = preg_replace('/\D/', '', $driver->phone_number);
@@ -1304,9 +1356,33 @@ Route::middleware(['auth', 'verified'])->group(function () {
         }
 
         try {
-            broadcast(new \App\Events\ManifestUpdated($manifest->id, 'created', 'Manifest baru dibuat dengan '.count($request->koli_ids).' koli'));
-        } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::warning('Broadcast ManifestUpdated error: '.$e->getMessage());
+            broadcast(new ManifestUpdated($manifest->id, 'created', 'Manifest baru dibuat dengan '.count($request->koli_ids).' koli'));
+        } catch (Throwable $e) {
+            Log::warning('Broadcast ManifestUpdated error: '.$e->getMessage());
+        }
+
+        try {
+            $fcm = app(FcmService::class);
+            if ($driver) {
+                $fcm->sendToDriver(
+                    $driver,
+                    'Surat Jalan Pengiriman Baru',
+                    "Rute {$request->rute} (".count($request->koli_ids).' koli) siap diantar.',
+                    ['url' => '/supir/lintas?token='.$token, 'type' => 'manifest_assigned']
+                );
+            }
+            if ($request->destination_warehouse_id && $manifest->expedition_id) {
+                $driverLabel = $driver?->name ?: 'Armada';
+                $fcm->sendToWarehouseStaff(
+                    $manifest->expedition_id,
+                    (int) $request->destination_warehouse_id,
+                    'Truk Menuju Gudang Anda',
+                    "{$driverLabel} berangkat membawa ".count($request->koli_ids).' koli menuju gudang tujuan.',
+                    ['url' => '/inbound', 'type' => 'manifest_inbound']
+                );
+            }
+        } catch (Throwable $e) {
+            Log::warning('FCM manifest push failed: '.$e->getMessage());
         }
 
         return back()->with([
@@ -1335,7 +1411,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             ->get()
             ->map(function ($m) {
                 $koliIds = $m->kolis->pluck('id')->values();
-                $scannedCount = $m->kolis->where('physical_status', \App\Models\Koli::STATUS_DI_GUDANG)->count();
+                $scannedCount = $m->kolis->where('physical_status', Koli::STATUS_DI_GUDANG)->count();
 
                 return [
                     'id' => $m->id,
@@ -1356,39 +1432,39 @@ Route::middleware(['auth', 'verified'])->group(function () {
         $shipmentsQuery = Shipment::with(['sender', 'kolis', 'currentWarehouse'])
             ->where(function ($q) {
                 $q->whereHas('kolis', function ($kq) {
-                    $kq->where('physical_status', '!=', \App\Models\Koli::STATUS_DI_GUDANG);
+                    $kq->where('physical_status', '!=', Koli::STATUS_DI_GUDANG);
                 })
-                ->orWhereIn('current_status', [
-                    'Diterima',
-                    'MENUNGGU_BARANG',
-                    'Sebagian di Gudang',
-                    'SEBAGIAN_DI_GUDANG',
-                    'DI_ANGKUT',
-                    'Dalam Perjalanan',
-                    'Dalam Perjalanan ke Gudang',
-                    'Minta Dijemput Armada',
-                ])
-                ->orWhereNull('current_status')
-                ->orWhere(function ($sq) {
-                    $sq->whereIn('current_status', ['Di Gudang', 'DI_GUDANG'])
-                       ->whereDate('updated_at', '>=', now()->subDays(1));
-                });
+                    ->orWhereIn('current_status', [
+                        'Diterima',
+                        'MENUNGGU_BARANG',
+                        'Sebagian di Gudang',
+                        'SEBAGIAN_DI_GUDANG',
+                        'DI_ANGKUT',
+                        'Dalam Perjalanan',
+                        'Dalam Perjalanan ke Gudang',
+                        'Minta Dijemput Armada',
+                    ])
+                    ->orWhereNull('current_status')
+                    ->orWhere(function ($sq) {
+                        $sq->whereIn('current_status', ['Di Gudang', 'DI_GUDANG'])
+                            ->whereDate('updated_at', '>=', now()->subDays(1));
+                    });
             })
             ->whereNotIn('current_status', ['SELESAI', 'Selesai', 'Terkirim', 'Batal']);
 
         if ($userWarehouseId) {
             $shipmentsQuery->where(function ($wq) use ($userWarehouseId, $originWarehouseId) {
                 $wq->where('current_warehouse_id', $userWarehouseId)
-                   ->orWhereHas('kolis.manifests', function ($mq) use ($userWarehouseId) {
-                       $mq->where('manifest_type', 'DELIVERY')
-                          ->where('destination_warehouse_id', $userWarehouseId)
-                          ->whereIn('status', ['PREPARING', 'IN_TRANSIT']);
-                   });
+                    ->orWhereHas('kolis.manifests', function ($mq) use ($userWarehouseId) {
+                        $mq->where('manifest_type', 'DELIVERY')
+                            ->where('destination_warehouse_id', $userWarehouseId)
+                            ->whereIn('status', ['PREPARING', 'IN_TRANSIT']);
+                    });
 
                 if (! $originWarehouseId || $userWarehouseId === $originWarehouseId) {
                     $wq->orWhere(function ($lq) {
                         $lq->whereNull('current_warehouse_id')
-                           ->where('current_status', '!=', 'Dalam Perjalanan ke Gudang');
+                            ->where('current_status', '!=', 'Dalam Perjalanan ke Gudang');
                     });
                 }
             });
@@ -1426,7 +1502,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ]);
     })->name('inbound');
 
-    Route::post('/inbound/scan', function (Request $request, \App\Services\WarehouseInboundService $inboundService) {
+    Route::post('/inbound/scan', function (Request $request, WarehouseInboundService $inboundService) {
         $request->validate([
             'koli_ids' => 'required|array|min:1',
             'koli_ids.*' => 'integer|exists:kolis,id',
@@ -1450,7 +1526,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         return back()->with('success', 'Barang berhasil di-scan dan masuk gudang!');
     })->name('inbound.scan');
 
-    Route::post('/inbound/receive-manifest', function (Request $request, \App\Services\WarehouseInboundService $inboundService) {
+    Route::post('/inbound/receive-manifest', function (Request $request, WarehouseInboundService $inboundService) {
         $request->validate([
             'token' => 'required|string',
             'receive_all' => 'nullable|boolean',
@@ -1468,6 +1544,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         if ($user?->warehouse_id && $manifest->destination_warehouse_id && $user->warehouse_id !== $manifest->destination_warehouse_id) {
             $destName = $manifest->destinationWarehouse?->name ?? 'gudang lain';
+
             return response()->json([
                 'status' => 'error',
                 'message' => "Surat Jalan #{$manifest->id} ditujukan ke {$destName}, bukan gudang Anda.",
@@ -1505,7 +1582,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
                 'destination_warehouse_name' => $manifest->destinationWarehouse?->name ?? 'Gudang Tujuan',
                 'koli_ids' => array_values($koliIds),
                 'total_koli' => count($koliIds),
-                'scanned_koli_count' => $manifest->kolis->where('physical_status', \App\Models\Koli::STATUS_DI_GUDANG)->count(),
+                'scanned_koli_count' => $manifest->kolis->where('physical_status', Koli::STATUS_DI_GUDANG)->count(),
             ],
         ]);
     })->name('inbound.receive_manifest');
@@ -1528,6 +1605,10 @@ Route::middleware('auth')->group(function () {
     Route::delete('/settings/app/apk', [SettingController::class, 'deleteApk'])->name('settings.app.apk.delete');
     Route::post('/settings/integration', [SettingController::class, 'updateIntegration'])->name('settings.integration.update');
     Route::post('/settings/integration/test', [SettingController::class, 'testBroadcast'])->name('settings.integration.test');
+    Route::post('/settings/ai', [SettingController::class, 'updateAiIntegration'])->name('settings.ai.update');
+    Route::post('/settings/ai/test', [SettingController::class, 'testAiIntegration'])->name('settings.ai.test');
+    Route::post('/settings/fcm', [SettingController::class, 'updateFcmIntegration'])->name('settings.fcm.update');
+    Route::post('/settings/fcm/test', [SettingController::class, 'testFcmIntegration'])->name('settings.fcm.test');
 
     Route::post('/settings/users', [UserController::class, 'store'])->name('settings.users.store');
     Route::put('/settings/users/{user}', [UserController::class, 'update'])->name('settings.users.update');
@@ -1541,29 +1622,29 @@ Route::middleware('auth')->group(function () {
     Route::resource('expeditions', ExpeditionController::class);
 
     // Pembaruan Sistem Manual dari GitHub (Super Admin)
-    Route::post('/settings/update/check', [\App\Http\Controllers\SystemUpdateController::class, 'check'])->name('settings.update.check');
-    Route::post('/settings/update/config', [\App\Http\Controllers\SystemUpdateController::class, 'saveConfig'])->name('settings.update.config');
-    Route::post('/settings/update/step', [\App\Http\Controllers\SystemUpdateController::class, 'executeStep'])->name('settings.update.step');
-    Route::post('/settings/update/emergency-up', [\App\Http\Controllers\SystemUpdateController::class, 'emergencyUp'])->name('settings.update.emergency-up');
+    Route::post('/settings/update/check', [SystemUpdateController::class, 'check'])->name('settings.update.check');
+    Route::post('/settings/update/config', [SystemUpdateController::class, 'saveConfig'])->name('settings.update.config');
+    Route::post('/settings/update/step', [SystemUpdateController::class, 'executeStep'])->name('settings.update.step');
+    Route::post('/settings/update/emergency-up', [SystemUpdateController::class, 'emergencyUp'])->name('settings.update.emergency-up');
 
     // Manajemen Cadangan & Pemulihan Sistem (Super Admin)
-    Route::get('/settings/backups', [\App\Http\Controllers\BackupController::class, 'index'])->name('settings.backups.index');
-    Route::post('/settings/backups/create', [\App\Http\Controllers\BackupController::class, 'create'])->name('settings.backups.create');
-    Route::post('/settings/backups/upload', [\App\Http\Controllers\BackupController::class, 'upload'])->name('settings.backups.upload');
-    Route::get('/settings/backups/{name}/download', [\App\Http\Controllers\BackupController::class, 'download'])->name('settings.backups.download');
-    Route::post('/settings/backups/restore', [\App\Http\Controllers\BackupController::class, 'restore'])->name('settings.backups.restore');
-    Route::delete('/settings/backups/{name}', [\App\Http\Controllers\BackupController::class, 'destroy'])->name('settings.backups.destroy');
+    Route::get('/settings/backups', [BackupController::class, 'index'])->name('settings.backups.index');
+    Route::post('/settings/backups/create', [BackupController::class, 'create'])->name('settings.backups.create');
+    Route::post('/settings/backups/upload', [BackupController::class, 'upload'])->name('settings.backups.upload');
+    Route::get('/settings/backups/{name}/download', [BackupController::class, 'download'])->name('settings.backups.download');
+    Route::post('/settings/backups/restore', [BackupController::class, 'restore'])->name('settings.backups.restore');
+    Route::delete('/settings/backups/{name}', [BackupController::class, 'destroy'])->name('settings.backups.destroy');
 });
 
 require __DIR__.'/auth.php';
 
 // API Khusus untuk Quick Add Unit
 Route::post('/api/units', function (Request $request) {
-    $request->validate(['name' => 'required|string']);
+    $request->validate(['name' => 'required|string|max:100']);
     $unit = Unit::firstOrCreate(['name' => ucwords(strtolower(trim($request->name)))]);
 
     return response()->json(['unit' => $unit->name]);
-});
+})->middleware('auth');
 
 Route::get('/api/wilayah/search', [WilayahController::class, 'search'])->name('api.wilayah.search');
 Route::get('/api/wilayah/provinces', [WilayahController::class, 'provinces'])->name('api.wilayah.provinces');

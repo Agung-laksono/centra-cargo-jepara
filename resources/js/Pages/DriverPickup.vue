@@ -613,146 +613,102 @@ onUnmounted(() => {
 
         <!-- TAMPILAN 1: SCANNER-FIRST (Saat belum ada surat tugas aktif) -->
         <template v-if="isStandby || titikJemput.length === 0">
-            <!-- Zona Atas: Hero Scanner Frame -->
+            <!-- Zona Atas: Full Scanner Screen (Solid, High Contrast) -->
             <section
-                class="bg-gradient-to-b from-slate-900 via-slate-900 to-slate-800 text-white px-5 pb-6 flex-1 flex flex-col justify-between relative overflow-hidden"
+                class="bg-[#121417] text-white px-5 pb-8 flex-1 flex flex-col justify-between relative"
                 style="padding-top: calc(35px + 0.9rem);"
             >
-                <div class="absolute -top-16 -right-14 w-56 h-56 bg-primary/20 rounded-full blur-3xl pointer-events-none"></div>
-                <div class="absolute bottom-6 -left-16 w-44 h-44 bg-primary/10 rounded-full blur-3xl pointer-events-none"></div>
-
-                <!-- Top Bar Ringkas -->
-                <header class="flex justify-between items-center gap-3 relative z-10">
-                    <div class="flex items-center gap-2.5 min-w-0">
-                        <div class="w-9 h-9 rounded-xl flex items-center justify-center bg-primary/20 text-primary border border-primary/35 shadow-inner shrink-0">
-                            <i class="ri-box-3-fill text-lg"></i>
-                        </div>
-                        <h1 class="font-extrabold text-sm text-white tracking-wide whitespace-nowrap">Pickup Armada</h1>
-                    </div>
-
+                <!-- Top Bar: Profil di Kiri -->
+                <header class="flex justify-start items-center gap-3">
                     <button
                         type="button"
                         @click="isProfileModalOpen = true"
-                        class="flex items-center gap-1.5 bg-white/10 hover:bg-white/20 px-3 py-1.5 rounded-xl border border-white/15 text-white text-xs font-bold active:scale-95 transition-all whitespace-nowrap shrink-0"
-                        title="Profil Supir & Kunci Layar HP"
+                        class="flex items-center gap-2 bg-[#1D2127] hover:bg-[#252A31] px-3.5 py-2 rounded-xl border border-[#2E343D] text-white text-xs font-bold active:scale-95 transition whitespace-nowrap shrink-0"
+                        title="Profil Supir, Armada & Kunci Layar HP"
                     >
-                        <i class="ri-user-star-fill text-primary shrink-0"></i>
-                        <span class="max-w-[110px] truncate">{{ formatShortDriverName(activeManifest.driver_name) }}</span>
+                        <i class="ri-user-line text-gray-300 shrink-0 text-sm"></i>
+                        <span class="max-w-[210px] truncate">{{ formatShortDriverName(page.props.auth?.user?.name || activeManifest.driver_name) }}</span>
                         <i v-if="biometricRegisteredUser" class="ri-fingerprint-line text-emerald-400 text-xs shrink-0" title="Kunci Layar HP Aktif"></i>
                     </button>
                 </header>
 
-                <!-- Area Bidik QR Utama (Tap-to-Scan) -->
-                <div class="relative z-10 flex flex-col items-center justify-center my-auto py-5">
+                <!-- Area Bidik QR Utama (Tap-to-Scan) + Ketik Manual tepat di bawahnya -->
+                <div class="flex flex-col items-center justify-center my-auto py-5">
                     <button
                         type="button"
                         @click="openManifestScanner"
                         :disabled="isClaimingManifest"
-                        class="w-full max-w-[232px] aspect-square rounded-[2rem] bg-white/[0.04] hover:bg-white/[0.07] border border-white/10 backdrop-blur-sm flex flex-col items-center justify-center gap-3.5 relative overflow-hidden group active:scale-[0.97] transition-all shadow-2xl disabled:opacity-60"
+                        class="w-full max-w-[232px] aspect-square rounded-2xl bg-[#1A1D22] hover:bg-[#20242B] border border-[#2C313A] flex flex-col items-center justify-center gap-4 relative overflow-hidden active:scale-[0.98] transition disabled:opacity-60"
                     >
                         <!-- Corner Viewfinder Brackets -->
-                        <span class="absolute top-4 left-4 w-7 h-7 border-t-[3px] border-l-[3px] border-primary rounded-tl-xl"></span>
-                        <span class="absolute top-4 right-4 w-7 h-7 border-t-[3px] border-r-[3px] border-primary rounded-tr-xl"></span>
-                        <span class="absolute bottom-4 left-4 w-7 h-7 border-b-[3px] border-l-[3px] border-primary rounded-bl-xl"></span>
-                        <span class="absolute bottom-4 right-4 w-7 h-7 border-b-[3px] border-r-[3px] border-primary rounded-br-xl"></span>
+                        <span class="absolute top-4 left-4 w-6 h-6 border-t-[2.5px] border-l-[2.5px] border-primary rounded-tl-md"></span>
+                        <span class="absolute top-4 right-4 w-6 h-6 border-t-[2.5px] border-r-[2.5px] border-primary rounded-tr-md"></span>
+                        <span class="absolute bottom-4 left-4 w-6 h-6 border-b-[2.5px] border-l-[2.5px] border-primary rounded-bl-md"></span>
+                        <span class="absolute bottom-4 right-4 w-6 h-6 border-b-[2.5px] border-r-[2.5px] border-primary rounded-br-md"></span>
 
-                        <!-- Animated Scan Line -->
-                        <span class="absolute left-6 right-6 h-0.5 bg-gradient-to-r from-transparent via-primary to-transparent opacity-80 animate-scan-line pointer-events-none"></span>
+                        <!-- Scan Line -->
+                        <span class="absolute left-6 right-6 h-[1.5px] bg-primary/70 animate-scan-line pointer-events-none"></span>
 
-                        <div class="w-16 h-16 rounded-2xl bg-primary/20 border border-primary/40 text-primary flex items-center justify-center shadow-lg shadow-primary/20 group-hover:scale-105 transition-transform">
-                            <i v-if="isClaimingManifest" class="ri-loader-4-line animate-spin text-3xl"></i>
-                            <i v-else class="ri-qr-scan-2-line text-3xl"></i>
+                        <div class="w-14 h-14 rounded-xl bg-[#242931] border border-[#323844] text-white flex items-center justify-center">
+                            <i v-if="isClaimingManifest" class="ri-loader-4-line animate-spin text-2xl"></i>
+                            <i v-else class="ri-qr-scan-2-line text-2xl"></i>
                         </div>
 
-                        <span class="px-4 py-1.5 rounded-full bg-primary text-white text-xs font-extrabold tracking-wide shadow-md shadow-primary/30">
+                        <span class="px-4 py-2 rounded-lg bg-primary text-white text-xs font-bold tracking-wide">
                             {{ isClaimingManifest ? 'Memeriksa...' : 'Ketuk untuk Scan QR' }}
                         </span>
                     </button>
 
-                    <p class="text-xs text-gray-300 font-medium mt-4 text-center">
+                    <p class="text-xs text-gray-400 font-medium mt-4 text-center">
                         Scan QR surat tugas dari gudang
                     </p>
-                </div>
-            </section>
 
-            <!-- Zona Bawah: Bottom Sheet Putih -->
-            <section class="bg-[#f8f9fc] rounded-t-[2rem] px-5 pt-3.5 pb-7 shadow-[0_-12px_40px_rgba(0,0,0,0.3)] relative z-20 space-y-3.5">
-                <div class="w-10 h-1 bg-gray-300 rounded-full mx-auto"></div>
-
-                <!-- Banner jika Surat Tugas sudah disiapkan gudang -->
-                <div v-if="manifest?.id && manifest?.status === 'PREPARING'" class="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 space-y-2.5">
-                    <div class="flex items-start gap-2.5">
-                        <div class="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
-                            <i class="ri-file-list-3-fill text-base"></i>
-                        </div>
-                        <div class="min-w-0">
-                            <h4 class="font-extrabold text-xs text-amber-950">Surat Tugas #{{ manifest.id }} Siap Diambil</h4>
-                            <p class="text-[11px] text-amber-700 mt-0.5 leading-snug">Daftar jemput sudah disiapkan gudang.</p>
-                        </div>
-                    </div>
-                    <button
-                        type="button"
-                        @click="handleClaimManifest(manifest.token || String(manifest.id))"
-                        :disabled="isClaimingManifest"
-                        class="w-full py-2.5 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-sm active:scale-[0.98] transition disabled:opacity-50"
-                    >
-                        <i v-if="isClaimingManifest" class="ri-loader-4-line animate-spin"></i>
-                        <i v-else class="ri-checkbox-circle-line"></i>
-                        <span>{{ isClaimingManifest ? 'Memproses...' : 'Terima Tugas Sekarang' }}</span>
-                    </button>
-                </div>
-
-                <!-- Pesan Error / Sukses -->
-                <div v-if="claimManifestError" class="p-3 rounded-2xl bg-red-50 text-red-700 border border-red-200 text-xs font-semibold flex items-center gap-2">
-                    <i class="ri-error-warning-fill text-base shrink-0 text-red-500"></i>
-                    <span>{{ claimManifestError }}</span>
-                </div>
-
-                <div v-if="claimSuccessMessage" class="p-3 rounded-2xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold flex items-center gap-2">
-                    <i class="ri-checkbox-circle-fill text-base shrink-0 text-emerald-500"></i>
-                    <span>{{ claimSuccessMessage }}</span>
-                </div>
-
-                <!-- 2 Aksi Cepat Bento Sejajar -->
-                <div class="grid grid-cols-2 gap-3">
                     <button
                         type="button"
                         @click="showManualManifestInput = true"
-                        class="bg-white hover:bg-gray-50 rounded-2xl p-3.5 border border-gray-200/80 shadow-xs flex items-center gap-3 text-left active:scale-[0.98] transition"
+                        class="mt-3.5 inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#1D2127] hover:bg-[#252A31] border border-[#2E343D] text-gray-200 text-xs font-semibold active:scale-95 transition"
                     >
-                        <div class="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                            <i class="ri-keyboard-line text-lg"></i>
-                        </div>
-                        <div class="min-w-0">
-                            <p class="text-xs font-extrabold text-gray-900">Ketik Kode</p>
-                            <p class="text-[11px] text-gray-400 truncate">Input manual</p>
-                        </div>
-                    </button>
-
-                    <button
-                        type="button"
-                        @click="isProfileModalOpen = true"
-                        class="bg-white hover:bg-gray-50 rounded-2xl p-3.5 border border-gray-200/80 shadow-xs flex items-center gap-3 text-left active:scale-[0.98] transition"
-                    >
-                        <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-                            <i class="ri-shake-hands-line text-lg"></i>
-                        </div>
-                        <div class="min-w-0">
-                            <p class="text-xs font-extrabold text-gray-900">Gudang Mitra</p>
-                            <p v-if="activePartnerships.length > 0" class="text-[11px] text-gray-500 truncate flex items-center gap-1">
-                                <span class="w-1.5 h-1.5 rounded-full shrink-0" :style="{ backgroundColor: activePartnerships[0].theme_color || '#8B5A2B' }"></span>
-                                <span class="truncate">{{ activePartnerships.length > 1 ? `${activePartnerships.length} Aktif` : activePartnerships[0].name }}</span>
-                            </p>
-                            <p v-else-if="pendingPartnerships.length > 0" class="text-[11px] text-amber-600 font-semibold truncate">Menunggu acc</p>
-                            <p v-else class="text-[11px] text-gray-400 truncate">Hubungkan</p>
-                        </div>
+                        <i class="ri-keyboard-line text-gray-400 text-sm"></i>
+                        <span>Ketik Kode Manual</span>
                     </button>
                 </div>
 
-                <!-- Status Bar Tipis -->
-                <div class="flex items-center justify-center gap-2 pt-0.5 text-[11px] font-semibold text-gray-500">
-                    <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                    <span>Armada siap jemput</span>
+                <!-- Notifikasi & Status Bar Ringkas di Bawah (Tanpa Tombol Menu) -->
+                <div class="space-y-3">
+                    <div v-if="manifest?.id && manifest?.status === 'PREPARING'" class="p-3.5 rounded-xl bg-[#1D2127] border border-amber-500/40 text-amber-100 space-y-2.5">
+                        <div class="flex items-start gap-2.5">
+                            <i class="ri-file-list-3-fill text-amber-400 text-lg shrink-0 mt-0.5"></i>
+                            <div class="min-w-0">
+                                <h4 class="font-bold text-xs text-white">Surat Tugas #{{ manifest.id }} Siap Diambil</h4>
+                                <p class="text-[11px] text-gray-400 mt-0.5 leading-snug">Daftar jemput sudah disiapkan gudang.</p>
+                            </div>
+                        </div>
+                        <button
+                            type="button"
+                            @click="handleClaimManifest(manifest.token || String(manifest.id))"
+                            :disabled="isClaimingManifest"
+                            class="w-full py-2.5 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 active:scale-[0.99] transition disabled:opacity-50"
+                        >
+                            <i v-if="isClaimingManifest" class="ri-loader-4-line animate-spin"></i>
+                            <i v-else class="ri-checkbox-circle-line"></i>
+                            <span>{{ isClaimingManifest ? 'Memproses...' : 'Terima Tugas Sekarang' }}</span>
+                        </button>
+                    </div>
+
+                    <div v-if="claimManifestError" class="p-3 rounded-xl bg-red-950/60 text-red-200 border border-red-800/70 text-xs font-medium flex items-center gap-2">
+                        <i class="ri-error-warning-fill text-base shrink-0 text-red-400"></i>
+                        <span>{{ claimManifestError }}</span>
+                    </div>
+
+                    <div v-if="claimSuccessMessage" class="p-3 rounded-xl bg-emerald-950/60 text-emerald-200 border border-emerald-800/70 text-xs font-medium flex items-center gap-2">
+                        <i class="ri-checkbox-circle-fill text-base shrink-0 text-emerald-400"></i>
+                        <span>{{ claimSuccessMessage }}</span>
+                    </div>
+
+                    <div class="flex items-center justify-center gap-2 pt-1 text-[11px] font-medium text-gray-400">
+                        <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                        <span>Armada siap jemput</span>
+                    </div>
                 </div>
             </section>
         </template>
@@ -761,48 +717,38 @@ onUnmounted(() => {
         <template v-else>
             <!-- Header Ringkas Tugas Aktif -->
             <header
-                class="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 text-white px-4 pb-6 rounded-b-[1.75rem] shadow-xl relative z-10 overflow-hidden border-b border-primary/20"
+                class="bg-[#121417] text-white px-4 pb-5 rounded-b-2xl relative z-10"
                 style="padding-top: calc(35px + 0.9rem);"
             >
-                <div class="absolute -top-12 -right-10 w-44 h-44 bg-primary/25 rounded-full blur-3xl pointer-events-none"></div>
+                <div class="flex justify-between items-center gap-3 mb-3">
+                    <button
+                        type="button"
+                        @click="isProfileModalOpen = true"
+                        class="flex items-center gap-2 bg-[#1D2127] hover:bg-[#252A31] px-3 py-1.5 rounded-xl border border-[#2E343D] text-white text-xs font-bold active:scale-95 transition whitespace-nowrap"
+                        title="Profil Supir, Armada & Kunci Layar HP"
+                    >
+                        <i class="ri-user-line text-gray-300 shrink-0"></i>
+                        <span class="max-w-[160px] truncate">{{ formatShortDriverName(page.props.auth?.user?.name || activeManifest.driver_name) }}</span>
+                        <i v-if="biometricRegisteredUser" class="ri-fingerprint-line text-emerald-400 text-xs shrink-0"></i>
+                    </button>
 
-                <div class="flex justify-between items-center gap-3 mb-3.5 relative z-10">
-                    <div class="flex items-center gap-2.5 min-w-0">
-                        <div class="w-9 h-9 rounded-xl flex items-center justify-center bg-primary/20 text-primary border border-primary/40 shadow-inner shrink-0">
-                            <i class="ri-box-3-fill text-lg"></i>
-                        </div>
-                        <h1 class="font-extrabold text-sm text-white tracking-wide whitespace-nowrap">Pickup Armada</h1>
-                    </div>
-
-                    <div class="flex items-center gap-2 shrink-0">
-                        <button
-                            type="button"
-                            @click="openManifestScanner"
-                            class="w-9 h-9 flex items-center justify-center bg-white/10 hover:bg-white/20 rounded-xl border border-white/15 text-white active:scale-95 transition-all shrink-0"
-                            title="Scan Surat Tugas Lain"
-                            aria-label="Scan Surat Tugas Lain"
-                        >
-                            <i class="ri-qr-scan-2-line text-base text-primary"></i>
-                        </button>
-
-                        <button
-                            type="button"
-                            @click="isProfileModalOpen = true"
-                            class="flex items-center gap-1.5 bg-white/10 hover:bg-white/20 px-3 py-1.5 rounded-xl border border-white/15 text-white text-xs font-bold active:scale-95 transition-all whitespace-nowrap"
-                            title="Profil Supir & Kunci Layar HP"
-                        >
-                            <i class="ri-user-star-fill text-primary shrink-0"></i>
-                            <span class="max-w-[110px] truncate">{{ formatShortDriverName(activeManifest.driver_name) }}</span>
-                            <i v-if="biometricRegisteredUser" class="ri-fingerprint-line text-emerald-400 text-xs shrink-0"></i>
-                        </button>
-                    </div>
+                    <button
+                        type="button"
+                        @click="openManifestScanner"
+                        class="px-3 py-1.5 flex items-center gap-1.5 bg-[#1D2127] hover:bg-[#252A31] rounded-xl border border-[#2E343D] text-white text-xs font-semibold active:scale-95 transition shrink-0"
+                        title="Scan Surat Tugas Lain"
+                        aria-label="Scan Surat Tugas Lain"
+                    >
+                        <i class="ri-qr-scan-2-line text-sm text-gray-300"></i>
+                        <span>Scan QR</span>
+                    </button>
                 </div>
 
-                <div class="relative z-10 flex items-center gap-2">
-                    <span v-if="activeManifest.id" class="text-[11px] font-mono font-bold text-primary bg-primary/15 px-2 py-0.5 rounded-md border border-primary/30 shrink-0">#{{ activeManifest.id }}</span>
-                    <h2 class="text-lg sm:text-xl font-black tracking-tight text-white leading-tight truncate">
+                <div class="flex items-center gap-2">
+                    <span v-if="activeManifest.id" class="text-[11px] font-mono font-bold text-gray-200 bg-[#1D2127] px-2 py-0.5 rounded border border-[#2E343D] shrink-0">#{{ activeManifest.id }}</span>
+                    <h2 class="text-lg font-extrabold tracking-tight text-white leading-tight truncate">
                         <template v-if="antreanList.length === 0">
-                            Semua Toko Selesai Dimuat! 🎉
+                            Semua Toko Selesai Dimuat
                         </template>
                         <template v-else-if="selesaiList.length === 0">
                             {{ totalTitikSemua }} Toko Siap Dijemput
@@ -1176,30 +1122,30 @@ onUnmounted(() => {
     >
         <div 
             v-if="showBiometricPrompt && isBiometricSupported && !biometricRegisteredUser" 
-            class="fixed bottom-12 left-3 right-3 max-w-md mx-auto z-[95] bg-gradient-to-br from-slate-900 to-gray-900 text-white p-4 rounded-2xl shadow-2xl border border-primary/30 backdrop-blur-md"
+            class="fixed bottom-12 left-3 right-3 max-w-md mx-auto z-[95] bg-[#1A1D22] text-white p-4 rounded-xl shadow-lg border border-[#2E343D]"
         >
             <div class="flex items-start gap-3">
-                <div class="w-10 h-10 rounded-xl bg-primary/20 border border-primary/40 flex items-center justify-center shrink-0 text-primary shadow-inner">
-                    <i class="ri-fingerprint-line text-2xl"></i>
+                <div class="w-10 h-10 rounded-lg bg-[#252A31] flex items-center justify-center shrink-0 text-gray-200">
+                    <i class="ri-fingerprint-line text-xl"></i>
                 </div>
                 <div class="flex-1 min-w-0">
                     <div class="flex items-center justify-between">
-                        <span class="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded bg-primary/20 text-primary border border-primary/30">
-                            Login Kilat
+                        <span class="text-[11px] font-bold text-primary">
+                            Masuk Lebih Cepat
                         </span>
                         <button @click="dismissBiometricPrompt" class="text-gray-400 hover:text-white p-1">
                             <i class="ri-close-line text-lg"></i>
                         </button>
                     </div>
-                    <h4 class="font-extrabold text-sm text-white mt-1">Aktifkan Sidik Jari / Kunci Layar HP?</h4>
-                    <p class="text-xs text-gray-300 mt-0.5 leading-snug">
-                        Tugas pickup berikutnya cukup dibuka tempel sidik jari atau PIN tanpa repot ketik kata sandi.
+                    <h4 class="font-bold text-sm text-white mt-0.5">Aktifkan Sidik Jari / Kunci HP?</h4>
+                    <p class="text-xs text-gray-400 mt-0.5 leading-snug">
+                        Buka tugas berikutnya cukup pakai sidik jari atau PIN HP tanpa ketik sandi.
                     </p>
                     <div class="mt-3 flex items-center gap-2">
                         <button
                             @click="handleActivateBiometric"
                             :disabled="isBiometricRegistering"
-                            class="flex-1 bg-primary hover:bg-primaryDark text-white text-xs font-bold py-2.5 px-3 rounded-xl flex items-center justify-center gap-1.5 transition active:scale-[0.98] shadow-md shadow-primary/25 disabled:opacity-50"
+                            class="flex-1 bg-primary hover:bg-primaryDark text-white text-xs font-bold py-2.5 px-3 rounded-lg flex items-center justify-center gap-1.5 transition active:scale-[0.98] disabled:opacity-50"
                         >
                             <i v-if="isBiometricRegistering" class="ri-loader-4-line animate-spin"></i>
                             <i v-else class="ri-shield-keyhole-line text-sm"></i>

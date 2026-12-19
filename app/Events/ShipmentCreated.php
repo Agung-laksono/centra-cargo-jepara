@@ -14,14 +14,23 @@ class ShipmentCreated implements ShouldBroadcastNow
     use Dispatchable, InteractsWithSockets, SerializesModels;
 
     public $shipmentId;
+
     public $trackingNumber;
+
     public $senderName;
+
     public $recipientName;
+
     public $destinationCity;
+
     public $paymentType;
+
     public $freightFee;
+
     public $totalKoli;
+
     public $expeditionId;
+
     public $timestamp;
 
     /**
@@ -33,9 +42,9 @@ class ShipmentCreated implements ShouldBroadcastNow
 
         $this->shipmentId = $shipment->id;
         $this->trackingNumber = $shipment->tracking_number;
-        $this->senderName = $shipment->sender?->name ?? 'Pengirim';
+        $this->senderName = $shipment->sender?->business_name ?? $shipment->sender?->owner_name ?? 'Pengirim';
         $this->recipientName = $shipment->recipient_name;
-        
+
         $destCity = $shipment->destination_city;
         $this->destinationCity = is_array($destCity) ? ($destCity['name'] ?? ($destCity['label'] ?? '-')) : (string) $destCity;
 
@@ -56,7 +65,7 @@ class ShipmentCreated implements ShouldBroadcastNow
         ];
 
         if ($this->expeditionId) {
-            $channels[] = new Channel('expedition.' . $this->expeditionId);
+            $channels[] = new Channel('expedition.'.$this->expeditionId);
         }
 
         return $channels;

@@ -196,20 +196,20 @@ const quickLogin = (email) => {
                 </div>
 
                 <form @submit.prevent="submit" class="login-form">
-                    <!-- Email -->
+                    <!-- Email atau No. WhatsApp -->
                     <div class="field-group">
-                        <label for="email" class="field-label">Email</label>
+                        <label for="email" class="field-label">Email atau No. WhatsApp</label>
                         <div class="input-wrap">
-                            <i class="ri-mail-line input-icon"></i>
+                            <i class="ri-user-line input-icon"></i>
                             <input
                                 id="email"
-                                type="email"
+                                type="text"
                                 class="field-input"
                                 v-model="form.email"
                                 required
                                 autofocus
                                 autocomplete="username"
-                                placeholder="nama@example.com"
+                                placeholder="nama@example.com / 0812..."
                             />
                         </div>
                         <InputError :message="form.errors.email" />

@@ -1,7 +1,9 @@
 <script setup>
-import { ref, computed } from 'vue';
+import { ref, onUnmounted, nextTick } from 'vue';
 import { Head, Link, useForm } from '@inertiajs/vue3';
 import InputError from '@/Components/InputError.vue';
+import { Capacitor } from '@capacitor/core';
+import { Camera, CameraResultType, CameraSource, CameraDirection } from '@capacitor/camera';
 
 const props = defineProps({
     pairingToken: { type: String, default: null },
@@ -11,17 +13,182 @@ const props = defineProps({
 const form = useForm({
     name: '',
     phone: '',
+    nik: '',
+    ktp_photo: null,
+    selfie_photo: null,
     vehicle_name: '',
+    extra_vehicles: [],
     role: 'DRIVER_LINTAS',
     password: '',
     password_confirmation: '',
     pairing_token: props.pairingToken || '',
 });
 
+const ktpPreviewUrl = ref('');
+const selfiePreviewUrl = ref('');
+const kycClientError = ref('');
+
+// Guided Camera Modal (untuk browser / fallback web)
+const showSelfieGuide = ref(false);
+const activeCameraType = ref(null); // 'ktp' | 'selfie' | null
+const videoRef = ref(null);
+const cameraStream = ref(null);
+const cameraError = ref('');
+const isCapturing = ref(false);
+
+const dataUrlToFile = (dataUrl, filename) => {
+    const arr = dataUrl.split(',');
+    const mimeMatch = arr[0].match(/:(.*?);/);
+    const mime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+    const bstr = atob(arr[1]);
+    let n = bstr.length;
+    const u8arr = new Uint8Array(n);
+    while (n--) {
+        u8arr[n] = bstr.charCodeAt(n);
+    }
+    return new File([u8arr], filename, { type: mime });
+};
+
+const assignKycPhoto = (type, file, previewUrl) => {
+    kycClientError.value = '';
+    if (type === 'ktp') {
+        form.ktp_photo = file;
+        ktpPreviewUrl.value = previewUrl;
+    } else {
+        form.selfie_photo = file;
+        selfiePreviewUrl.value = previewUrl;
+    }
+};
+
+const stopWebCamera = () => {
+    if (cameraStream.value) {
+        cameraStream.value.getTracks().forEach(t => t.stop());
+        cameraStream.value = null;
+    }
+    activeCameraType.value = null;
+    cameraError.value = '';
+};
+
+const startWebCamera = async (type) => {
+    activeCameraType.value = type;
+    cameraError.value = '';
+
+    await nextTick();
+    try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+            video: {
+                facingMode: type === 'selfie' ? 'user' : 'environment',
+                width: { ideal: 1280 },
+                height: { ideal: 960 },
+            },
+            audio: false,
+        });
+        cameraStream.value = stream;
+        if (videoRef.value) {
+            videoRef.value.srcObject = stream;
+        }
+    } catch (err) {
+        cameraError.value = 'Kamera langsung tidak tersedia di browser ini. Gunakan tombol Ambil Foto Kamera HP di bawah.';
+    }
+};
+
+const snapWebPhoto = () => {
+    if (!videoRef.value || !activeCameraType.value) return;
+    const video = videoRef.value;
+    const canvas = document.createElement('canvas');
+    const w = video.videoWidth || 960;
+    const h = video.videoHeight || 720;
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (activeCameraType.value === 'selfie') {
+        ctx.translate(w, 0);
+        ctx.scale(-1, 1);
+    }
+    ctx.drawImage(video, 0, 0, w, h);
+
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+    const filename = `${activeCameraType.value}-${Date.now()}.jpg`;
+    const file = dataUrlToFile(dataUrl, filename);
+    assignKycPhoto(activeCameraType.value, file, dataUrl);
+    stopWebCamera();
+};
+
+const handleFallbackFileInput = (type, event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (e) => {
+        assignKycPhoto(type, file, e.target.result);
+        stopWebCamera();
+    };
+    reader.readAsDataURL(file);
+};
+
+const launchCameraForType = async (type) => {
+    kycClientError.value = '';
+    showSelfieGuide.value = false;
+    if (Capacitor.isNativePlatform()) {
+        try {
+            isCapturing.value = true;
+            const photo = await Camera.getPhoto({
+                quality: 82,
+                width: 1280,
+                allowEditing: false,
+                resultType: CameraResultType.DataUrl,
+                source: CameraSource.Camera,
+                direction: type === 'selfie' ? CameraDirection.Front : CameraDirection.Rear,
+            });
+            if (photo?.dataUrl) {
+                const file = dataUrlToFile(photo.dataUrl, `${type}-${Date.now()}.jpg`);
+                assignKycPhoto(type, file, photo.dataUrl);
+            }
+            return;
+        } catch (err) {
+            const msg = (err?.message || '').toLowerCase();
+            if (msg.includes('cancel') || msg.includes('dismiss')) {
+                return;
+            }
+        } finally {
+            isCapturing.value = false;
+        }
+    }
+
+    await startWebCamera(type);
+};
+
+const captureKycPhoto = async (type) => {
+    kycClientError.value = '';
+    if (type === 'selfie') {
+        showSelfieGuide.value = true;
+        return;
+    }
+
+    await launchCameraForType(type);
+};
+
+onUnmounted(() => {
+    stopWebCamera();
+});
+
+const addExtraVehicleField = () => {
+    form.extra_vehicles.push('');
+};
+
+const removeExtraVehicleField = (index) => {
+    form.extra_vehicles.splice(index, 1);
+};
+
 const showPassword = ref(false);
 
 const submit = () => {
+    if (!form.ktp_photo || !form.selfie_photo) {
+        kycClientError.value = 'Harap ambil Foto KTP/SIM dan Selfie Pegang KTP menggunakan kamera sebelum mendaftar.';
+        return;
+    }
+
     form.post(route('register.driver.store'), {
+        forceFormData: true,
         onFinish: () => form.reset('password', 'password_confirmation'),
     });
 };
@@ -30,197 +197,381 @@ const submit = () => {
 <template>
     <Head title="Daftar Supir Baru - Jepara Cargo" />
 
-    <div class="min-h-screen bg-gradient-to-b from-gray-950 via-slate-900 to-gray-900 text-white font-sans flex flex-col justify-center items-center p-4 py-8">
-        
-        <!-- Ambient Glow -->
-        <div class="fixed top-0 left-1/2 -translate-x-1/2 w-[500px] h-[300px] bg-primary/20 rounded-full blur-[100px] pointer-events-none"></div>
-
-        <div class="w-full max-w-md relative z-10 space-y-6">
-
-            <!-- Header -->
-            <div class="text-center space-y-2">
-                <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-primary to-primaryDark text-white mx-auto flex items-center justify-center text-2xl shadow-xl shadow-primary/25 border border-white/10">
-                    <i class="ri-steering-2-line"></i>
-                </div>
-                <h1 class="text-2xl font-black tracking-tight text-white">Daftar Supir Baru</h1>
-                <p class="text-xs text-gray-400">Pendaftaran Mandiri Personil Armada Cargo Jepara</p>
-                
-                <!-- Info Kemitraan jika mendaftar dari QR Ekspedisi -->
-                <div v-if="expedition" class="mt-3 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 text-xs font-semibold backdrop-blur-md">
-                    <i class="ri-checkbox-circle-fill text-emerald-400"></i>
-                    <span>Mitra Ekspedisi: <b>{{ expedition.name }}</b></span>
-                </div>
+    <div class="min-h-screen bg-white text-gray-900 font-sans flex flex-col">
+        <!-- Sticky Native Top Bar -->
+        <header
+            class="sticky top-0 z-20 bg-white border-b border-gray-200 px-4 pb-3 flex items-center gap-3"
+            style="padding-top: calc(35px + 0.65rem);"
+        >
+            <Link
+                :href="route('driver.login')"
+                class="w-9 h-9 -ml-1 rounded-lg hover:bg-gray-100 text-gray-800 flex items-center justify-center shrink-0"
+                aria-label="Kembali"
+            >
+                <i class="ri-arrow-left-line text-xl"></i>
+            </Link>
+            <div class="min-w-0">
+                <h1 class="text-base font-bold text-gray-900 leading-tight">Daftar Supir Baru</h1>
+                <p v-if="expedition" class="text-[11px] text-emerald-700 font-medium truncate">Mitra {{ expedition.name }}</p>
             </div>
+        </header>
 
-            <!-- Form Card -->
-            <div class="bg-gray-900/80 backdrop-blur-xl border border-white/10 rounded-3xl p-6 shadow-2xl space-y-5">
-                <form @submit.prevent="submit" class="space-y-4">
-                    
+        <div class="w-full max-w-md mx-auto px-5 py-5 flex-1">
+            <form @submit.prevent="submit" class="space-y-4">
+
                     <!-- Nama Lengkap -->
                     <div class="space-y-1.5">
-                        <label for="name" class="block text-xs font-bold text-gray-300 uppercase tracking-wider">Nama Lengkap Supir</label>
-                        <div class="relative">
-                            <i class="ri-user-line absolute left-3.5 top-3 text-gray-400 text-base"></i>
-                            <input
-                                id="name"
-                                type="text"
-                                v-model="form.name"
-                                required
-                                placeholder="Contoh: Bambang Sudiro"
-                                class="w-full pl-10 pr-4 py-2.5 bg-black/40 border border-white/10 rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition"
-                            />
-                        </div>
+                        <label for="name" class="block text-xs font-semibold text-gray-700">Nama Lengkap Sesuai KTP</label>
+                        <input
+                            id="name"
+                            type="text"
+                            v-model="form.name"
+                            required
+                            placeholder="Contoh: Bambang Sudiro"
+                            class="w-full px-3.5 py-2.5 bg-white border border-gray-300 rounded-lg text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                        />
                         <InputError :message="form.errors.name" />
                     </div>
 
                     <!-- Nomor WhatsApp -->
                     <div class="space-y-1.5">
-                        <label for="phone" class="block text-xs font-bold text-gray-300 uppercase tracking-wider">No. WhatsApp / HP</label>
-                        <div class="relative">
-                            <i class="ri-whatsapp-line absolute left-3.5 top-3 text-emerald-500 text-base"></i>
-                            <input
-                                id="phone"
-                                type="tel"
-                                v-model="form.phone"
-                                required
-                                placeholder="08xxxxxxxxxx"
-                                class="w-full pl-10 pr-4 py-2.5 bg-black/40 border border-white/10 rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition"
-                            />
-                        </div>
+                        <label for="phone" class="block text-xs font-semibold text-gray-700">No. WhatsApp / HP</label>
+                        <input
+                            id="phone"
+                            type="tel"
+                            v-model="form.phone"
+                            required
+                            placeholder="08xxxxxxxxxx"
+                            class="w-full px-3.5 py-2.5 bg-white border border-gray-300 rounded-lg text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                        />
                         <InputError :message="form.errors.phone" />
                     </div>
 
-                    <!-- Jenis & Plat Nomor Truk -->
-                    <div class="space-y-1.5">
-                        <label for="vehicle_name" class="block text-xs font-bold text-gray-300 uppercase tracking-wider">Armada & Plat Nomor</label>
-                        <div class="relative">
-                            <i class="ri-truck-line absolute left-3.5 top-3 text-primary text-base"></i>
+                    <!-- Verifikasi Identitas (NIK + Foto KTP + Selfie Wajah) -->
+                    <div class="space-y-3 pt-2 border-t border-gray-100">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold text-gray-900">Identitas & Foto</span>
+                            <span class="text-[11px] font-medium text-gray-500">Kamera langsung</span>
+                        </div>
+
+                        <div class="space-y-1.5">
+                            <label for="nik" class="block text-xs font-semibold text-gray-700">NIK (KTP) / No. SIM</label>
                             <input
-                                id="vehicle_name"
+                                id="nik"
                                 type="text"
-                                v-model="form.vehicle_name"
+                                inputmode="numeric"
+                                v-model="form.nik"
                                 required
-                                placeholder="Contoh: K 8921 CL - Canter Box 120PS"
-                                class="w-full pl-10 pr-4 py-2.5 bg-black/40 border border-white/10 rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition"
+                                maxlength="32"
+                                placeholder="332001xxxxxxxxxx"
+                                class="w-full px-3.5 py-2.5 bg-white border border-gray-300 rounded-lg text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary font-mono"
                             />
+                            <InputError :message="form.errors.nik" />
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <div class="space-y-1">
+                                <button
+                                    type="button"
+                                    @click="captureKycPhoto('ktp')"
+                                    :disabled="isCapturing"
+                                    class="w-full aspect-[4/3] rounded-lg border overflow-hidden flex flex-col items-center justify-center gap-1 transition relative"
+                                    :class="ktpPreviewUrl ? 'border-emerald-500 bg-gray-100' : 'border-dashed border-gray-300 bg-gray-50 hover:bg-gray-100'"
+                                >
+                                    <img v-if="ktpPreviewUrl" :src="ktpPreviewUrl" alt="Foto KTP" class="w-full h-full object-cover" />
+                                    <template v-else>
+                                        <i class="ri-bank-card-2-line text-xl text-gray-600"></i>
+                                        <span class="text-xs font-semibold text-gray-800">Foto KTP / SIM</span>
+                                        <span class="text-[11px] text-gray-400">Ketuk kamera</span>
+                                    </template>
+                                    <span v-if="ktpPreviewUrl" class="absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded bg-black/75 text-[10px] font-semibold text-white">
+                                        Ulang
+                                    </span>
+                                </button>
+                                <InputError :message="form.errors.ktp_photo" />
+                            </div>
+
+                            <div class="space-y-1">
+                                <button
+                                    type="button"
+                                    @click="captureKycPhoto('selfie')"
+                                    :disabled="isCapturing"
+                                    class="w-full aspect-[4/3] rounded-lg border overflow-hidden flex flex-col items-center justify-center gap-1 transition relative"
+                                    :class="selfiePreviewUrl ? 'border-emerald-500 bg-gray-100' : 'border-dashed border-gray-300 bg-gray-50 hover:bg-gray-100'"
+                                >
+                                    <img v-if="selfiePreviewUrl" :src="selfiePreviewUrl" alt="Selfie Pegang KTP" class="w-full h-full object-cover" />
+                                    <template v-else>
+                                        <i class="ri-user-smile-line text-xl text-gray-600"></i>
+                                        <span class="text-xs font-semibold text-gray-800">Selfie Pegang KTP</span>
+                                        <span class="text-[11px] text-gray-400">Wajah & KTP terlihat</span>
+                                    </template>
+                                    <span v-if="selfiePreviewUrl" class="absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded bg-black/75 text-[10px] font-semibold text-white">
+                                        Ulang
+                                    </span>
+                                </button>
+                                <InputError :message="form.errors.selfie_photo" />
+                            </div>
+                        </div>
+
+                        <p v-if="kycClientError" class="text-xs text-red-600 font-medium flex items-center gap-1.5">
+                            <i class="ri-error-warning-fill shrink-0"></i>
+                            <span>{{ kycClientError }}</span>
+                        </p>
+                    </div>
+
+                    <!-- Jenis & Plat Nomor Truk -->
+                    <div class="space-y-2 pt-2 border-t border-gray-100">
+                        <div class="flex items-center justify-between">
+                            <label for="vehicle_name" class="block text-xs font-semibold text-gray-700">Armada & Plat Nomor</label>
+                            <button
+                                type="button"
+                                @click="addExtraVehicleField"
+                                class="text-xs font-semibold text-primary hover:underline flex items-center gap-1"
+                            >
+                                <i class="ri-add-line"></i> Tambah Armada
+                            </button>
+                        </div>
+                        <input
+                            id="vehicle_name"
+                            type="text"
+                            v-model="form.vehicle_name"
+                            required
+                            placeholder="Contoh: K 8921 CL - Canter Box"
+                            class="w-full px-3.5 py-2.5 bg-white border border-gray-300 rounded-lg text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                        />
+                        <div v-for="(extra, idx) in form.extra_vehicles" :key="idx" class="flex items-center gap-2">
+                            <input
+                                type="text"
+                                v-model="form.extra_vehicles[idx]"
+                                :placeholder="`Armada #${idx + 2}`"
+                                class="flex-1 px-3.5 py-2 bg-white border border-gray-300 rounded-lg text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                            />
+                            <button
+                                type="button"
+                                @click="removeExtraVehicleField(idx)"
+                                class="p-2 rounded-lg border border-gray-200 text-gray-400 hover:text-red-600 hover:bg-red-50 transition"
+                                title="Hapus"
+                            >
+                                <i class="ri-close-line"></i>
+                            </button>
                         </div>
                         <InputError :message="form.errors.vehicle_name" />
                     </div>
 
-                    <!-- Pilihan Spesialisasi Armada -->
+                    <!-- Pilihan Tugas -->
                     <div class="space-y-1.5">
-                        <label class="block text-xs font-bold text-gray-300 uppercase tracking-wider">Tugas / Spesialisasi</label>
+                        <label class="block text-xs font-semibold text-gray-700">Jenis Tugas</label>
                         <div class="grid grid-cols-2 gap-2">
-                            <!-- Lintas -->
                             <button
                                 type="button"
                                 @click="form.role = 'DRIVER_LINTAS'"
-                                class="p-3 rounded-xl border text-left transition flex flex-col justify-between"
-                                :class="form.role === 'DRIVER_LINTAS' ? 'bg-primary/20 border-primary text-white shadow-md shadow-primary/20' : 'bg-black/20 border-white/5 text-gray-400 hover:border-white/15'"
+                                class="p-3 rounded-lg border text-left transition"
+                                :class="form.role === 'DRIVER_LINTAS' ? 'bg-primary/5 border-primary text-gray-900' : 'bg-white border-gray-200 text-gray-600 hover:border-gray-300'"
                             >
-                                <div class="flex items-center justify-between mb-1">
-                                    <i class="ri-route-line text-lg" :class="form.role === 'DRIVER_LINTAS' ? 'text-primary' : 'text-gray-500'"></i>
-                                    <span v-if="form.role === 'DRIVER_LINTAS'" class="w-2 h-2 rounded-full bg-primary"></span>
-                                </div>
-                                <div>
-                                    <p class="text-xs font-bold text-white">Supir Pengantaran</p>
-                                    <p class="text-[10px] text-gray-400 leading-tight mt-0.5">Antar ke gudang atau konsumen</p>
-                                </div>
+                                <p class="text-xs font-bold text-gray-900">Supir Pengantaran</p>
+                                <p class="text-[11px] text-gray-500 mt-0.5 leading-snug">Antar ke gudang / konsumen</p>
                             </button>
 
-                            <!-- Pickup -->
                             <button
                                 type="button"
                                 @click="form.role = 'DRIVER_PICKUP'"
-                                class="p-3 rounded-xl border text-left transition flex flex-col justify-between"
-                                :class="form.role === 'DRIVER_PICKUP' ? 'bg-primary/20 border-primary text-white shadow-md shadow-primary/20' : 'bg-black/20 border-white/5 text-gray-400 hover:border-white/15'"
+                                class="p-3 rounded-lg border text-left transition"
+                                :class="form.role === 'DRIVER_PICKUP' ? 'bg-primary/5 border-primary text-gray-900' : 'bg-white border-gray-200 text-gray-600 hover:border-gray-300'"
                             >
-                                <div class="flex items-center justify-between mb-1">
-                                    <i class="ri-truck-fill text-lg" :class="form.role === 'DRIVER_PICKUP' ? 'text-primary' : 'text-gray-500'"></i>
-                                    <span v-if="form.role === 'DRIVER_PICKUP'" class="w-2 h-2 rounded-full bg-primary"></span>
-                                </div>
-                                <div>
-                                    <p class="text-xs font-bold text-white">Supir Jemput</p>
-                                    <p class="text-[10px] text-gray-400 leading-tight mt-0.5">Jemput mebel di pengrajin</p>
-                                </div>
+                                <p class="text-xs font-bold text-gray-900">Supir Jemput</p>
+                                <p class="text-[11px] text-gray-500 mt-0.5 leading-snug">Jemput barang di toko</p>
                             </button>
                         </div>
                     </div>
 
                     <!-- Kata Sandi / PIN -->
-                    <div class="space-y-1.5">
-                        <label for="password" class="block text-xs font-bold text-gray-300 uppercase tracking-wider">Kata Sandi / PIN 6 Digit</label>
-                        <div class="relative">
-                            <i class="ri-lock-2-line absolute left-3.5 top-3 text-gray-400 text-base"></i>
-                            <input
-                                id="password"
-                                :type="showPassword ? 'text' : 'password'"
-                                v-model="form.password"
-                                required
-                                placeholder="Minimal 6 karakter..."
-                                class="w-full pl-10 pr-10 py-2.5 bg-black/40 border border-white/10 rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition font-mono"
-                            />
-                            <button
-                                type="button"
-                                @click="showPassword = !showPassword"
-                                class="absolute right-3.5 top-3 text-gray-400 hover:text-white"
-                            >
-                                <i :class="showPassword ? 'ri-eye-off-line' : 'ri-eye-line'"></i>
-                            </button>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-gray-100">
+                        <div class="space-y-1.5">
+                            <label for="password" class="block text-xs font-semibold text-gray-700">Kata Sandi / PIN</label>
+                            <div class="relative">
+                                <input
+                                    id="password"
+                                    :type="showPassword ? 'text' : 'password'"
+                                    v-model="form.password"
+                                    required
+                                    placeholder="Minimal 6 karakter"
+                                    class="w-full px-3.5 pr-9 py-2.5 bg-white border border-gray-300 rounded-lg text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary font-mono"
+                                />
+                                <button
+                                    type="button"
+                                    @click="showPassword = !showPassword"
+                                    class="absolute right-2.5 top-2.5 text-gray-400 hover:text-gray-700"
+                                >
+                                    <i :class="showPassword ? 'ri-eye-off-line' : 'ri-eye-line'"></i>
+                                </button>
+                            </div>
+                            <InputError :message="form.errors.password" />
                         </div>
-                        <InputError :message="form.errors.password" />
-                    </div>
 
-                    <!-- Konfirmasi Sandi -->
-                    <div class="space-y-1.5">
-                        <label for="password_confirmation" class="block text-xs font-bold text-gray-300 uppercase tracking-wider">Ulangi Kata Sandi / PIN</label>
-                        <div class="relative">
-                            <i class="ri-lock-check-line absolute left-3.5 top-3 text-gray-400 text-base"></i>
+                        <div class="space-y-1.5">
+                            <label for="password_confirmation" class="block text-xs font-semibold text-gray-700">Ulangi Sandi</label>
                             <input
                                 id="password_confirmation"
                                 :type="showPassword ? 'text' : 'password'"
                                 v-model="form.password_confirmation"
                                 required
-                                placeholder="Ketik ulang sandi..."
-                                class="w-full pl-10 pr-4 py-2.5 bg-black/40 border border-white/10 rounded-xl text-sm text-white placeholder-gray-500 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition font-mono"
+                                placeholder="Ketik ulang"
+                                class="w-full px-3.5 py-2.5 bg-white border border-gray-300 rounded-lg text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary font-mono"
                             />
                         </div>
-                    </div>
-
-                    <!-- Info Kunci Layar HP / Biometrik -->
-                    <div class="p-3 rounded-xl bg-primary/10 border border-primary/20 text-xs text-gray-300 flex items-start gap-2.5">
-                        <i class="ri-fingerprint-line text-primary text-base shrink-0 mt-0.5"></i>
-                        <span class="leading-relaxed">
-                            <b class="text-white">Login Bebas Sandi:</b> Setelah mendaftar, Anda dapat langsung menghubungkan Sidik Jari / PIN HP agar masuk tugas berikutnya instan tanpa ketik sandi.
-                        </span>
                     </div>
 
                     <!-- Tombol Submit -->
                     <button
                         type="submit"
                         :disabled="form.processing"
-                        class="w-full mt-2 py-3.5 px-4 rounded-xl bg-gradient-to-r from-primary to-primaryDark hover:from-primaryDark hover:to-primary text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg shadow-primary/30 active:scale-[0.98] transition disabled:opacity-50"
+                        class="w-full py-3 px-4 rounded-xl bg-primary hover:bg-primaryDark text-white font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.99] transition disabled:opacity-50"
                     >
                         <i v-if="form.processing" class="ri-loader-4-line animate-spin"></i>
-                        <template v-else>
-                            <i class="ri-checkbox-circle-fill"></i>
-                            <span>Selesaikan Pendaftaran</span>
-                        </template>
+                        <span>{{ form.processing ? 'Mendaftar...' : 'Daftar Sekarang' }}</span>
                     </button>
 
                 </form>
 
                 <!-- Footer Tautan -->
-                <div class="pt-4 border-t border-white/5 text-center">
-                    <p class="text-xs text-gray-400">
-                        Sudah punya akun supir? 
-                        <Link :href="route('login', { mode: 'app' })" class="text-primary hover:text-primaryLight font-bold transition ml-1">
-                            Masuk di sini
+                <div class="pt-5 pb-6 text-center">
+                    <p class="text-sm text-gray-500">
+                        Sudah punya akun?
+                        <Link :href="route('driver.login')" class="text-primary font-bold ml-1">
+                            Masuk
                         </Link>
                     </p>
                 </div>
             </div>
 
+        <!-- Panduan Posisi Sebelum Foto Pegang KTP -->
+        <div
+            v-if="showSelfieGuide"
+            class="fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-4"
+            @click.self="showSelfieGuide = false"
+        >
+            <div class="bg-white w-full max-w-sm rounded-xl p-5 space-y-4 border border-gray-200">
+                <div class="flex items-center justify-between">
+                    <h4 class="text-sm font-bold text-gray-900">Panduan Selfie Pegang KTP</h4>
+                    <button
+                        type="button"
+                        @click="showSelfieGuide = false"
+                        class="w-8 h-8 rounded-lg hover:bg-gray-100 text-gray-500 flex items-center justify-center"
+                    >
+                        <i class="ri-close-line text-lg"></i>
+                    </button>
+                </div>
+
+                <!-- Ilustrasi Sederhana Wajah + KTP -->
+                <div class="bg-[#F5F6F8] border border-gray-200 rounded-xl p-4 flex flex-col items-center gap-2">
+                    <div class="w-16 h-20 rounded-full border-2 border-dashed border-emerald-600 bg-white flex flex-col items-center justify-center text-emerald-700">
+                        <i class="ri-user-smile-line text-2xl"></i>
+                        <span class="text-[9px] font-bold">WAJAH</span>
+                    </div>
+                    <div class="w-28 h-16 rounded-lg border-2 border-dashed border-primary bg-white flex items-center justify-center gap-1.5 text-primary px-2">
+                        <i class="ri-bank-card-2-line text-lg"></i>
+                        <span class="text-[10px] font-bold">KTP / SIM</span>
+                    </div>
+                </div>
+
+                <ul class="text-xs text-gray-600 space-y-1.5">
+                    <li class="flex items-start gap-2">
+                        <i class="ri-check-line text-emerald-600 font-bold mt-0.5"></i>
+                        <span>Pegang KTP di bawah dagu, <b>jangan menutupi wajah</b>.</span>
+                    </li>
+                    <li class="flex items-start gap-2">
+                        <i class="ri-check-line text-emerald-600 font-bold mt-0.5"></i>
+                        <span>Pastikan wajah dan KTP terlihat terang dan tidak buram.</span>
+                    </li>
+                </ul>
+
+                <button
+                    type="button"
+                    @click="launchCameraForType('selfie')"
+                    class="w-full py-3 px-4 rounded-xl bg-primary hover:bg-primaryDark text-white font-bold text-sm flex items-center justify-center gap-2 transition"
+                >
+                    <i class="ri-camera-line text-base"></i>
+                    <span>Buka Kamera Depan</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Guided Camera Overlay Modal (Untuk Web / Browser) -->
+        <div v-if="activeCameraType" class="fixed inset-0 z-50 bg-[#121417] flex flex-col justify-between p-4">
+            <div class="flex items-center justify-between text-white">
+                <button
+                    type="button"
+                    @click="stopWebCamera"
+                    class="w-10 h-10 rounded-xl bg-[#1D2127] hover:bg-[#262B33] border border-[#2E343D] flex items-center justify-center"
+                >
+                    <i class="ri-arrow-left-line text-xl"></i>
+                </button>
+                <div class="text-center">
+                    <p class="text-sm font-bold">
+                        {{ activeCameraType === 'ktp' ? 'Foto KTP / SIM' : 'Selfie Pegang KTP' }}
+                    </p>
+                    <p class="text-[11px] text-gray-400">
+                        {{ activeCameraType === 'ktp' ? 'Posisikan KTP tepat di dalam kotak' : 'Posisikan wajah di lingkaran & KTP di kotak bawah' }}
+                    </p>
+                </div>
+                <div class="w-10"></div>
+            </div>
+
+            <div class="relative flex-1 my-4 rounded-2xl overflow-hidden bg-black flex items-center justify-center">
+                <template v-if="!cameraError">
+                    <video
+                        ref="videoRef"
+                        autoplay
+                        playsinline
+                        muted
+                        class="w-full h-full object-cover"
+                        :class="{ '-scale-x-100': activeCameraType === 'selfie' }"
+                    ></video>
+                    <!-- Bingkai Panduan KTP -->
+                    <div
+                        v-if="activeCameraType === 'ktp'"
+                        class="absolute w-[84%] max-w-sm aspect-[1.6/1] rounded-xl border-2 border-primary shadow-[0_0_0_9999px_rgba(0,0,0,0.55)] pointer-events-none"
+                    ></div>
+                    <!-- Bingkai Panduan Ganda: Wajah + Pegang KTP -->
+                    <div
+                        v-else
+                        class="absolute inset-0 flex flex-col items-center justify-center gap-3 pointer-events-none bg-black/25 px-4"
+                    >
+                        <div class="w-40 h-48 rounded-full border-2 border-emerald-400 flex items-end justify-center pb-2">
+                            <span class="px-2 py-0.5 rounded bg-black/65 text-[10px] font-semibold text-emerald-300">Wajah di sini</span>
+                        </div>
+                        <div class="w-56 h-36 rounded-xl border-2 border-primary flex items-end justify-center pb-2">
+                            <span class="px-2 py-0.5 rounded bg-black/65 text-[10px] font-semibold text-white">Pegang KTP di sini</span>
+                        </div>
+                    </div>
+                </template>
+                <div v-else class="p-6 text-center space-y-4 max-w-xs">
+                    <i class="ri-camera-off-line text-4xl text-gray-400"></i>
+                    <p class="text-xs text-gray-300 leading-relaxed">{{ cameraError }}</p>
+                    <label class="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-primary text-white text-xs font-extrabold cursor-pointer">
+                        <i class="ri-camera-line text-base"></i>
+                        <span>Buka Kamera HP</span>
+                        <input
+                            type="file"
+                            accept="image/*"
+                            :capture="activeCameraType === 'selfie' ? 'user' : 'environment'"
+                            class="hidden"
+                            @change="handleFallbackFileInput(activeCameraType, $event)"
+                        />
+                    </label>
+                </div>
+            </div>
+
+            <div v-if="!cameraError" class="flex justify-center pb-3">
+                <button
+                    type="button"
+                    @click="snapWebPhoto"
+                    class="w-16 h-16 rounded-full bg-white border-4 border-primary flex items-center justify-center shadow-2xl active:scale-95 transition"
+                    title="Ambil Foto"
+                >
+                    <span class="w-12 h-12 rounded-full bg-primary/90"></span>
+                </button>
+            </div>
         </div>
 
     </div>

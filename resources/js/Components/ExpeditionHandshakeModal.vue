@@ -34,6 +34,7 @@ const isLoadingRequests = ref(false);
 const filterStatus = ref('ALL'); // 'ALL', 'PENDING', 'ACTIVE', 'INACTIVE'
 const searchQuery = ref('');
 const updatingDriverId = ref(null);
+const previewPhoto = ref(null);
 
 const fetchQrData = async () => {
     try {
@@ -212,6 +213,7 @@ const filteredRequests = computed(() => {
         list = list.filter(r => 
             (r.name && r.name.toLowerCase().includes(q)) ||
             (r.phone && r.phone.toLowerCase().includes(q)) ||
+            (r.nik && r.nik.toLowerCase().includes(q)) ||
             (r.vehicle_name && r.vehicle_name.toLowerCase().includes(q))
         );
     }
@@ -626,7 +628,8 @@ const printSticker = () => {
                                                 <span class="text-gray-500 text-[10px]">{{ req.role_label }}</span>
                                             </p>
 
-                                            <div class="mt-1 flex items-center gap-3 text-[10px] text-gray-400">
+                                            <div class="mt-1 flex items-center gap-3 flex-wrap text-[10px] text-gray-400">
+                                                <span v-if="req.nik" class="font-mono font-bold text-gray-600 bg-gray-100 px-1.5 py-0.5 rounded">NIK: {{ req.nik }}</span>
                                                 <span>Scan: {{ req.created_at_human }}</span>
                                                 <a 
                                                     v-if="req.wa_url" 
@@ -640,6 +643,32 @@ const printSticker = () => {
                                             </div>
                                         </div>
                                     </div>
+                                </div>
+
+                                <!-- Preview Foto KTP & Selfie untuk Verifikasi Admin -->
+                                <div v-if="req.ktp_photo_url || req.selfie_photo_url" class="mt-2.5 grid grid-cols-2 gap-2">
+                                    <button
+                                        v-if="req.ktp_photo_url"
+                                        type="button"
+                                        @click="previewPhoto = { title: `KTP / SIM - ${req.name}`, url: req.ktp_photo_url }"
+                                        class="group relative h-20 rounded-xl overflow-hidden border border-gray-200 bg-gray-100 text-left"
+                                    >
+                                        <img :src="req.ktp_photo_url" alt="Foto KTP" class="w-full h-full object-cover group-hover:scale-105 transition" />
+                                        <span class="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/70 text-[9px] font-bold text-white flex items-center gap-1">
+                                            <i class="ri-bank-card-line"></i> Foto KTP
+                                        </span>
+                                    </button>
+                                    <button
+                                        v-if="req.selfie_photo_url"
+                                        type="button"
+                                        @click="previewPhoto = { title: `Selfie Pegang KTP - ${req.name}`, url: req.selfie_photo_url }"
+                                        class="group relative h-20 rounded-xl overflow-hidden border border-gray-200 bg-gray-100 text-left"
+                                    >
+                                        <img :src="req.selfie_photo_url" alt="Selfie Pegang KTP" class="w-full h-full object-cover group-hover:scale-105 transition" />
+                                        <span class="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/70 text-[9px] font-bold text-white flex items-center gap-1">
+                                            <i class="ri-user-smile-line"></i> Pegang KTP
+                                        </span>
+                                    </button>
                                 </div>
 
                                 <!-- Action Buttons per Status -->
@@ -720,6 +749,25 @@ const printSticker = () => {
                 </div>
             </div>
         </Transition>
+
+        <!-- Lightbox Preview Foto KTP / Selfie -->
+        <div
+            v-if="previewPhoto"
+            class="fixed inset-0 z-[250] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
+            @click.self="previewPhoto = null"
+        >
+            <div class="bg-white rounded-2xl max-w-lg w-full overflow-hidden shadow-2xl">
+                <div class="px-4 py-3 bg-gray-900 text-white flex items-center justify-between">
+                    <span class="text-xs font-bold">{{ previewPhoto.title }}</span>
+                    <button type="button" @click="previewPhoto = null" class="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center">
+                        <i class="ri-close-line"></i>
+                    </button>
+                </div>
+                <div class="bg-black flex items-center justify-center max-h-[75vh] overflow-hidden">
+                    <img :src="previewPhoto.url" :alt="previewPhoto.title" class="max-w-full max-h-[75vh] object-contain" />
+                </div>
+            </div>
+        </div>
     </Teleport>
 </template>
 

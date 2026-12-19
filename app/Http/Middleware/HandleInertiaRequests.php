@@ -2,7 +2,12 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\Expedition;
+use App\Models\Manifest;
+use App\Models\Setting;
+use App\Services\FcmService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 use Inertia\Middleware;
 
 class HandleInertiaRequests extends Middleware
@@ -36,8 +41,8 @@ class HandleInertiaRequests extends Middleware
         $appContact = '';
 
         try {
-            if (\Illuminate\Support\Facades\Schema::hasTable('settings')) {
-                $appSettings = \App\Models\Setting::withoutGlobalScope('expedition')
+            if (Schema::hasTable('settings')) {
+                $appSettings = Setting::withoutGlobalScope('expedition')
                     ->whereNull('expedition_id')
                     ->whereIn('key', ['app_name', 'app_tagline', 'app_theme', 'app_contact', 'company_name', 'company_tagline', 'company_theme', 'company_contact'])
                     ->pluck('value', 'key')->toArray();
@@ -47,7 +52,8 @@ class HandleInertiaRequests extends Middleware
                 $appTheme = $appSettings['app_theme'] ?? ($appSettings['company_theme'] ?? $appTheme);
                 $appContact = $appSettings['app_contact'] ?? ($appSettings['company_contact'] ?? '');
             }
-        } catch (\Exception $e) {}
+        } catch (\Exception $e) {
+        }
 
         // 2. Pengaturan Ekspedisi / Perusahaan (Tenant)
         $companyName = $appName;
@@ -58,7 +64,7 @@ class HandleInertiaRequests extends Middleware
         try {
             $user = $request->user();
             if ($user && $user->expedition_id) {
-                $expedition = \App\Models\Expedition::find($user->expedition_id);
+                $expedition = Expedition::find($user->expedition_id);
                 if ($expedition) {
                     $companyName = $expedition->name;
                     $companyContact = $expedition->phone ?? '';
@@ -66,7 +72,7 @@ class HandleInertiaRequests extends Middleware
                     $companyTheme = $expedition->theme_color ?? '#8B5A2B';
                 }
             } elseif ($request->filled('token') && ($request->is('supir*') || $request->is('tracking*'))) {
-                $manifest = \App\Models\Manifest::with('expedition')->where('magic_link_token', $request->token)->first();
+                $manifest = Manifest::with('expedition')->where('magic_link_token', $request->token)->first();
                 if ($manifest && $manifest->expedition) {
                     $companyName = $manifest->expedition->name;
                     $companyContact = $manifest->expedition->phone ?? '';
@@ -74,7 +80,8 @@ class HandleInertiaRequests extends Middleware
                     $companyTheme = $manifest->expedition->theme_color ?? '#8B5A2B';
                 }
             }
-        } catch (\Exception $e) {}
+        } catch (\Exception $e) {
+        }
 
         return [
             ...parent::share($request),
@@ -98,6 +105,7 @@ class HandleInertiaRequests extends Middleware
                 'success' => fn () => $request->session()->get('success'),
                 'print_url' => fn () => $request->session()->get('print_url'),
                 'tracking_number' => fn () => $request->session()->get('tracking_number'),
+                'created_sender' => fn () => $request->session()->get('created_sender'),
                 'wa_link' => fn () => $request->session()->get('wa_link'),
                 'magic_url' => fn () => $request->session()->get('magic_url'),
             ],
@@ -111,6 +119,9 @@ class HandleInertiaRequests extends Middleware
                 'port' => config('broadcasting.connections.reverb.options.port', 8080),
                 'scheme' => config('broadcasting.connections.reverb.options.scheme', 'https'),
             ],
+            'fcm_web' => fn () => $request->user()
+                ? app(FcmService::class)->getWebConfig()
+                : ['enabled' => false],
         ];
     }
 }

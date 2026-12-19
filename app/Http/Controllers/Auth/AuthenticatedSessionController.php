@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -19,11 +20,25 @@ class AuthenticatedSessionController extends Controller
      */
     public function create(Request $request): Response
     {
+        if ($request->query('mode') === 'app') {
+            return $this->createDriver($request);
+        }
+
         return Inertia::render('Auth/Login', [
             'canResetPassword' => Route::has('password.request'),
             'status' => session('status'),
             'mode' => $request->query('mode'),
-            'users' => \App\Models\User::with('expedition:id,name')->get(['id', 'email', 'name', 'role', 'expedition_id']),
+            'users' => User::with('expedition:id,name')->get(['id', 'email', 'name', 'role', 'expedition_id']),
+        ]);
+    }
+
+    /**
+     * Display the dedicated mobile driver login view.
+     */
+    public function createDriver(Request $request): Response
+    {
+        return Inertia::render('Auth/LoginDriver', [
+            'status' => session('status'),
         ]);
     }
 
@@ -64,7 +79,7 @@ class AuthenticatedSessionController extends Controller
         $isMobileLogout = $request->boolean('mobile')
             || str_contains((string) $request->headers->get('referer'), '/supir');
 
-        if ($request->expectsJson() && !$request->header('X-Inertia')) {
+        if ($request->expectsJson() && ! $request->header('X-Inertia')) {
             return response()->json([
                 'status' => 'success',
                 'redirect_url' => $isMobileLogout

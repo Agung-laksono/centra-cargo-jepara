@@ -165,6 +165,7 @@ const form = useForm({
     rute: '',
     ekspedisi: 'Internal',
     driver_id: '',
+    vehicle_name: '',
     vendor_name: '',
     vendor_resi: '',
     koli_ids: [],
@@ -335,6 +336,16 @@ const availableKecamatan = computed(() => {
 
 watch(filterProvinsi, () => { filterKota.value = ''; filterKecamatan.value = ''; });
 watch(filterKota, () => { filterKecamatan.value = ''; });
+
+watch(() => form.driver_id, (newDriverId) => {
+    const d = props.drivers?.find(item => item.id == newDriverId);
+    if (d) {
+        const active = d.vehicles?.find(v => v.is_active);
+        form.vehicle_name = active?.name || d.vehicle_name || '';
+    } else {
+        form.vehicle_name = '';
+    }
+});
 
 // Auto-fill Rute Armada based on selected warehouse
 watch(() => form.destination_warehouse_id, (newId) => {
@@ -1622,23 +1633,36 @@ const handleScan = (decodedText) => {
                                         {{ driver.name }} — {{ driver.vehicle_name }}
                                     </option>
                                 </select>
-                                <div v-else class="flex items-center gap-3 bg-primary/5 border border-primary/20 rounded-xl p-3">
-                                    <img v-if="selectedDriver.avatar_path" :src="'/storage/' + selectedDriver.avatar_path" class="w-10 h-10 rounded-full object-cover border-2 border-primary/30 shrink-0">
-                                    <div v-else class="w-10 h-10 rounded-full bg-primary/20 flex items-center justify-center shrink-0">
-                                        <i class="ri-user-line text-primary text-lg"></i>
+                                <div v-else class="space-y-2">
+                                    <div class="flex items-center gap-3 bg-primary/5 border border-primary/20 rounded-xl p-3">
+                                        <img v-if="selectedDriver.avatar_path" :src="'/storage/' + selectedDriver.avatar_path" class="w-10 h-10 rounded-full object-cover border-2 border-primary/30 shrink-0">
+                                        <div v-else class="w-10 h-10 rounded-full bg-primary/20 flex items-center justify-center shrink-0">
+                                            <i class="ri-user-line text-primary text-lg"></i>
+                                        </div>
+                                        <div class="flex-1 min-w-0">
+                                            <p class="font-bold text-dark text-sm truncate">{{ selectedDriver.name }}</p>
+                                            <p class="text-xs text-gray-500 truncate">{{ form.vehicle_name || selectedDriver.vehicle_name }}</p>
+                                        </div>
+                                        <button 
+                                            type="button" 
+                                            @click="form.driver_id = ''" 
+                                            class="text-gray-400 hover:text-red-500 p-1.5 rounded-lg transition-colors cursor-pointer"
+                                            title="Ganti Supir"
+                                        >
+                                            <i class="ri-close-circle-line text-xl"></i>
+                                        </button>
                                     </div>
-                                    <div class="flex-1 min-w-0">
-                                        <p class="font-bold text-dark text-sm truncate">{{ selectedDriver.name }}</p>
-                                        <p class="text-xs text-gray-500 truncate">{{ selectedDriver.vehicle_name }}</p>
+                                    <div v-if="selectedDriver.vehicles && selectedDriver.vehicles.length > 1">
+                                        <label class="block text-[11px] font-bold text-gray-600 mb-1">Pilih Armada yang Dipakai</label>
+                                        <select
+                                            v-model="form.vehicle_name"
+                                            class="w-full border border-gray-200 rounded-xl px-3 py-2 bg-gray-50 focus:bg-white text-xs outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary font-semibold"
+                                        >
+                                            <option v-for="v in selectedDriver.vehicles" :key="v.id" :value="v.name">
+                                                {{ v.name }}{{ v.is_active ? ' (Aktif)' : '' }}
+                                            </option>
+                                        </select>
                                     </div>
-                                    <button 
-                                        type="button" 
-                                        @click="form.driver_id = ''" 
-                                        class="text-gray-400 hover:text-red-500 p-1.5 rounded-lg transition-colors cursor-pointer"
-                                        title="Ganti Supir"
-                                    >
-                                        <i class="ri-close-circle-line text-xl"></i>
-                                    </button>
                                 </div>
                             </div>
                         </div>

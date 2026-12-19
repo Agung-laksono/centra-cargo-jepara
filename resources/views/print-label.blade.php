@@ -274,13 +274,18 @@
             </div>
 
             <!-- Footer / Payment Section -->
+            @php
+                $codAmount = $shipment->payment_type === 'COD'
+                    ? ($shipment->total_cod > 0 ? $shipment->total_cod : ($shipment->goods_value + $shipment->freight_fee))
+                    : 0;
+            @endphp
             <div class="footer-section">
                 <div>
                     <strong>Tgl Kirim:</strong> {{ $shipment->created_at->format('d/m/Y') }}
                 </div>
-                @if($shipment->goods_value > 0)
+                @if($codAmount > 0)
                 <div class="payment-badge">
-                    TAGIHAN: RP {{ number_format($shipment->goods_value, 0, ',', '.') }}
+                    TAGIHAN COD: RP {{ number_format($codAmount, 0, ',', '.') }}
                 </div>
                 @else
                 <div style="font-weight: bold; font-size: 18px;">

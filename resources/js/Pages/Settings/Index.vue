@@ -16,6 +16,8 @@ const props = defineProps({
     warehouses: Array,
     github: { type: Object, default: () => ({ repo: '', branch: 'main', current_sha: null, has_token: false, is_saved: false, detected_repo: null }) },
     integration: { type: Object, default: () => null },
+    ai: { type: Object, default: () => null },
+    fcm: { type: Object, default: () => null },
     backups: { type: Array, default: () => [] },
 });
 
@@ -29,7 +31,7 @@ const topTabs = computed(() => {
         return [
             { id: 'tabApp', label: 'Informasi Aplikasi', shortLabel: 'Aplikasi', icon: 'ri-global-line' },
             { id: 'tabUsers', label: 'Pengguna Sistem', shortLabel: 'Pengguna', icon: 'ri-user-settings-line' },
-            { id: 'tabIntegrasi', label: 'Integrasi Real-time', shortLabel: 'Integrasi', icon: 'ri-broadcast-line' },
+            { id: 'tabIntegrasi', label: 'Integrasi & AI', shortLabel: 'Integrasi', icon: 'ri-broadcast-line' },
             { id: 'tabBackup', label: 'Cadangan & Pemulihan', shortLabel: 'Backup', icon: 'ri-database-2-line' },
             { id: 'tabUpdate', label: 'Pembaruan Sistem', shortLabel: 'Update', icon: 'ri-refresh-line' },
         ];
@@ -925,6 +927,156 @@ const testBroadcastConnection = async () => {
         isTestingBroadcast.value = false;
     }
 };
+
+// =======================
+// INTEGRASI AI (UNIVERSAL PROVIDER) LOGIC
+// =======================
+const AI_PRESETS = {
+    deepseek: { label: 'DeepSeek (Murah & Akurat)', adapter: 'openai_compatible', base_url: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
+    qwen: { label: 'Qwen / Alibaba DashScope', adapter: 'openai_compatible', base_url: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', model: 'qwen-plus' },
+    glm: { label: 'Zhipu GLM (BigModel)', adapter: 'openai_compatible', base_url: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4-flash' },
+    kimi: { label: 'Moonshot Kimi', adapter: 'openai_compatible', base_url: 'https://api.moonshot.cn/v1', model: 'moonshot-v1-8k' },
+    gemini: { label: 'Google Gemini', adapter: 'gemini', base_url: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-2.5-flash' },
+    openrouter: { label: 'OpenRouter (Multi-Model)', adapter: 'openai_compatible', base_url: 'https://openrouter.ai/api/v1', model: 'deepseek/deepseek-chat' },
+    groq: { label: 'Groq (Super Cepat)', adapter: 'openai_compatible', base_url: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile' },
+    openai: { label: 'OpenAI (GPT)', adapter: 'openai_compatible', base_url: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
+    anthropic: { label: 'Anthropic Claude', adapter: 'anthropic', base_url: 'https://api.anthropic.com/v1', model: 'claude-3-5-haiku-latest' },
+    ollama: { label: 'Ollama (Server Lokal)', adapter: 'openai_compatible', base_url: 'http://127.0.0.1:11434/v1', model: 'qwen2.5:7b' },
+    custom: { label: 'Custom OpenAI-Compatible', adapter: 'openai_compatible', base_url: '', model: '' },
+};
+
+const aiForm = useForm({
+    ai_adapter: props.ai?.adapter || 'openai_compatible',
+    ai_preset: props.ai?.preset || 'deepseek',
+    ai_base_url: props.ai?.base_url ?? 'https://api.deepseek.com/v1',
+    ai_api_key: '',
+    ai_model: props.ai?.model || 'deepseek-chat',
+});
+
+const hasSavedAiKey = ref(!!props.ai?.has_api_key);
+const isTestingAi = ref(false);
+const aiTestResult = ref(null);
+
+const applyAiPreset = (presetKey) => {
+    const preset = AI_PRESETS[presetKey];
+    if (!preset) return;
+    aiForm.ai_preset = presetKey;
+    aiForm.ai_adapter = preset.adapter;
+    if (preset.base_url !== '' || presetKey === 'custom') {
+        aiForm.ai_base_url = preset.base_url;
+    }
+    if (preset.model !== '') {
+        aiForm.ai_model = preset.model;
+    }
+};
+
+const submitAiIntegration = () => {
+    aiForm.post(route('settings.ai.update'), {
+        preserveScroll: true,
+        onSuccess: () => {
+            if (aiForm.ai_api_key.trim() !== '') {
+                hasSavedAiKey.value = true;
+                aiForm.ai_api_key = '';
+            }
+            showIntegrationToast('Konfigurasi AI Autofill berhasil disimpan!');
+        },
+    });
+};
+
+const testAiConnection = async () => {
+    isTestingAi.value = true;
+    aiTestResult.value = {
+        status: 'testing',
+        message: 'Menghubungi endpoint AI...',
+    };
+    try {
+        const res = await window.axios.post(route('settings.ai.test'), aiForm.data());
+        aiTestResult.value = {
+            status: 'success',
+            message: res.data?.message || 'Koneksi AI berhasil!',
+        };
+    } catch (err) {
+        aiTestResult.value = {
+            status: 'error',
+            message: err.response?.data?.message || err.message || 'Gagal menghubungi provider AI.',
+        };
+    } finally {
+        isTestingAi.value = false;
+    }
+};
+
+// =======================
+// INTEGRASI FIREBASE CLOUD MESSAGING (FCM) LOGIC
+// =======================
+const fcmForm = useForm({
+    fcm_service_account_file: null,
+    fcm_service_account_json: '',
+    fcm_project_id: props.fcm?.project_id || '',
+    fcm_api_key: props.fcm?.api_key || '',
+    fcm_auth_domain: props.fcm?.auth_domain || '',
+    fcm_storage_bucket: props.fcm?.storage_bucket || '',
+    fcm_messaging_sender_id: props.fcm?.messaging_sender_id || '',
+    fcm_app_id: props.fcm?.app_id || '',
+    fcm_vapid_key: props.fcm?.vapid_key || '',
+});
+
+const hasSavedFcmSa = ref(!!props.fcm?.has_service_account);
+const selectedFcmFileName = ref('');
+const isTestingFcm = ref(false);
+const fcmTestResult = ref(null);
+
+const handleFcmFileChange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    fcmForm.fcm_service_account_file = file;
+    selectedFcmFileName.value = file.name;
+};
+
+const submitFcmIntegration = () => {
+    fcmForm.post(route('settings.fcm.update'), {
+        preserveScroll: true,
+        forceFormData: true,
+        onSuccess: () => {
+            if (fcmForm.fcm_service_account_file || fcmForm.fcm_service_account_json.trim() !== '') {
+                hasSavedFcmSa.value = true;
+                fcmForm.fcm_service_account_file = null;
+                fcmForm.fcm_service_account_json = '';
+                selectedFcmFileName.value = '';
+            }
+            showIntegrationToast('Konfigurasi Firebase Cloud Messaging (FCM) berhasil disimpan!');
+        },
+        onError: (errors) => {
+            fcmTestResult.value = {
+                status: 'error',
+                message: Object.values(errors).join(' '),
+            };
+        },
+    });
+};
+
+const testFcmConnection = async () => {
+    isTestingFcm.value = true;
+    fcmTestResult.value = {
+        status: 'testing',
+        message: 'Memverifikasi kredensial Service Account & mengirim tes push...',
+    };
+    try {
+        const res = await window.axios.post(route('settings.fcm.test'), {
+            fcm_service_account_json: fcmForm.fcm_service_account_json,
+        });
+        fcmTestResult.value = {
+            status: 'success',
+            message: res.data?.message || 'Koneksi FCM berhasil!',
+        };
+    } catch (err) {
+        fcmTestResult.value = {
+            status: 'error',
+            message: err.response?.data?.message || err.message || 'Gagal mengetes koneksi FCM.',
+        };
+    } finally {
+        isTestingFcm.value = false;
+    }
+};
 </script>
 
 <template>
@@ -1679,6 +1831,243 @@ const testBroadcastConnection = async () => {
                             >
                                 <i :class="integrationForm.processing ? 'ri-loader-4-line animate-spin' : 'ri-save-3-line'"></i>
                                 <span>{{ integrationForm.processing ? 'Menyimpan...' : 'Simpan Pengaturan Integrasi' }}</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- ==========================================
+                         INTEGRASI AI (UNIVERSAL AUTOFILL PENERIMA)
+                         ========================================== -->
+                    <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 md:p-6 space-y-5">
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-100 pb-4">
+                            <div class="flex items-center gap-3">
+                                <div class="w-10 h-10 rounded-xl bg-amber-100 text-[#8B5E34] flex items-center justify-center text-xl shrink-0">
+                                    <i class="ri-sparkling-2-fill"></i>
+                                </div>
+                                <div>
+                                    <h4 class="font-bold text-dark text-base flex items-center gap-2">
+                                        Integrasi AI (Autofill Data Penerima)
+                                        <span
+                                            class="text-[10px] font-bold px-2 py-0.5 rounded-full"
+                                            :class="hasSavedAiKey || aiForm.ai_preset === 'ollama' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'"
+                                        >
+                                            {{ hasSavedAiKey || aiForm.ai_preset === 'ollama' ? 'Siap Dipakai' : 'API Key Belum Diatur' }}
+                                        </span>
+                                    </h4>
+                                    <p class="text-xs text-gray-500 mt-0.5">Mendukung semua provider AI (DeepSeek, Qwen, GLM, Kimi, Gemini, OpenRouter, Groq, OpenAI, Claude, Ollama).</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div class="space-y-1.5">
+                                <label class="text-xs font-bold text-gray-700">Preset Provider AI</label>
+                                <select
+                                    :value="aiForm.ai_preset"
+                                    @change="applyAiPreset($event.target.value)"
+                                    class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-semibold focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                                >
+                                    <option v-for="(preset, key) in AI_PRESETS" :key="key" :value="key">{{ preset.label }}</option>
+                                </select>
+                            </div>
+
+                            <div class="space-y-1.5">
+                                <label class="text-xs font-bold text-gray-700">Format API Adapter</label>
+                                <select
+                                    v-model="aiForm.ai_adapter"
+                                    class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-semibold focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                                >
+                                    <option value="openai_compatible">OpenAI-Compatible (/chat/completions)</option>
+                                    <option value="gemini">Google Gemini (Native generateContent)</option>
+                                    <option value="anthropic">Anthropic Claude (/messages)</option>
+                                </select>
+                            </div>
+
+                            <div class="space-y-1.5 sm:col-span-2">
+                                <label class="text-xs font-bold text-gray-700">Base URL Endpoint</label>
+                                <input
+                                    v-model="aiForm.ai_base_url"
+                                    type="text"
+                                    placeholder="https://api.deepseek.com/v1"
+                                    class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                                >
+                            </div>
+
+                            <div class="space-y-1.5">
+                                <label class="text-xs font-bold text-gray-700">
+                                    Nama Model <span class="text-red-500">*</span>
+                                </label>
+                                <input
+                                    v-model="aiForm.ai_model"
+                                    type="text"
+                                    placeholder="Contoh: deepseek-chat, qwen-plus, gemini-2.5-flash"
+                                    class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                                >
+                            </div>
+
+                            <div class="space-y-1.5">
+                                <label class="text-xs font-bold text-gray-700">
+                                    API Key
+                                    <span v-if="hasSavedAiKey" class="text-[10px] font-semibold text-emerald-600 ml-1">(Sudah tersimpan — kosongkan jika tidak diubah)</span>
+                                </label>
+                                <input
+                                    v-model="aiForm.ai_api_key"
+                                    type="password"
+                                    :placeholder="hasSavedAiKey ? '•••••••••••••••• (tersimpan)' : 'Tempel API Key dari provider...'"
+                                    class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                                >
+                            </div>
+                        </div>
+
+                        <div v-if="aiTestResult" class="p-3.5 rounded-xl border text-xs font-medium"
+                             :class="{
+                                'bg-sky-50 text-sky-800 border-sky-200': aiTestResult.status === 'testing',
+                                'bg-emerald-50 text-emerald-800 border-emerald-200': aiTestResult.status === 'success',
+                                'bg-red-50 text-red-800 border-red-200': aiTestResult.status === 'error',
+                             }">
+                            <div class="flex items-center gap-2 font-bold">
+                                <i v-if="aiTestResult.status === 'testing'" class="ri-loader-4-line animate-spin"></i>
+                                <i v-else-if="aiTestResult.status === 'success'" class="ri-checkbox-circle-fill text-emerald-600"></i>
+                                <i v-else class="ri-close-circle-fill text-red-600"></i>
+                                <span>{{ aiTestResult.message }}</span>
+                            </div>
+                        </div>
+
+                        <div class="pt-2 flex flex-col sm:flex-row justify-between items-center gap-3 border-t border-gray-100">
+                            <button
+                                type="button"
+                                @click="testAiConnection"
+                                :disabled="isTestingAi"
+                                class="w-full sm:w-auto px-4 py-2.5 rounded-xl font-bold text-xs bg-amber-50 text-[#8B5E34] hover:bg-amber-100 border border-amber-200 transition-all flex items-center justify-center gap-2"
+                            >
+                                <i :class="isTestingAi ? 'ri-loader-4-line animate-spin' : 'ri-flashlight-line'"></i>
+                                <span>{{ isTestingAi ? 'Menguji AI...' : 'Tes Koneksi AI' }}</span>
+                            </button>
+
+                            <button
+                                type="button"
+                                @click="submitAiIntegration"
+                                :disabled="aiForm.processing"
+                                class="w-full sm:w-auto px-6 py-2.5 bg-[#1F2937] text-white font-bold rounded-xl hover:bg-gray-800 transition-all flex items-center justify-center gap-2 text-sm shadow-sm"
+                            >
+                                <i :class="aiForm.processing ? 'ri-loader-4-line animate-spin' : 'ri-save-3-line'"></i>
+                                <span>{{ aiForm.processing ? 'Menyimpan...' : 'Simpan Pengaturan AI' }}</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- ==========================================
+                         INTEGRASI FIREBASE CLOUD MESSAGING (FCM)
+                         ========================================== -->
+                    <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 md:p-6 space-y-5">
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-100 pb-4">
+                            <div class="flex items-center gap-3">
+                                <div class="w-10 h-10 rounded-xl bg-orange-100 text-orange-600 flex items-center justify-center text-xl shrink-0">
+                                    <i class="ri-notification-badge-fill"></i>
+                                </div>
+                                <div>
+                                    <h4 class="font-bold text-dark text-base flex items-center gap-2">
+                                        Firebase Cloud Messaging (Push Notification APK &amp; Web)
+                                        <span
+                                            class="text-[10px] font-bold px-2 py-0.5 rounded-full"
+                                            :class="hasSavedFcmSa ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'"
+                                        >
+                                            {{ hasSavedFcmSa ? 'Service Account Aktif' : 'Service Account Belum Diunggah' }}
+                                        </span>
+                                    </h4>
+                                    <p class="text-xs text-gray-500 mt-0.5">Kirim push notifikasi ke HP Supir, Gudang &amp; Admin meski aplikasi sedang ditutup.</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="space-y-4">
+                            <!-- Upload Service Account JSON -->
+                            <div class="p-4 rounded-xl bg-orange-50/60 border border-orange-200/70 space-y-2.5">
+                                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                    <div>
+                                        <label class="text-xs font-bold text-gray-800 block">1. File Service Account JSON (Server Key FCM v1)</label>
+                                        <p class="text-[11px] text-gray-500">Pilih file <code class="bg-white px-1 rounded">cargo-6400b-firebase-adminsdk-*.json</code> dari Desktop Anda.</p>
+                                    </div>
+                                    <label class="cursor-pointer inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white border border-orange-300 text-orange-700 hover:bg-orange-100 text-xs font-bold transition-all shadow-sm shrink-0">
+                                        <i class="ri-upload-2-line"></i>
+                                        <span>{{ selectedFcmFileName || (hasSavedFcmSa ? 'Ganti File JSON' : 'Pilih File JSON') }}</span>
+                                        <input type="file" accept=".json,application/json" @change="handleFcmFileChange" class="hidden">
+                                    </label>
+                                </div>
+                            </div>
+
+                            <!-- Web Push & Firebase Config -->
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                <div class="space-y-1.5">
+                                    <label class="text-xs font-bold text-gray-700">Project ID</label>
+                                    <input v-model="fcmForm.fcm_project_id" type="text" placeholder="cargo-6400b" class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                                </div>
+
+                                <div class="space-y-1.5">
+                                    <label class="text-xs font-bold text-gray-700">Messaging Sender ID</label>
+                                    <input v-model="fcmForm.fcm_messaging_sender_id" type="text" placeholder="263022844469" class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                                </div>
+
+                                <div class="space-y-1.5">
+                                    <label class="text-xs font-bold text-gray-700">Web API Key</label>
+                                    <input v-model="fcmForm.fcm_api_key" type="text" placeholder="AIzaSy..." class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                                </div>
+
+                                <div class="space-y-1.5">
+                                    <label class="text-xs font-bold text-gray-700">Web App ID</label>
+                                    <input v-model="fcmForm.fcm_app_id" type="text" placeholder="1:263022844469:web:..." class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                                </div>
+
+                                <div class="space-y-1.5">
+                                    <label class="text-xs font-bold text-gray-700">Auth Domain</label>
+                                    <input v-model="fcmForm.fcm_auth_domain" type="text" placeholder="cargo-6400b.firebaseapp.com" class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                                </div>
+
+                                <div class="space-y-1.5">
+                                    <label class="text-xs font-bold text-gray-700">Storage Bucket</label>
+                                    <input v-model="fcmForm.fcm_storage_bucket" type="text" placeholder="cargo-6400b.firebasestorage.app" class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                                </div>
+
+                                <div class="space-y-1.5 sm:col-span-2">
+                                    <label class="text-xs font-bold text-gray-700">Web Push Certificate (VAPID Public Key)</label>
+                                    <input v-model="fcmForm.fcm_vapid_key" type="text" placeholder="BE2R2kb2PcOnXGET..." class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                                </div>
+                            </div>
+                        </div>
+
+                        <div v-if="fcmTestResult" class="p-3.5 rounded-xl border text-xs font-medium"
+                             :class="{
+                                'bg-sky-50 text-sky-800 border-sky-200': fcmTestResult.status === 'testing',
+                                'bg-emerald-50 text-emerald-800 border-emerald-200': fcmTestResult.status === 'success',
+                                'bg-red-50 text-red-800 border-red-200': fcmTestResult.status === 'error',
+                             }">
+                            <div class="flex items-center gap-2 font-bold">
+                                <i v-if="fcmTestResult.status === 'testing'" class="ri-loader-4-line animate-spin"></i>
+                                <i v-else-if="fcmTestResult.status === 'success'" class="ri-checkbox-circle-fill text-emerald-600"></i>
+                                <i v-else class="ri-close-circle-fill text-red-600"></i>
+                                <span>{{ fcmTestResult.message }}</span>
+                            </div>
+                        </div>
+
+                        <div class="pt-2 flex flex-col sm:flex-row justify-between items-center gap-3 border-t border-gray-100">
+                            <button
+                                type="button"
+                                @click="testFcmConnection"
+                                :disabled="isTestingFcm"
+                                class="w-full sm:w-auto px-4 py-2.5 rounded-xl font-bold text-xs bg-orange-50 text-orange-700 hover:bg-orange-100 border border-orange-200 transition-all flex items-center justify-center gap-2"
+                            >
+                                <i :class="isTestingFcm ? 'ri-loader-4-line animate-spin' : 'ri-send-plane-fill'"></i>
+                                <span>{{ isTestingFcm ? 'Menguji FCM...' : 'Tes Push Notification' }}</span>
+                            </button>
+
+                            <button
+                                type="button"
+                                @click="submitFcmIntegration"
+                                :disabled="fcmForm.processing"
+                                class="w-full sm:w-auto px-6 py-2.5 bg-orange-600 text-white font-bold rounded-xl hover:bg-orange-700 transition-all flex items-center justify-center gap-2 text-sm shadow-sm"
+                            >
+                                <i :class="fcmForm.processing ? 'ri-loader-4-line animate-spin' : 'ri-save-3-line'"></i>
+                                <span>{{ fcmForm.processing ? 'Menyimpan...' : 'Simpan Pengaturan FCM' }}</span>
                             </button>
                         </div>
                     </div>

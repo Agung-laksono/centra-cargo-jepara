@@ -2,10 +2,14 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Events\PickupCompleted;
+use App\Events\ShipmentDelivered;
 use App\Http\Controllers\Controller;
 use App\Models\Koli;
 use App\Models\Manifest;
+use App\Models\Sender;
 use App\Models\Shipment;
+use App\Services\FcmService;
 use App\Services\TrackingService;
 use App\Services\WarehouseInboundService;
 use Illuminate\Http\Request;
@@ -50,6 +54,18 @@ class SyncController extends Controller
                             'current_status' => 'Kendala',
                         ]);
                         $this->trackingService->logStatus($shipmentId, 'Kendala', 'Kendala pengantaran: '.$alasan);
+                        if ($shipment->expedition_id) {
+                            try {
+                                app(FcmService::class)->sendToExpeditionAdmins(
+                                    $shipment->expedition_id,
+                                    'Kendala Pengantaran',
+                                    "Resi {$shipment->tracking_number}: {$alasan}",
+                                    ['url' => '/dashboard', 'type' => 'shipment_issue']
+                                );
+                            } catch (\Throwable $e) {
+                                Log::warning('FCM kendala failed: '.$e->getMessage());
+                            }
+                        }
                     }
                 }
             } elseif ($action === 'selesaikan_antaran') {
@@ -86,7 +102,15 @@ class SyncController extends Controller
                         );
 
                         try {
-                            broadcast(new \App\Events\ShipmentDelivered($shipment));
+                            broadcast(new ShipmentDelivered($shipment));
+                            if ($shipment->expedition_id) {
+                                app(FcmService::class)->sendToExpeditionAdmins(
+                                    $shipment->expedition_id,
+                                    'Resi Telah Terkirim',
+                                    "Resi {$shipment->tracking_number} telah diterima oleh {$shipment->recipient_name}.",
+                                    ['url' => '/dashboard', 'type' => 'shipment_delivered']
+                                );
+                            }
                         } catch (\Throwable $e) {
                             Log::warning('Broadcast ShipmentDelivered error: '.$e->getMessage());
                         }
@@ -211,8 +235,8 @@ class SyncController extends Controller
                 DB::commit();
 
                 try {
-                    $sender = \App\Models\Sender::find($senderId);
-                    broadcast(new \App\Events\PickupCompleted($manifest, (int)$senderId, (int)$scannedCount, (bool)$isForce, $sender?->business_name ?? $sender?->owner_name));
+                    $sender = Sender::find($senderId);
+                    broadcast(new PickupCompleted($manifest, (int) $senderId, (int) $scannedCount, (bool) $isForce, $sender?->business_name ?? $sender?->owner_name));
                 } catch (\Throwable $e) {
                     Log::warning('Broadcast PickupCompleted error: '.$e->getMessage());
                 }

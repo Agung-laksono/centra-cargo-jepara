@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue';
-import { usePage } from '@inertiajs/vue3';
+import { router, usePage } from '@inertiajs/vue3';
 import axios from 'axios';
 import { useDriverPartnershipSync } from '@/Composables/useDriverPartnershipSync';
 import { useBiometricAuth } from '@/Composables/useBiometricAuth';
@@ -78,18 +78,102 @@ const driverPhone = computed(() => {
 });
 
 const vehicleName = computed(() => {
-    return props.manifest?.vehicle_name || driverProfile.value?.vehicle_name || 'Armada Standar';
+    const active = vehicles.value.find(v => v.is_active);
+    return active?.name || driverProfile.value?.vehicle_name || props.manifest?.vehicle_name || 'Armada Standar';
 });
 
 // Handshake & Kemitraan Ekspedisi (shared sync dengan halaman utama supir)
 const {
     partnerships,
+    vehicles,
     driverProfile,
     isLoadingPartnerships,
     latestStatusEvent,
     fetchPartnerships,
+    syncVehiclesLocal,
     setModalOpen,
 } = useDriverPartnershipSync();
+
+// Kelola Banyak Armada
+const showAddVehicleForm = ref(false);
+const newVehicleName = ref('');
+const isSavingVehicle = ref(false);
+const activatingVehicleId = ref(null);
+const deletingVehicleId = ref(null);
+const vehicleMsg = ref(null);
+
+const handleAddVehicle = async () => {
+    const trimmed = newVehicleName.value.trim();
+    if (!trimmed || isSavingVehicle.value) return;
+
+    try {
+        isSavingVehicle.value = true;
+        vehicleMsg.value = null;
+
+        const res = await axios.post('/api/driver/vehicles', {
+            name: trimmed,
+            set_active: true,
+        });
+
+        syncVehiclesLocal(res.data.vehicles, res.data.vehicle_name);
+        newVehicleName.value = '';
+        showAddVehicleForm.value = false;
+        vehicleMsg.value = { type: 'success', text: res.data.message || 'Armada baru ditambahkan.' };
+        router.reload({ only: ['manifest'], preserveScroll: true });
+        setTimeout(() => { vehicleMsg.value = null; }, 4000);
+    } catch (err) {
+        vehicleMsg.value = {
+            type: 'error',
+            text: err.response?.data?.message || 'Gagal menambah armada.',
+        };
+    } finally {
+        isSavingVehicle.value = false;
+    }
+};
+
+const handleActivateVehicle = async (vehicle) => {
+    if (!vehicle || vehicle.is_active || activatingVehicleId.value) return;
+
+    try {
+        activatingVehicleId.value = vehicle.id;
+        vehicleMsg.value = null;
+
+        const res = await axios.post(`/api/driver/vehicles/${vehicle.id}/activate`);
+        syncVehiclesLocal(res.data.vehicles, res.data.vehicle_name);
+        vehicleMsg.value = { type: 'success', text: res.data.message || 'Armada aktif diperbarui.' };
+        router.reload({ only: ['manifest'], preserveScroll: true });
+        setTimeout(() => { vehicleMsg.value = null; }, 3500);
+    } catch (err) {
+        vehicleMsg.value = {
+            type: 'error',
+            text: err.response?.data?.message || 'Gagal mengganti armada aktif.',
+        };
+    } finally {
+        activatingVehicleId.value = null;
+    }
+};
+
+const handleDeleteVehicle = async (vehicle) => {
+    if (!vehicle || vehicles.value.length <= 1 || deletingVehicleId.value) return;
+
+    try {
+        deletingVehicleId.value = vehicle.id;
+        vehicleMsg.value = null;
+
+        const res = await axios.delete(`/api/driver/vehicles/${vehicle.id}`);
+        syncVehiclesLocal(res.data.vehicles, res.data.vehicle_name);
+        vehicleMsg.value = { type: 'success', text: res.data.message || 'Armada dihapus.' };
+        router.reload({ only: ['manifest'], preserveScroll: true });
+        setTimeout(() => { vehicleMsg.value = null; }, 3500);
+    } catch (err) {
+        vehicleMsg.value = {
+            type: 'error',
+            text: err.response?.data?.message || 'Gagal menghapus armada.',
+        };
+    } finally {
+        deletingVehicleId.value = null;
+    }
+};
 
 const isHandshakeScannerOpen = ref(false);
 const showManualInput = ref(false);
@@ -244,6 +328,13 @@ const handleRemoveBiometric = async () => {
 const isLoggingOut = ref(false);
 const showLogoutConfirm = ref(false);
 
+const openLogoutConfirm = () => {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate([80, 40, 80]);
+    }
+    showLogoutConfirm.value = true;
+};
+
 const handleLogout = async () => {
     if (isLoggingOut.value) return;
     isLoggingOut.value = true;
@@ -264,134 +355,206 @@ const handleLogout = async () => {
     <Teleport to="body">
         <Transition
             enter-active-class="transition duration-250 ease-out"
-            enter-from-class="opacity-0"
-            enter-to-class="opacity-100"
+            enter-from-class="translate-x-full opacity-90"
+            enter-to-class="translate-x-0 opacity-100"
             leave-active-class="transition duration-200 ease-in"
-            leave-from-class="opacity-100"
-            leave-to-class="opacity-0"
+            leave-from-class="translate-x-0 opacity-100"
+            leave-to-class="translate-x-full opacity-90"
         >
-            <div 
-                v-if="show" 
-                class="fixed inset-0 z-[200] flex flex-col justify-end sm:justify-center sm:items-center bg-black/60 backdrop-blur-sm p-0 sm:p-4"
-                @click.self="emit('close')"
+            <div
+                v-if="show"
+                class="fixed inset-0 z-[200] flex flex-col bg-[#F5F6F8] w-full h-full overflow-hidden"
             >
-                <div 
-                    class="bg-white w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh] animate-slide-up"
-                    @click.stop
+                <!-- Header Fullscreen Native Mobile -->
+                <header
+                    class="px-4 pb-3 bg-white border-b border-gray-200 text-gray-900 flex items-center gap-3 shrink-0"
+                    style="padding-top: calc(35px + 0.65rem);"
                 >
-                    <!-- Header Modal -->
-                    <div class="px-5 py-4 bg-gradient-to-r from-gray-900 to-slate-800 text-white flex items-center justify-between shrink-0">
-                        <div class="flex items-center gap-2.5">
-                            <div class="w-8 h-8 rounded-lg bg-primary/20 text-primary border border-primary/40 flex items-center justify-center font-bold text-sm">
-                                <i class="ri-user-star-fill"></i>
-                            </div>
-                            <div>
-                                <h3 class="font-extrabold text-sm text-white">Profil & Akun Supir</h3>
-                                <p class="text-[10px] text-gray-400">Jepara Cargo Mobile</p>
-                            </div>
-                        </div>
-                        <button 
-                            type="button" 
-                            @click="emit('close')"
-                            class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-gray-300 hover:text-white flex items-center justify-center transition-colors"
-                        >
-                            <i class="ri-close-line text-lg"></i>
-                        </button>
+                    <button
+                        type="button"
+                        @click="emit('close')"
+                        class="w-9 h-9 -ml-1 rounded-lg hover:bg-gray-100 text-gray-700 flex items-center justify-center active:scale-95 transition shrink-0"
+                        aria-label="Kembali"
+                    >
+                        <i class="ri-arrow-left-line text-xl"></i>
+                    </button>
+                    <div class="min-w-0">
+                        <h3 class="font-bold text-base text-gray-900 leading-tight">Profil & Akun</h3>
                     </div>
+                </header>
 
-                    <!-- Scrollable Content -->
-                    <div class="p-5 space-y-4 overflow-y-auto flex-1 bg-gray-50/70 text-gray-800">
+                <!-- Scrollable Content -->
+                <div class="p-4 pb-6 space-y-4 overflow-y-auto flex-1 bg-[#F5F6F8] text-gray-800">
                         
                         <!-- Kartu Profil Utama -->
-                        <div class="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex items-start gap-3.5">
-                            <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-primary to-primaryDark text-white font-black text-xl flex items-center justify-center shrink-0 shadow-md shadow-primary/20">
+                        <div class="bg-white p-4 rounded-xl border border-gray-200 flex items-center gap-3.5">
+                            <div class="w-12 h-12 rounded-xl bg-primary text-white font-bold text-lg flex items-center justify-center shrink-0">
                                 {{ driverName.substring(0, 2).toUpperCase() }}
                             </div>
                             <div class="flex-1 min-w-0">
-                                <span class="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-md bg-primary/10 text-primary border border-primary/20 mb-1">
-                                    <i class="ri-steering-2-line"></i> {{ roleLabel }}
-                                </span>
                                 <h4 class="font-bold text-base text-gray-900 truncate leading-snug">{{ driverName }}</h4>
-                                
-                                <!-- Tampilan Kemitraan Ekspedisi (Mendukung Multi-Ekspedisi) -->
-                                <div v-if="isMultiExpedition" class="mt-1 space-y-1">
-                                    <div class="flex items-center gap-1 text-[10px] text-gray-400 font-bold uppercase tracking-wider">
-                                        <i class="ri-community-line text-primary"></i>
-                                        <span>{{ activePartnerships.length }} Mitra Ekspedisi:</span>
-                                    </div>
-                                    <div class="flex flex-wrap gap-1">
-                                        <span 
-                                            v-for="p in activePartnerships" 
-                                            :key="p.id"
-                                            class="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-lg border transition-all"
-                                            :class="p.name === activeExpeditionName 
-                                                ? 'bg-primary/10 text-primary border-primary/40 shadow-xs' 
-                                                : 'bg-gray-100 text-gray-600 border-gray-200'"
-                                        >
-                                            <span class="w-1.5 h-1.5 rounded-full shrink-0" :style="{ backgroundColor: p.theme_color || '#8B5A2B' }"></span>
-                                            <span class="truncate max-w-[110px]">{{ p.name }}</span>
-                                            <span v-if="p.name === activeExpeditionName" class="text-[8px] font-black uppercase text-primary ml-0.5">• Aktif</span>
-                                        </span>
-                                    </div>
+                                <p class="text-xs text-gray-500 truncate">{{ roleLabel }}</p>
+
+                                <div v-if="isMultiExpedition" class="mt-1.5 flex flex-wrap gap-1">
+                                    <span
+                                        v-for="p in activePartnerships"
+                                        :key="p.id"
+                                        class="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded bg-gray-100 text-gray-700"
+                                    >
+                                        <span class="w-1.5 h-1.5 rounded-full shrink-0" :style="{ backgroundColor: p.theme_color || '#8B5A2B' }"></span>
+                                        <span class="truncate max-w-[110px]">{{ p.name }}</span>
+                                    </span>
                                 </div>
-                                <p v-else class="text-xs text-gray-500 truncate mt-0.5 flex items-center gap-1">
-                                    <i class="ri-community-line text-gray-400"></i>
-                                    <span>{{ activeExpeditionName || expeditionName }}</span>
+                                <p v-else class="text-xs text-gray-400 truncate mt-0.5">
+                                    {{ activeExpeditionName || expeditionName }}
                                 </p>
                             </div>
                         </div>
 
-                        <!-- Data Detail Kendaraan & Kontak -->
-                        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm divide-y divide-gray-100 overflow-hidden text-xs">
-                            <div class="p-3.5 flex items-center justify-between">
-                                <div class="flex items-center gap-2.5 text-gray-500">
-                                    <i class="ri-whatsapp-line text-emerald-600 text-base"></i>
-                                    <span>No. WhatsApp</span>
-                                </div>
-                                <span class="font-bold text-gray-800 font-mono">{{ driverPhone }}</span>
+                        <!-- Data Kontak & Tugas Aktif -->
+                        <div class="bg-white rounded-xl border border-gray-200 divide-y divide-gray-100 overflow-hidden text-xs">
+                            <div class="px-4 py-3 flex items-center justify-between">
+                                <span class="text-gray-500">No. WhatsApp</span>
+                                <span class="font-semibold text-gray-900 font-mono">{{ driverPhone }}</span>
                             </div>
 
-                            <div class="p-3.5 flex items-center justify-between">
-                                <div class="flex items-center gap-2.5 text-gray-500">
-                                    <i class="ri-truck-line text-primary text-base"></i>
-                                    <span>Armada Kendaraan</span>
-                                </div>
-                                <span class="font-bold text-gray-800">{{ vehicleName }}</span>
+                            <div class="px-4 py-3 flex items-center justify-between">
+                                <span class="text-gray-500">Identitas (KTP & Wajah)</span>
+                                <span
+                                    v-if="driverProfile?.kyc_status === 'VERIFIED'"
+                                    class="text-[11px] font-semibold text-emerald-700"
+                                >
+                                    Terverifikasi
+                                </span>
+                                <span
+                                    v-else-if="driverProfile?.kyc_status === 'REJECTED'"
+                                    class="text-[11px] font-semibold text-red-600"
+                                >
+                                    Ditolak
+                                </span>
+                                <span
+                                    v-else
+                                    class="text-[11px] font-semibold text-amber-700"
+                                >
+                                    {{ driverProfile?.nik ? 'Menunggu Cek Gudang' : 'Belum Lengkap' }}
+                                </span>
                             </div>
 
-                            <div v-if="manifest?.id" class="p-3.5 flex items-center justify-between">
-                                <div class="flex items-center gap-2.5 text-gray-500">
-                                    <i class="ri-file-list-3-line text-blue-600 text-base"></i>
-                                    <span>Tugas Aktif</span>
+                            <div class="px-4 py-3 flex items-center justify-between gap-3">
+                                <span class="text-gray-500 shrink-0">Armada Dipakai</span>
+                                <span class="font-semibold text-gray-900 text-right truncate max-w-[190px]">{{ vehicleName }}</span>
+                            </div>
+
+                            <div v-if="manifest?.id" class="px-4 py-3 flex items-center justify-between">
+                                <span class="text-gray-500">Tugas Aktif</span>
+                                <span class="font-bold font-mono text-gray-900">#{{ manifest.id }}</span>
+                            </div>
+                        </div>
+
+                        <!-- SEKSI ARMADA SAYA (MULTI-ARMADA) -->
+                        <div class="bg-white p-4 rounded-xl border border-gray-200 space-y-3">
+                            <div class="flex items-center justify-between gap-2">
+                                <div>
+                                    <h5 class="font-bold text-xs text-gray-900">Daftar Armada</h5>
+                                    <p class="text-[11px] text-gray-500">Pilih armada yang sedang dibawa</p>
                                 </div>
-                                <span class="font-black font-mono text-gray-900">#{{ manifest.id }}</span>
+                                <button
+                                    type="button"
+                                    @click="showAddVehicleForm = !showAddVehicleForm"
+                                    class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-800 transition flex items-center gap-1"
+                                >
+                                    <i :class="showAddVehicleForm ? 'ri-close-line' : 'ri-add-line'"></i>
+                                    <span>{{ showAddVehicleForm ? 'Batal' : 'Tambah' }}</span>
+                                </button>
+                            </div>
+
+                            <div
+                                v-if="vehicleMsg"
+                                class="p-2.5 rounded-lg text-xs font-medium flex items-center gap-2"
+                                :class="vehicleMsg.type === 'success' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-red-50 text-red-700 border border-red-200'"
+                            >
+                                <i :class="vehicleMsg.type === 'success' ? 'ri-checkbox-circle-fill' : 'ri-error-warning-fill'"></i>
+                                <span>{{ vehicleMsg.text }}</span>
+                            </div>
+
+                            <div v-if="showAddVehicleForm" class="flex gap-1.5">
+                                <input
+                                    type="text"
+                                    v-model="newVehicleName"
+                                    @keyup.enter="handleAddVehicle"
+                                    placeholder="Misal: K 5678 CD - L300 Box"
+                                    class="flex-1 px-3 py-2 text-xs border border-gray-300 rounded-lg text-gray-900 focus:border-primary focus:ring-1 focus:ring-primary"
+                                />
+                                <button
+                                    type="button"
+                                    @click="handleAddVehicle"
+                                    :disabled="!newVehicleName.trim() || isSavingVehicle"
+                                    class="px-3 py-2 bg-primary hover:bg-primaryDark text-white text-xs font-semibold rounded-lg transition disabled:opacity-50"
+                                >
+                                    <i v-if="isSavingVehicle" class="ri-loader-4-line animate-spin"></i>
+                                    <span v-else>Simpan</span>
+                                </button>
+                            </div>
+
+                            <div v-if="vehicles.length > 0" class="divide-y divide-gray-100 border border-gray-200 rounded-lg overflow-hidden">
+                                <div
+                                    v-for="v in vehicles"
+                                    :key="v.id"
+                                    class="px-3 py-2.5 flex items-center justify-between gap-2 text-xs"
+                                    :class="v.is_active ? 'bg-primary/5' : 'bg-white'"
+                                >
+                                    <div class="flex items-center gap-2 min-w-0">
+                                        <i class="ri-truck-line shrink-0" :class="v.is_active ? 'text-primary' : 'text-gray-400'"></i>
+                                        <span class="font-semibold text-gray-800 truncate">{{ v.name }}</span>
+                                    </div>
+                                    <div class="flex items-center gap-1.5 shrink-0">
+                                        <span
+                                            v-if="v.is_active"
+                                            class="text-[11px] font-semibold text-emerald-700"
+                                        >
+                                            Dipakai
+                                        </span>
+                                        <button
+                                            v-else
+                                            type="button"
+                                            @click="handleActivateVehicle(v)"
+                                            :disabled="activatingVehicleId === v.id"
+                                            class="text-[11px] font-semibold px-2.5 py-1 rounded-md bg-gray-100 hover:bg-primary hover:text-white text-gray-700 transition disabled:opacity-50"
+                                        >
+                                            {{ activatingVehicleId === v.id ? '...' : 'Pakai' }}
+                                        </button>
+                                        <button
+                                            v-if="vehicles.length > 1"
+                                            type="button"
+                                            @click="handleDeleteVehicle(v)"
+                                            :disabled="deletingVehicleId === v.id"
+                                            class="w-6 h-6 rounded text-gray-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center transition disabled:opacity-50"
+                                            title="Hapus Armada"
+                                        >
+                                            <i :class="deletingVehicleId === v.id ? 'ri-loader-4-line animate-spin' : 'ri-delete-bin-line'"></i>
+                                        </button>
+                                    </div>
+                                </div>
                             </div>
                         </div>
 
                         <!-- Kunci Layar HP / Biometrik Section -->
-                        <div v-if="isBiometricSupported" class="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm space-y-3">
-                            <div class="flex items-center justify-between">
-                                <div class="flex items-center gap-2.5">
-                                    <div class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100">
-                                        <i class="ri-fingerprint-line text-lg"></i>
-                                    </div>
-                                    <div>
-                                        <h5 class="font-extrabold text-xs text-gray-900">Kunci Layar HP (Sidik Jari / PIN)</h5>
-                                        <p class="text-[10px] text-gray-500">Masuk instan dengan sidik jari / PIN HP</p>
-                                    </div>
+                        <div v-if="isBiometricSupported" class="bg-white p-4 rounded-xl border border-gray-200 space-y-3">
+                            <div class="flex items-center justify-between gap-2">
+                                <div>
+                                    <h5 class="font-bold text-xs text-gray-900">Kunci Layar HP (Sidik Jari / PIN)</h5>
+                                    <p class="text-[11px] text-gray-500">Masuk cepat tanpa ketik ulang sandi</p>
                                 </div>
 
-                                <span 
-                                    class="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full flex items-center gap-1"
-                                    :class="biometricRegisteredUser ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'"
+                                <span
+                                    class="text-[11px] font-semibold shrink-0"
+                                    :class="biometricRegisteredUser ? 'text-emerald-700' : 'text-gray-400'"
                                 >
-                                    <i :class="biometricRegisteredUser ? 'ri-shield-check-fill' : 'ri-time-line'"></i>
-                                    {{ biometricRegisteredUser ? 'Aktif di HP Ini' : 'Belum Aktif' }}
+                                    {{ biometricRegisteredUser ? 'Aktif' : 'Belum aktif' }}
                                 </span>
                             </div>
 
-                            <!-- Alert message -->
-                            <div v-if="biometricMsg" class="p-2.5 rounded-xl text-xs font-semibold flex items-center gap-2" :class="biometricMsg.type === 'success' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-red-50 text-red-700 border border-red-200'">
+                            <div v-if="biometricMsg" class="p-2.5 rounded-lg text-xs font-medium flex items-center gap-2" :class="biometricMsg.type === 'success' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-red-50 text-red-700 border border-red-200'">
                                 <i :class="biometricMsg.type === 'success' ? 'ri-checkbox-circle-fill' : 'ri-error-warning-fill'"></i>
                                 <span>{{ biometricMsg.text }}</span>
                             </div>
@@ -401,52 +564,46 @@ const handleLogout = async () => {
                                 type="button"
                                 @click="handleActivateBiometric"
                                 :disabled="isBiometricRegistering"
-                                class="w-full py-2.5 px-3 rounded-xl bg-primary hover:bg-primaryDark text-white font-bold text-xs flex items-center justify-center gap-2 transition disabled:opacity-50 shadow-md shadow-primary/20 active:scale-[0.98]"
+                                class="w-full py-2.5 px-3 rounded-lg bg-primary hover:bg-primaryDark text-white font-semibold text-xs flex items-center justify-center gap-2 transition disabled:opacity-50"
                             >
                                 <i v-if="isBiometricRegistering" class="ri-loader-4-line animate-spin"></i>
-                                <i v-else class="ri-shield-keyhole-line text-sm"></i>
-                                <span>{{ isBiometricRegistering ? 'Memproses...' : 'Hubungkan Kunci Layar HP Ini' }}</span>
+                                <i v-else class="ri-fingerprint-line text-sm"></i>
+                                <span>{{ isBiometricRegistering ? 'Memproses...' : 'Aktifkan Kunci HP' }}</span>
                             </button>
 
                             <button
                                 v-else
                                 type="button"
                                 @click="handleRemoveBiometric"
-                                class="w-full py-2 px-3 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 font-semibold text-xs flex items-center justify-center gap-1.5 transition border border-red-200"
+                                class="w-full py-2 px-3 rounded-lg bg-gray-100 hover:bg-red-50 text-gray-700 hover:text-red-600 font-semibold text-xs flex items-center justify-center gap-1.5 transition"
                             >
                                 <i class="ri-delete-bin-line"></i>
-                                <span>Lepas Kunci Layar</span>
+                                <span>Lepas Kunci HP</span>
                             </button>
                         </div>
 
                         <!-- SEKSI KEMITRAAN EKSPEDISI (HANDSHAKE) -->
-                        <div class="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm space-y-3">
+                        <div class="bg-white p-4 rounded-xl border border-gray-200 space-y-3">
                             <div class="flex items-center justify-between">
-                                <div class="flex items-center gap-2">
-                                    <div class="w-7 h-7 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
-                                        <i class="ri-shake-hands-line text-base"></i>
-                                    </div>
-                                    <div>
-                                        <h5 class="font-bold text-xs text-gray-900">Kemitraan Ekspedisi Resmi</h5>
-                                        <p class="text-[10px] text-gray-500">Ekspedisi tempat armada Anda bertugas</p>
-                                    </div>
+                                <div>
+                                    <h5 class="font-bold text-xs text-gray-900">Ekspedisi Mitra</h5>
+                                    <p class="text-[11px] text-gray-500">Daftar gudang ekspedisi yang terhubung</p>
                                 </div>
-                                <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-blue-100 text-blue-700">
-                                    {{ partnerships.length }} Mitra
+                                <span class="text-xs font-semibold text-gray-500">
+                                    {{ partnerships.length }} mitra
                                 </span>
                             </div>
 
-                            <!-- Pesan status handshake -->
-                            <div 
-                                v-if="handshakeMsg" 
-                                class="p-2.5 rounded-xl text-xs font-semibold flex items-center gap-2" 
+                            <div
+                                v-if="handshakeMsg"
+                                class="p-2.5 rounded-lg text-xs font-medium flex items-center gap-2"
                                 :class="{
                                     'bg-emerald-50 text-emerald-800 border border-emerald-200': handshakeMsg.type === 'success',
                                     'bg-amber-50 text-amber-800 border border-amber-300': handshakeMsg.type === 'pending',
                                     'bg-red-50 text-red-800 border border-red-200': handshakeMsg.type === 'error'
                                 }"
                             >
-                                <i 
+                                <i
                                     :class="{
                                         'ri-checkbox-circle-fill text-emerald-600': handshakeMsg.type === 'success',
                                         'ri-time-line text-amber-600': handshakeMsg.type === 'pending',
@@ -456,42 +613,29 @@ const handleLogout = async () => {
                                 <span>{{ handshakeMsg.text }}</span>
                             </div>
 
-                            <!-- Daftar ekspedisi terhubung -->
-                            <div v-if="isLoadingPartnerships && partnerships.length === 0" class="text-center py-4 bg-gray-50 rounded-xl border border-dashed border-gray-200">
-                                <i class="ri-loader-4-line animate-spin text-primary text-xl block mb-1"></i>
-                                <p class="text-xs text-gray-500 font-medium">Memuat daftar kemitraan...</p>
+                            <div v-if="isLoadingPartnerships && partnerships.length === 0" class="text-center py-4 text-gray-400">
+                                <i class="ri-loader-4-line animate-spin text-lg block mb-1"></i>
+                                <p class="text-xs">Memuat daftar mitra...</p>
                             </div>
-                            <div v-else-if="partnerships.length > 0" class="space-y-1.5 max-h-40 overflow-y-auto">
-                                <div v-for="p in partnerships" :key="p.id" class="p-2.5 rounded-xl bg-gray-50 border border-gray-100 flex items-center justify-between text-xs">
-                                    <div class="flex items-center gap-2.5">
-                                        <div class="w-7 h-7 rounded-lg flex items-center justify-center text-white font-bold text-xs shadow-sm" :style="{ backgroundColor: p.theme_color || '#8B5A2B' }">
-                                            {{ (p.name || 'E').substring(0, 1) }}
-                                        </div>
-                                        <div>
-                                            <p class="font-bold text-gray-800 leading-tight">{{ p.name }}</p>
-                                            <p class="text-[10px] text-gray-400">{{ p.phone || 'Ekspedisi Rekanan' }}</p>
+                            <div v-else-if="partnerships.length > 0" class="divide-y divide-gray-100 border border-gray-200 rounded-lg overflow-hidden max-h-40 overflow-y-auto">
+                                <div v-for="p in partnerships" :key="p.id" class="px-3 py-2.5 bg-white flex items-center justify-between text-xs">
+                                    <div class="flex items-center gap-2.5 min-w-0">
+                                        <span class="w-2.5 h-2.5 rounded-full shrink-0" :style="{ backgroundColor: p.theme_color || '#8B5A2B' }"></span>
+                                        <div class="min-w-0">
+                                            <p class="font-semibold text-gray-900 truncate leading-tight">{{ p.name }}</p>
+                                            <p class="text-[11px] text-gray-400">{{ p.phone || 'Mitra resmi' }}</p>
                                         </div>
                                     </div>
-                                    
-                                    <!-- Status Badges -->
-                                    <span v-if="p.status === 'ACTIVE'" class="text-[9px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 flex items-center gap-1">
-                                        <i class="ri-checkbox-circle-fill"></i> Mitra Aktif
-                                    </span>
-                                    <span v-else-if="p.status === 'PENDING'" class="text-[9px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 flex items-center gap-1">
-                                        <i class="ri-time-line"></i> Menunggu Gudang
-                                    </span>
-                                    <span v-else-if="p.status === 'REJECTED'" class="text-[9px] font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-700 flex items-center gap-1">
-                                        <i class="ri-close-circle-fill"></i> Ditolak
-                                    </span>
-                                    <span v-else class="text-[9px] font-bold px-2 py-0.5 rounded-full bg-gray-200 text-gray-600 flex items-center gap-1">
-                                        <i class="ri-pause-circle-line"></i> Nonaktif
-                                    </span>
+
+                                    <span v-if="p.status === 'ACTIVE'" class="text-[11px] font-semibold text-emerald-700 shrink-0">Aktif</span>
+                                    <span v-else-if="p.status === 'PENDING'" class="text-[11px] font-semibold text-amber-700 shrink-0">Menunggu</span>
+                                    <span v-else-if="p.status === 'REJECTED'" class="text-[11px] font-semibold text-red-600 shrink-0">Ditolak</span>
+                                    <span v-else class="text-[11px] font-semibold text-gray-500 shrink-0">Nonaktif</span>
                                 </div>
                             </div>
-                            <div v-else class="text-center py-4 bg-gray-50 rounded-xl border border-dashed border-gray-200">
-                                <i class="ri-truck-line text-gray-400 text-xl block mb-1"></i>
-                                <p class="text-xs text-gray-600 font-semibold">Belum terhubung ke ekspedisi mitra.</p>
-                                <p class="text-[10px] text-gray-400 mt-0.5">Scan QR di kantor atau gudang ekspedisi untuk menerima muatan.</p>
+                            <div v-else class="text-center py-4 bg-gray-50 rounded-lg border border-dashed border-gray-200 px-3">
+                                <p class="text-xs text-gray-600 font-semibold">Belum ada ekspedisi mitra</p>
+                                <p class="text-[11px] text-gray-400 mt-0.5">Scan QR di kantor ekspedisi untuk mulai bertugas.</p>
                             </div>
 
                             <!-- Tombol Handshake Scan QR Baru -->
@@ -499,23 +643,22 @@ const handleLogout = async () => {
                                 <button
                                     type="button"
                                     @click="openHandshakeScanner"
-                                    class="flex-1 py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-black text-white font-bold text-xs flex items-center justify-center gap-1.5 transition active:scale-[0.98] shadow-sm"
+                                    class="flex-1 py-2.5 px-3 rounded-lg bg-gray-900 hover:bg-black text-white font-semibold text-xs flex items-center justify-center gap-1.5 transition"
                                 >
-                                    <i class="ri-qr-scan-2-line text-sm text-primary"></i>
+                                    <i class="ri-qr-scan-2-line text-sm"></i>
                                     <span>Scan QR Kemitraan</span>
                                 </button>
                                 <button
                                     type="button"
                                     @click="showManualInput = !showManualInput"
-                                    class="py-2.5 px-3 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-xs transition"
+                                    class="py-2.5 px-3 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold text-xs transition"
                                     title="Ketik Kode Manual"
                                 >
                                     <i class="ri-keyboard-line"></i>
                                 </button>
                             </div>
 
-                            <!-- Input Manual Token jika kamera bermasalah -->
-                            <div v-if="showManualInput" class="pt-2 flex gap-1.5 animate-fadeIn">
+                            <div v-if="showManualInput" class="pt-1 flex gap-1.5">
                                 <input
                                     type="text"
                                     v-model="manualTokenInput"
@@ -526,7 +669,7 @@ const handleLogout = async () => {
                                     type="button"
                                     @click="handleConnectHandshake()"
                                     :disabled="!manualTokenInput.trim() || isSubmittingHandshake"
-                                    class="px-3 py-2 bg-primary hover:bg-primaryDark text-white text-xs font-bold rounded-lg transition disabled:opacity-50"
+                                    class="px-3 py-2 bg-primary hover:bg-primaryDark text-white text-xs font-semibold rounded-lg transition disabled:opacity-50"
                                 >
                                     <i v-if="isSubmittingHandshake" class="ri-loader-4-line animate-spin"></i>
                                     <span v-else>Sambungkan</span>
@@ -537,26 +680,17 @@ const handleLogout = async () => {
                     </div>
 
                     <!-- Footer Action -->
-                    <div class="p-4 bg-white border-t border-gray-100 shrink-0 space-y-2">
+                    <div class="p-4 bg-white border-t border-gray-200 shrink-0 pb-6">
                         <button
                             type="button"
-                            @click="showLogoutConfirm = true"
-                            class="w-full py-3 px-4 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 font-bold text-xs flex items-center justify-center gap-2 transition border border-red-200/80 active:scale-[0.99]"
+                            @click="openLogoutConfirm"
+                            class="w-full py-3 px-4 rounded-xl bg-white hover:bg-red-50 text-red-600 font-semibold text-xs flex items-center justify-center gap-2 transition border border-red-200 active:scale-[0.99]"
                         >
                             <i class="ri-logout-box-r-line text-base"></i>
                             <span>Keluar Akun</span>
                         </button>
-
-                        <button
-                            type="button"
-                            @click="emit('close')"
-                            class="w-full py-2.5 px-4 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-600 font-semibold text-xs transition"
-                        >
-                            Tutup
-                        </button>
                     </div>
 
-                </div>
             </div>
         </Transition>
 
