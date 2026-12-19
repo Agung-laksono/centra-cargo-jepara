@@ -1259,67 +1259,6 @@ class DriverOnboardingController extends Controller
     }
 
     /**
-     * Cari profil Driver milik User tanpa fallback nama longgar.
-     */
-    public static function findDriverForUser(User $user): ?Driver
-    {
-        $driver = Driver::withoutGlobalScope('expedition')
-            ->where('user_id', $user->id)
-            ->first();
-
-        if ($driver) {
-            return $driver;
-        }
-
-        if ($user->phone) {
-            $variants = self::buildPhoneVariants($user->phone)['all'];
-
-            return Driver::withoutGlobalScope('expedition')
-                ->where(function ($q) use ($user, $variants) {
-                    $q->where('phone_number', $user->phone);
-                    foreach ($variants as $variant) {
-                        $q->orWhere('phone_number', $variant);
-                    }
-                })
-                ->first();
-        }
-
-        return null;
-    }
-
-    /**
-     * Ambil daftar supir yang layak ditugaskan (KYC terverifikasi atau legacy internal & kemitraan aktif).
-     *
-     * @return \Illuminate\Database\Eloquent\Collection<int, Driver>
-     */
-    public static function getAssignableDriversForUser(?User $user)
-    {
-        $query = Driver::withoutGlobalScope('expedition')
-            ->with('vehicles')
-            ->where(function ($q) {
-                $q->where('kyc_status', 'VERIFIED')
-                    ->orWhere(function ($legacy) {
-                        $legacy->where('kyc_status', '!=', 'REJECTED')
-                            ->whereNull('nik')
-                            ->whereNotNull('expedition_id');
-                    });
-            });
-
-        if ($user && $user->expedition_id !== null) {
-            $expId = (int) $user->expedition_id;
-            $query->where(function ($scope) use ($expId) {
-                $scope->where('expedition_id', $expId)
-                    ->orWhereHas('partnerships', function ($p) use ($expId) {
-                        $p->where('expedition_id', $expId)
-                            ->where('status', 'ACTIVE');
-                    });
-            });
-        }
-
-        return $query->orderBy('name')->get();
-    }
-
-    /**
      * Helper untuk menemukan data driver terkait user saat ini.
      */
     protected function resolveDriver(User $user): ?Driver
