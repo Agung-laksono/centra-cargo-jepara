@@ -1,9 +1,12 @@
 <script setup>
 import { ref, onUnmounted, nextTick } from 'vue';
 import { Head, Link, useForm } from '@inertiajs/vue3';
+import axios from 'axios';
 import InputError from '@/Components/InputError.vue';
+import BarcodeScanner from '@/Components/BarcodeScanner.vue';
 import { Capacitor } from '@capacitor/core';
 import { Camera, CameraResultType, CameraSource, CameraDirection } from '@capacitor/camera';
+import { BarcodeScanner as NativeBarcodeScanner, BarcodeFormat } from '@capacitor-mlkit/barcode-scanning';
 
 const props = defineProps({
     pairingToken: { type: String, default: null },
@@ -23,6 +26,98 @@ const form = useForm({
     password_confirmation: '',
     pairing_token: props.pairingToken || '',
 });
+
+const matchedExpedition = ref(props.expedition || null);
+const pairingInput = ref(props.pairingToken || '');
+const isLookingUpExpedition = ref(false);
+const pairingLookupError = ref('');
+const isQrScannerOpen = ref(false);
+
+const lookupExpeditionCode = async (rawCode) => {
+    const code = (rawCode ?? pairingInput.value).trim();
+    pairingLookupError.value = '';
+    form.clearErrors('pairing_token');
+
+    if (!code) {
+        matchedExpedition.value = null;
+        form.pairing_token = '';
+        return;
+    }
+
+    try {
+        isLookingUpExpedition.value = true;
+        const res = await axios.get('/api/driver/lookup-expedition', {
+            params: { token: code },
+        });
+        if (res.data?.expedition) {
+            matchedExpedition.value = res.data.expedition;
+            form.pairing_token = res.data.expedition.partnership_token || code;
+            pairingInput.value = form.pairing_token;
+        }
+    } catch (err) {
+        matchedExpedition.value = null;
+        form.pairing_token = code;
+        pairingLookupError.value = err.response?.data?.message || 'Kode atau QR Ekspedisi tidak ditemukan.';
+    } finally {
+        isLookingUpExpedition.value = false;
+    }
+};
+
+const clearMatchedExpedition = () => {
+    matchedExpedition.value = null;
+    pairingInput.value = '';
+    form.pairing_token = '';
+    pairingLookupError.value = '';
+    form.clearErrors('pairing_token');
+};
+
+const openExpeditionQrScanner = async () => {
+    pairingLookupError.value = '';
+
+    if (Capacitor.isNativePlatform()) {
+        try {
+            const perm = await NativeBarcodeScanner.checkPermissions();
+            if (perm.camera !== 'granted') {
+                const req = await NativeBarcodeScanner.requestPermissions();
+                if (req.camera !== 'granted' && req.camera !== 'limited') {
+                    pairingLookupError.value = 'Izin kamera ditolak. Harap izinkan akses kamera di pengaturan HP.';
+                    return;
+                }
+            }
+
+            try {
+                const { available } = await NativeBarcodeScanner.isGoogleBarcodeScannerModuleAvailable();
+                if (!available) {
+                    await NativeBarcodeScanner.installGoogleBarcodeScannerModule();
+                }
+            } catch (e) {}
+
+            const { barcodes } = await NativeBarcodeScanner.scan({
+                formats: [BarcodeFormat.QrCode],
+            });
+
+            if (barcodes && barcodes.length > 0) {
+                const scannedCode = barcodes[0].displayValue || barcodes[0].rawValue;
+                if (scannedCode) {
+                    await lookupExpeditionCode(scannedCode);
+                }
+            }
+            return;
+        } catch (err) {
+            const errMsg = (err?.message || '').toLowerCase();
+            if (errMsg.includes('cancel') || errMsg.includes('canceled') || errMsg.includes('cancelled') || errMsg.includes('dismissed') || errMsg.includes('abort')) {
+                return;
+            }
+        }
+    }
+
+    isQrScannerOpen.value = true;
+};
+
+const onExpeditionQrScanned = (scannedText) => {
+    isQrScannerOpen.value = false;
+    lookupExpeditionCode(scannedText);
+};
 
 const ktpPreviewUrl = ref('');
 const selfiePreviewUrl = ref('');
@@ -187,6 +282,10 @@ const submit = () => {
         return;
     }
 
+    if (pairingInput.value.trim() && !form.pairing_token) {
+        form.pairing_token = pairingInput.value.trim();
+    }
+
     form.post(route('register.driver.store'), {
         forceFormData: true,
         onFinish: () => form.reset('password', 'password_confirmation'),
@@ -212,12 +311,77 @@ const submit = () => {
             </Link>
             <div class="min-w-0">
                 <h1 class="text-base font-bold text-gray-900 leading-tight">Daftar Supir Baru</h1>
-                <p v-if="expedition" class="text-[11px] text-emerald-700 font-medium truncate">Mitra {{ expedition.name }}</p>
+                <p v-if="matchedExpedition" class="text-[11px] text-emerald-700 font-medium truncate">Mitra {{ matchedExpedition.name }}</p>
+                <p v-else class="text-[11px] text-gray-500 truncate">Supir Independen / Mitra Ekspedisi</p>
             </div>
         </header>
 
         <div class="w-full max-w-md mx-auto px-5 py-5 flex-1">
             <form @submit.prevent="submit" class="space-y-4">
+
+                    <!-- Tujuan Ekspedisi (Scan QR / Kode atau Independen) -->
+                    <div class="p-3.5 rounded-xl border border-gray-200 bg-gray-50/70 space-y-2.5">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="text-xs font-bold text-gray-900">Kode / QR Ekspedisi</span>
+                            <span class="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-white border border-gray-200 text-gray-600">
+                                {{ matchedExpedition ? 'Mitra Ekspedisi' : 'Opsional' }}
+                            </span>
+                        </div>
+
+                        <div v-if="matchedExpedition" class="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-emerald-50 border border-emerald-200">
+                            <div class="flex items-center gap-2 min-w-0">
+                                <i class="ri-building-2-fill text-emerald-600 text-base shrink-0"></i>
+                                <div class="min-w-0">
+                                    <p class="text-xs font-bold text-emerald-900 truncate">{{ matchedExpedition.name }}</p>
+                                    <p class="text-[10px] text-emerald-700 leading-snug">Persetujuan akan dikirim ke admin ekspedisi ini.</p>
+                                </div>
+                            </div>
+                            <button
+                                v-if="!props.expedition"
+                                type="button"
+                                @click="clearMatchedExpedition"
+                                class="text-[11px] font-semibold text-gray-600 hover:text-red-600 px-2 py-1 rounded bg-white border border-gray-200 shrink-0"
+                            >
+                                Hapus
+                            </button>
+                        </div>
+
+                        <template v-else>
+                            <div class="flex gap-1.5">
+                                <input
+                                    type="text"
+                                    v-model="pairingInput"
+                                    @input="form.pairing_token = pairingInput.trim(); pairingLookupError = ''; form.clearErrors('pairing_token')"
+                                    @keyup.enter.prevent="lookupExpeditionCode()"
+                                    placeholder="Kode ekspedisi (cth: EXP-XXXX)"
+                                    class="flex-1 min-w-0 px-3 py-2 bg-white border border-gray-300 rounded-lg text-xs font-mono uppercase text-gray-900 placeholder-gray-400 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                                />
+                                <button
+                                    type="button"
+                                    @click="lookupExpeditionCode()"
+                                    :disabled="!pairingInput.trim() || isLookingUpExpedition"
+                                    class="px-3 py-2 rounded-lg bg-gray-900 hover:bg-black text-white text-xs font-semibold transition disabled:opacity-50 shrink-0"
+                                >
+                                    <i v-if="isLookingUpExpedition" class="ri-loader-4-line animate-spin"></i>
+                                    <span v-else>Cek</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="openExpeditionQrScanner"
+                                    class="px-3 py-2 rounded-lg bg-white hover:bg-gray-100 border border-gray-300 text-gray-800 text-xs font-semibold flex items-center gap-1 transition shrink-0"
+                                    title="Scan QR Poster Ekspedisi"
+                                >
+                                    <i class="ri-qr-scan-2-line text-sm"></i>
+                                    <span>Scan</span>
+                                </button>
+                            </div>
+                            <p class="text-[11px] text-gray-500 leading-snug">
+                                Punya kode/QR dari gudang ekspedisi? Scan atau ketik di atas. Kosongkan jika mendaftar mandiri (diverifikasi oleh <b>Super Admin</b>).
+                            </p>
+                        </template>
+
+                        <InputError :message="pairingLookupError || form.errors.pairing_token" />
+                    </div>
 
                     <!-- Nama Lengkap -->
                     <div class="space-y-1.5">
@@ -571,6 +735,33 @@ const submit = () => {
                 >
                     <span class="w-12 h-12 rounded-full bg-primary/90"></span>
                 </button>
+            </div>
+        </div>
+
+        <!-- Modal Scanner QR Ekspedisi (Fallback Browser Web) -->
+        <div
+            v-if="isQrScannerOpen"
+            class="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+            <div class="w-full max-w-sm bg-white rounded-2xl overflow-hidden shadow-2xl border border-gray-200">
+                <div class="px-4 py-3 bg-gray-900 text-white flex items-center justify-between">
+                    <span class="text-xs font-bold">Scan QR Kemitraan Ekspedisi</span>
+                    <button
+                        type="button"
+                        @click="isQrScannerOpen = false"
+                        class="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center"
+                    >
+                        <i class="ri-close-line"></i>
+                    </button>
+                </div>
+                <div class="p-3">
+                    <BarcodeScanner
+                        initial-mode="resi"
+                        :allow-mode-switch="false"
+                        @scan="onExpeditionQrScanned"
+                        @close="isQrScannerOpen = false"
+                    />
+                </div>
             </div>
         </div>
 

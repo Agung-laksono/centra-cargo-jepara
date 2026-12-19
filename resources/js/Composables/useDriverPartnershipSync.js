@@ -12,6 +12,7 @@ const latestStatusEvent = ref(null);
 
 let snapshotInitialized = false;
 let statusSnapshot = new Map();
+let kycSnapshot = null;
 let lastNotifiedKey = '';
 let lastNotifiedAt = 0;
 
@@ -36,6 +37,76 @@ const STATUS_META = {
 
 export function getPartnershipStatusMeta(status) {
     return STATUS_META[status] || STATUS_META.PENDING;
+}
+
+export function getDriverOnboardingState({ driverProfile, partnerships, user }) {
+    const list = Array.isArray(partnerships) ? partnerships : [];
+    const activePartnerships = list.filter((p) => p.status === 'ACTIVE');
+    const pendingPartnerships = list.filter((p) => p.status === 'PENDING');
+    const kycStatus = driverProfile?.kyc_status || null;
+    const requiresKyc = Boolean(
+        driverProfile && (driverProfile.nik || driverProfile.ktp_photo_url || (!user?.expedition_id && activePartnerships.length === 0))
+    );
+
+    if (kycStatus === 'REJECTED') {
+        return {
+            canScanManifest: false,
+            tone: 'rejected',
+            badgeText: 'Verifikasi akun ditolak',
+            title: 'Verifikasi Identitas Ditolak',
+            message: 'Data KTP/selfie Anda ditolak. Buka Profil untuk scan ulang QR ekspedisi atau hubungi admin.',
+        };
+    }
+
+    if (requiresKyc && kycStatus === 'PENDING') {
+        if (pendingPartnerships.length > 0) {
+            const expName = pendingPartnerships[0].name || 'Ekspedisi';
+            return {
+                canScanManifest: false,
+                tone: 'pending',
+                badgeText: 'Menunggu persetujuan ekspedisi',
+                title: `Menunggu Persetujuan ${expName}`,
+                message: 'Data KTP & armada Anda sedang diperiksa oleh admin ekspedisi. Notifikasi akan muncul otomatis saat disetujui.',
+            };
+        }
+
+        return {
+            canScanManifest: false,
+            tone: 'pending',
+            badgeText: 'Menunggu verifikasi Super Admin',
+            title: 'Menunggu Verifikasi Super Admin',
+            message: 'Pendaftaran mandiri Anda sedang ditinjau oleh Super Admin. Anda juga bisa scan QR Ekspedisi lewat menu Profil.',
+        };
+    }
+
+    if (kycStatus === 'VERIFIED' && !user?.expedition_id && activePartnerships.length === 0) {
+        if (pendingPartnerships.length > 0) {
+            const expName = pendingPartnerships[0].name || 'Ekspedisi';
+            return {
+                canScanManifest: false,
+                tone: 'pending',
+                badgeText: 'Menunggu persetujuan ekspedisi',
+                title: `Menunggu Persetujuan ${expName}`,
+                message: 'Identitas Anda sudah terverifikasi. Menunggu persetujuan kemitraan dari gudang ekspedisi.',
+            };
+        }
+
+        return {
+            canScanManifest: false,
+            tone: 'needs_expedition',
+            badgeText: 'Belum terhubung ke ekspedisi',
+            title: 'Identitas Terverifikasi — Hubungkan Ekspedisi',
+            message: 'Akun supir Anda sudah aktif! Buka Profil → Ekspedisi Mitra untuk scan QR gudang ekspedisi sebelum mengambil tugas.',
+        };
+    }
+
+    return {
+        canScanManifest: true,
+        tone: 'ready',
+        badgeText: null,
+        title: null,
+        message: null,
+    };
 }
 
 export function formatShortDriverName(name) {
@@ -108,7 +179,32 @@ export function useDriverPartnershipSync() {
             const list = Array.isArray(res.data?.partnerships) ? res.data.partnerships : [];
 
             if (res.data?.driver) {
-                driverProfile.value = res.data.driver;
+                const nextDriver = res.data.driver;
+                const nextKyc = nextDriver.kyc_status || 'PENDING';
+                if (detectChanges && kycSnapshot && kycSnapshot !== nextKyc && !wasRecentlyNotified(`kyc:${nextDriver.id}`, nextKyc)) {
+                    const mappedStatus = nextKyc === 'VERIFIED' ? 'ACTIVE' : nextKyc;
+                    const eventPayload = {
+                        type: 'kyc',
+                        driverId: nextDriver.id,
+                        kycStatus: nextKyc,
+                        status: mappedStatus,
+                        title: nextKyc === 'VERIFIED'
+                            ? 'Identitas Terverifikasi! 🎉'
+                            : (nextKyc === 'REJECTED' ? 'Verifikasi Identitas Ditolak' : 'Status Verifikasi Diperbarui'),
+                        message: nextKyc === 'VERIFIED'
+                            ? 'Selamat! Akun supir Anda telah diverifikasi oleh Super Admin.'
+                            : (nextKyc === 'REJECTED'
+                                ? 'Verifikasi identitas (KYC) Anda ditolak oleh Super Admin.'
+                                : 'Status verifikasi identitas Anda sedang menunggu pemeriksaan.'),
+                    };
+                    markNotified(`kyc:${nextDriver.id}`, nextKyc);
+                    latestStatusEvent.value = { ...eventPayload, _ts: Date.now() };
+                    if (pageStatusCallback) {
+                        pageStatusCallback(eventPayload);
+                    }
+                }
+                kycSnapshot = nextKyc;
+                driverProfile.value = nextDriver;
             }
             if (Array.isArray(res.data?.vehicles)) {
                 vehicles.value = res.data.vehicles;
@@ -171,11 +267,41 @@ export function useDriverPartnershipSync() {
         }
     };
 
+    const handleIncomingKycEchoEvent = (e) => {
+        const dId = e?.driverId || driverProfile.value?.id;
+        const kycStatus = e?.kycStatus || 'PENDING';
+        if (wasRecentlyNotified(`kyc:${dId}`, kycStatus)) {
+            return;
+        }
+
+        markNotified(`kyc:${dId}`, kycStatus);
+        kycSnapshot = kycStatus;
+        const mappedStatus = kycStatus === 'VERIFIED' ? 'ACTIVE' : kycStatus;
+        const payload = {
+            ...e,
+            type: 'kyc',
+            status: mappedStatus,
+            title: kycStatus === 'VERIFIED'
+                ? 'Identitas Terverifikasi! 🎉'
+                : (kycStatus === 'REJECTED' ? 'Verifikasi Identitas Ditolak' : 'Status Verifikasi Diperbarui'),
+            _ts: Date.now(),
+        };
+        latestStatusEvent.value = payload;
+
+        fetchPartnerships({ detectChanges: false, silent: true });
+
+        if (pageStatusCallback) {
+            pageStatusCallback(payload);
+        }
+    };
+
     const cleanupEchoListeners = () => {
         for (const entry of echoChannels) {
             try {
                 entry.channel.stopListening('.partnership.status_updated', entry.handler);
                 entry.channel.stopListening('partnership.status_updated', entry.handler);
+                entry.channel.stopListening('.driver.kyc_updated', handleIncomingKycEchoEvent);
+                entry.channel.stopListening('driver.kyc_updated', handleIncomingKycEchoEvent);
             } catch (err) {}
         }
         echoChannels = [];
@@ -197,6 +323,8 @@ export function useDriverPartnershipSync() {
             const ch = echo.channel(name);
             ch.listen('.partnership.status_updated', handleIncomingEchoEvent);
             ch.listen('partnership.status_updated', handleIncomingEchoEvent);
+            ch.listen('.driver.kyc_updated', handleIncomingKycEchoEvent);
+            ch.listen('driver.kyc_updated', handleIncomingKycEchoEvent);
             echoChannels.push({ channel: ch, handler: handleIncomingEchoEvent });
         }
     };
@@ -207,7 +335,8 @@ export function useDriverPartnershipSync() {
             pollTimer = null;
         }
 
-        const hasPending = partnerships.value.some((p) => p.status === 'PENDING');
+        const hasPending = partnerships.value.some((p) => p.status === 'PENDING')
+            || driverProfile.value?.kyc_status === 'PENDING';
         const echoConnected = connectionState.value === 'connected';
 
         // Lebih cepat saat modal terbuka / masih menunggu persetujuan / Echo tidak terhubung

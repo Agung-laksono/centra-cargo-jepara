@@ -523,12 +523,18 @@ const selesaikanJemput = (auto = false, force = false) => {
 // REAL-TIME PARTNERSHIP & MANIFEST LISTENER FOR DRIVER
 // ==========================================
 import { useEcho } from '@/Composables/useEcho';
-import { useDriverPartnershipSync, getPartnershipStatusMeta, formatShortDriverName } from '@/Composables/useDriverPartnershipSync';
+import { useDriverPartnershipSync, getPartnershipStatusMeta, getDriverOnboardingState, formatShortDriverName } from '@/Composables/useDriverPartnershipSync';
 const { getEcho } = useEcho();
-const { startSync, stopSync, reloadDriverPageProps, partnerships } = useDriverPartnershipSync();
+const { startSync, stopSync, reloadDriverPageProps, partnerships, driverProfile } = useDriverPartnershipSync();
 const activePartnerships = computed(() => partnerships.value.filter(p => p.status === 'ACTIVE' || !p.status));
 const pendingPartnerships = computed(() => partnerships.value.filter(p => p.status === 'PENDING'));
+const onboardingState = computed(() => getDriverOnboardingState({
+    driverProfile: driverProfile.value,
+    partnerships: partnerships.value,
+    user: page.props.auth?.user,
+}));
 const partnershipNotification = ref(null);
+const registrationFlashSuccess = ref(page.props.flash?.success || '');
 
 const handlePartnershipStatus = (e) => {
     if (navigator.vibrate) navigator.vibrate([200, 100, 200, 100, 300]);
@@ -537,7 +543,7 @@ const handlePartnershipStatus = (e) => {
     const meta = getPartnershipStatusMeta(e.status);
     partnershipNotification.value = {
         status: e.status,
-        title: meta.title,
+        title: e.title || meta.title,
         message: e.message || meta.buildMessage(e.expeditionName || 'Ekspedisi'),
     };
 
@@ -634,11 +640,55 @@ onUnmounted(() => {
 
                 <!-- Area Bidik QR Utama (Tap-to-Scan) + Ketik Manual tepat di bawahnya -->
                 <div class="flex flex-col items-center justify-center my-auto py-5">
+                    <div
+                        v-if="registrationFlashSuccess"
+                        class="w-full mb-4 p-3 rounded-xl bg-emerald-950/70 border border-emerald-700/70 text-emerald-100 text-xs flex items-start gap-2"
+                    >
+                        <i class="ri-checkbox-circle-fill text-emerald-400 text-base shrink-0 mt-0.5"></i>
+                        <span class="flex-1 leading-snug">{{ registrationFlashSuccess }}</span>
+                        <button type="button" @click="registrationFlashSuccess = ''" class="text-emerald-300 hover:text-white shrink-0">
+                            <i class="ri-close-line"></i>
+                        </button>
+                    </div>
+
+                    <div
+                        v-if="!onboardingState.canScanManifest"
+                        class="w-full mb-4 p-4 rounded-2xl border space-y-2.5"
+                        :class="{
+                            'bg-amber-950/60 border-amber-500/40 text-amber-100': onboardingState.tone === 'pending',
+                            'bg-red-950/60 border-red-500/40 text-red-100': onboardingState.tone === 'rejected',
+                            'bg-blue-950/60 border-blue-500/40 text-blue-100': onboardingState.tone === 'needs_expedition',
+                        }"
+                    >
+                        <div class="flex items-start gap-2.5">
+                            <i
+                                class="text-lg shrink-0 mt-0.5"
+                                :class="{
+                                    'ri-time-fill text-amber-400': onboardingState.tone === 'pending',
+                                    'ri-close-circle-fill text-red-400': onboardingState.tone === 'rejected',
+                                    'ri-qr-code-line text-blue-400': onboardingState.tone === 'needs_expedition',
+                                }"
+                            ></i>
+                            <div class="min-w-0">
+                                <h4 class="font-bold text-xs text-white">{{ onboardingState.title }}</h4>
+                                <p class="text-[11px] opacity-85 mt-0.5 leading-snug">{{ onboardingState.message }}</p>
+                            </div>
+                        </div>
+                        <button
+                            type="button"
+                            @click="isProfileModalOpen = true"
+                            class="w-full py-2 px-3 rounded-lg bg-white/10 hover:bg-white/20 text-white font-semibold text-xs flex items-center justify-center gap-1.5 transition"
+                        >
+                            <i class="ri-qr-scan-2-line"></i>
+                            <span>Buka Profil &amp; Ekspedisi Mitra</span>
+                        </button>
+                    </div>
+
                     <button
                         type="button"
                         @click="openManifestScanner"
-                        :disabled="isClaimingManifest"
-                        class="w-full max-w-[232px] aspect-square rounded-2xl bg-[#1A1D22] hover:bg-[#20242B] border border-[#2C313A] flex flex-col items-center justify-center gap-4 relative overflow-hidden active:scale-[0.98] transition disabled:opacity-60"
+                        :disabled="isClaimingManifest || !onboardingState.canScanManifest"
+                        class="w-full max-w-[232px] aspect-square rounded-2xl bg-[#1A1D22] hover:bg-[#20242B] border border-[#2C313A] flex flex-col items-center justify-center gap-4 relative overflow-hidden active:scale-[0.98] transition disabled:opacity-45 disabled:cursor-not-allowed"
                     >
                         <!-- Corner Viewfinder Brackets -->
                         <span class="absolute top-4 left-4 w-6 h-6 border-t-[2.5px] border-l-[2.5px] border-primary rounded-tl-md"></span>
@@ -647,23 +697,25 @@ onUnmounted(() => {
                         <span class="absolute bottom-4 right-4 w-6 h-6 border-b-[2.5px] border-r-[2.5px] border-primary rounded-br-md"></span>
 
                         <!-- Scan Line -->
-                        <span class="absolute left-6 right-6 h-[1.5px] bg-primary/70 animate-scan-line pointer-events-none"></span>
+                        <span v-if="onboardingState.canScanManifest" class="absolute left-6 right-6 h-[1.5px] bg-primary/70 animate-scan-line pointer-events-none"></span>
 
                         <div class="w-14 h-14 rounded-xl bg-[#242931] border border-[#323844] text-white flex items-center justify-center">
                             <i v-if="isClaimingManifest" class="ri-loader-4-line animate-spin text-2xl"></i>
+                            <i v-else-if="!onboardingState.canScanManifest" class="ri-lock-line text-2xl text-amber-400"></i>
                             <i v-else class="ri-qr-scan-2-line text-2xl"></i>
                         </div>
 
                         <span class="px-4 py-2 rounded-lg bg-primary text-white text-xs font-bold tracking-wide">
-                            {{ isClaimingManifest ? 'Memeriksa...' : 'Ketuk untuk Scan QR' }}
+                            {{ !onboardingState.canScanManifest ? 'Menunggu Aktivasi' : (isClaimingManifest ? 'Memeriksa...' : 'Ketuk untuk Scan QR') }}
                         </span>
                     </button>
 
                     <p class="text-xs text-gray-400 font-medium mt-4 text-center">
-                        Scan QR surat tugas dari gudang
+                        {{ onboardingState.canScanManifest ? 'Scan QR surat tugas dari gudang' : 'Pemindai tugas aktif setelah akun diverifikasi' }}
                     </p>
 
                     <button
+                        v-if="onboardingState.canScanManifest"
                         type="button"
                         @click="showManualManifestInput = true"
                         class="mt-3.5 inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#1D2127] hover:bg-[#252A31] border border-[#2E343D] text-gray-200 text-xs font-semibold active:scale-95 transition"
@@ -706,8 +758,11 @@ onUnmounted(() => {
                     </div>
 
                     <div class="flex items-center justify-center gap-2 pt-1 text-[11px] font-medium text-gray-400">
-                        <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
-                        <span>Armada siap jemput</span>
+                        <span
+                            class="w-2 h-2 rounded-full"
+                            :class="onboardingState.canScanManifest ? 'bg-emerald-500' : (onboardingState.tone === 'rejected' ? 'bg-red-500' : 'bg-amber-400')"
+                        ></span>
+                        <span>{{ onboardingState.badgeText || 'Armada siap jemput' }}</span>
                     </div>
                 </div>
             </section>

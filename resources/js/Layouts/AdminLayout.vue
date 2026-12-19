@@ -51,6 +51,7 @@ const showBiometricBanner = ref(false);
 const biometricSuccessMsg = ref(null);
 const isBiometricModalOpen = ref(false);
 const isHandshakeModalOpen = ref(false);
+const handshakeModalInitialTab = ref('');
 
 const handleActivateBiometric = async () => {
     try {
@@ -201,11 +202,31 @@ const setupGlobalEcho = () => {
             title: 'Permohonan Kemitraan Baru',
             message: `${e.driverName || 'Supir'} (${e.vehicleName || 'Armada'}) baru saja mengajukan kemitraan.`,
             actionLabel: 'Tinjau',
-            action: () => { isHandshakeModalOpen.value = true; },
+            action: () => {
+                handshakeModalInitialTab.value = 'drivers';
+                isHandshakeModalOpen.value = true;
+            },
         });
     };
     expChannel.listen('.partnership.requested', handlePartnershipRequest);
     expChannel.listen('partnership.requested', handlePartnershipRequest);
+
+    if (!userExpeditionId) {
+        const handleIndependentDriverRegistered = (e) => {
+            addLiveToast({
+                type: 'partnership',
+                title: 'Verifikasi Supir Independen Baru',
+                message: `${e.driverName || 'Supir'} (${e.vehicleName || 'Armada'}) mendaftar mandiri tanpa ekspedisi.`,
+                actionLabel: 'Verifikasi',
+                action: () => {
+                    handshakeModalInitialTab.value = 'independent';
+                    isHandshakeModalOpen.value = true;
+                },
+            });
+        };
+        expChannel.listen('.independent_driver.registered', handleIndependentDriverRegistered);
+        expChannel.listen('independent_driver.registered', handleIndependentDriverRegistered);
+    }
 
     // 2. Manifest Channel
     const manifestChannel = echo.channel('manifests');
@@ -241,6 +262,8 @@ const cleanupGlobalEcho = () => {
         try {
             ch.stopListening('.partnership.requested');
             ch.stopListening('partnership.requested');
+            ch.stopListening('.independent_driver.registered');
+            ch.stopListening('independent_driver.registered');
             ch.stopListening('.manifest.handshaked');
             ch.stopListening('manifest.handshaked');
             ch.stopListening('.shipment.created');
@@ -1464,7 +1487,8 @@ const transitionProps = computed(() => {
         <ExpeditionHandshakeModal
             :show="isHandshakeModalOpen"
             :expedition-id="page.props.auth?.user?.expedition_id"
-            @close="isHandshakeModalOpen = false"
+            :initial-tab="handshakeModalInitialTab"
+            @close="isHandshakeModalOpen = false; handshakeModalInitialTab = ''"
         />
 
         <!-- Floating Live Real-Time Notifications Toaster -->

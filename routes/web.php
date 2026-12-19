@@ -69,6 +69,7 @@ Route::get('/supir', function () {
 // Pendaftaran Mandiri Supir & Handshake Kemitraan
 Route::get('/register-driver', [DriverOnboardingController::class, 'create'])->name('register.driver');
 Route::post('/register-driver', [DriverOnboardingController::class, 'store'])->name('register.driver.store');
+Route::get('/api/driver/lookup-expedition', [DriverOnboardingController::class, 'lookupExpedition'])->name('driver.lookup.expedition');
 
 // Biometric & Screen Lock Authentication
 Route::post('/biometric/login', [BiometricAuthController::class, 'login'])->name('biometric.login');
@@ -89,6 +90,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/api/expedition/reset-qr', [DriverOnboardingController::class, 'resetExpeditionQr'])->name('expedition.reset.qr');
     Route::get('/api/expedition/partner-requests', [DriverOnboardingController::class, 'getPartnerRequests'])->name('expedition.partner.requests');
     Route::post('/api/expedition/partner-requests/{id}/status', [DriverOnboardingController::class, 'updatePartnerStatus'])->name('expedition.partner.update_status');
+    Route::get('/api/super-admin/independent-drivers', [DriverOnboardingController::class, 'getIndependentDrivers'])->name('super_admin.independent_drivers.index');
+    Route::post('/api/super-admin/independent-drivers/{driverId}/status', [DriverOnboardingController::class, 'updateIndependentDriverStatus'])->name('super_admin.independent_drivers.update_status');
 
     // Push Notification Tokens (FCM)
     Route::post('/api/push-tokens', [PushTokenController::class, 'store'])->name('push-tokens.store');
@@ -228,18 +231,13 @@ Route::get('/supir/pickup', function (Request $request) {
     if (! $token) {
         if (auth()->check()) {
             $user = auth()->user();
-            // Cari data driver berdasarkan nomor telepon atau kesamaan nama
-            $driver = Driver::where(function ($q) use ($user) {
-                if ($user->phone) {
-                    $q->where('phone_number', $user->phone);
-                }
-                $q->orWhere('name', 'like', "%{$user->name}%");
-            })->first();
+            $driver = DriverOnboardingController::findDriverForUser($user);
 
             if ($driver) {
                 // Hanya muat otomatis tugas yang statusnya AKTIF BERJALAN (IN_TRANSIT / sudah di-handshake).
                 // Manifest yang masih 'PREPARING' / 'PENDING' belum diserahterimakan, supir tetap harus scan QR (Handshake).
-                $manifest = Manifest::where('driver_id', $driver->id)
+                $manifest = Manifest::withoutGlobalScope('expedition')
+                    ->where('driver_id', $driver->id)
                     ->where('manifest_type', 'PICKUP')
                     ->where('status', 'IN_TRANSIT')
                     ->latest()
@@ -409,18 +407,13 @@ Route::get('/supir/lintas', function (Request $request) {
     if (! $token) {
         if (auth()->check()) {
             $user = auth()->user();
-            // Cari data driver berdasarkan nomor telepon atau kesamaan nama
-            $driver = Driver::where(function ($q) use ($user) {
-                if ($user->phone) {
-                    $q->where('phone_number', $user->phone);
-                }
-                $q->orWhere('name', 'like', "%{$user->name}%");
-            })->first();
+            $driver = DriverOnboardingController::findDriverForUser($user);
 
             if ($driver) {
                 // Hanya muat otomatis tugas yang statusnya AKTIF BERJALAN (IN_TRANSIT / sudah di-handshake).
                 // Manifest yang masih 'PREPARING' / 'PENDING' belum diserahterimakan, supir tetap harus scan QR (Handshake).
-                $manifest = Manifest::with(['destinationWarehouse', 'originWarehouse'])
+                $manifest = Manifest::withoutGlobalScope('expedition')
+                    ->with(['destinationWarehouse', 'originWarehouse'])
                     ->where('driver_id', $driver->id)
                     ->where('manifest_type', 'DELIVERY')
                     ->where('status', 'IN_TRANSIT')
@@ -967,7 +960,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             ];
         })->values();
 
-        $drivers = Driver::with('vehicles')->get();
+        $drivers = DriverOnboardingController::getAssignableDriversForUser(auth()->user());
 
         // Ambil SEMUA manifest PICKUP (aktif dan non-aktif) untuk riwayat
         $allManifests = Manifest::where('manifest_type', 'PICKUP')
@@ -1103,6 +1096,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             $data['avatar_path'] = $request->file('avatar')->store('avatars', 'public');
         }
 
+        $data['kyc_status'] = 'VERIFIED';
         $createdDriver = Driver::create($data);
         $createdDriver->syncInitialVehicle();
 
@@ -1110,8 +1104,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     })->name('drivers.store');
 
     Route::get('/manifest', function () {
-        // Ambil semua driver
-        $drivers = Driver::with('vehicles')->get();
+        // Ambil hanya supir yang terverifikasi & aktif bermitra
+        $drivers = DriverOnboardingController::getAssignableDriversForUser(auth()->user());
         $userWarehouseId = auth()->user()?->warehouse_id;
         $originWarehouseId = Warehouse::orderBy('id')->value('id');
 

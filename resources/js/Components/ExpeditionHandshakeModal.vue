@@ -1,20 +1,25 @@
 <script setup>
 import { ref, computed, watch, onBeforeUnmount } from 'vue';
+import { usePage } from '@inertiajs/vue3';
 import axios from 'axios';
 import { useEcho } from '@/Composables/useEcho';
 
+const page = usePage();
 const { getEcho } = useEcho();
 let echoChannel = null;
 
 const props = defineProps({
     show: { type: Boolean, default: false },
     expeditionId: { type: [Number, String], default: null },
+    initialTab: { type: String, default: '' },
 });
 
 const emit = defineEmits(['close']);
 
+const isSuperAdminMode = computed(() => Boolean(page.props.auth?.is_super_admin) && !props.expeditionId);
+
 // Tab state
-const activeTab = ref('qr'); // 'qr' or 'drivers'
+const activeTab = ref('qr'); // 'qr' | 'drivers' | 'independent'
 
 // Data states
 const isLoading = ref(false);
@@ -74,9 +79,80 @@ const fetchRequests = async () => {
     }
 };
 
+// Independent Drivers (Super Admin only)
+const independentDrivers = ref([]);
+const independentStats = ref({ total: 0, pending_count: 0, verified_count: 0, rejected_count: 0 });
+const isLoadingIndependent = ref(false);
+const independentFilterStatus = ref('ALL'); // 'ALL', 'PENDING', 'VERIFIED', 'REJECTED'
+const independentSearchQuery = ref('');
+const updatingIndependentId = ref(null);
+
+const fetchIndependentDrivers = async () => {
+    if (!isSuperAdminMode.value) return;
+    try {
+        isLoadingIndependent.value = true;
+        const res = await axios.get('/api/super-admin/independent-drivers');
+        if (res.data?.drivers) {
+            independentDrivers.value = res.data.drivers;
+            if (res.data.stats) {
+                independentStats.value = res.data.stats;
+            }
+        }
+    } catch (e) {
+        console.warn('Gagal memuat daftar supir independen:', e);
+    } finally {
+        isLoadingIndependent.value = false;
+    }
+};
+
+const handleUpdateIndependentStatus = async (driverId, newStatus) => {
+    try {
+        updatingIndependentId.value = driverId;
+        const res = await axios.post(`/api/super-admin/independent-drivers/${driverId}/status`, {
+            status: newStatus,
+        });
+
+        if (res.data?.status === 'success') {
+            feedbackMsg.value = { type: 'success', text: res.data.message };
+            await fetchIndependentDrivers();
+            setTimeout(() => { feedbackMsg.value = null; }, 4000);
+        }
+    } catch (e) {
+        feedbackMsg.value = {
+            type: 'error',
+            text: e.response?.data?.message || 'Gagal memperbarui status verifikasi supir.',
+        };
+    } finally {
+        updatingIndependentId.value = null;
+    }
+};
+
+const filteredIndependentDrivers = computed(() => {
+    let list = independentDrivers.value;
+
+    if (independentFilterStatus.value !== 'ALL') {
+        list = list.filter(d => d.kyc_status === independentFilterStatus.value);
+    }
+
+    if (independentSearchQuery.value.trim()) {
+        const q = independentSearchQuery.value.toLowerCase().trim();
+        list = list.filter(d =>
+            (d.name && d.name.toLowerCase().includes(q)) ||
+            (d.phone && d.phone.toLowerCase().includes(q)) ||
+            (d.nik && d.nik.toLowerCase().includes(q)) ||
+            (d.vehicle_name && d.vehicle_name.toLowerCase().includes(q))
+        );
+    }
+
+    return list;
+});
+
 const loadAllData = async () => {
-    await fetchQrData();
-    await fetchRequests();
+    await Promise.all([
+        fetchQrData(),
+        fetchRequests(),
+        isSuperAdminMode.value ? fetchIndependentDrivers() : Promise.resolve(),
+    ]);
 };
 
 const setupEchoListener = () => {
@@ -104,8 +180,28 @@ const setupEchoListener = () => {
         }, 6000);
     };
 
+    const handleNewIndependentDriver = (e) => {
+        if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
+
+        feedbackMsg.value = {
+            type: 'success',
+            text: `🔔 Pendaftar Supir Independen Baru: ${e.driverName || 'Supir'} (${e.vehicleName || 'Armada'})!`
+        };
+
+        fetchIndependentDrivers();
+        setTimeout(() => {
+            if (feedbackMsg.value?.text?.includes('Supir Independen Baru')) {
+                feedbackMsg.value = null;
+            }
+        }, 6000);
+    };
+
     echoChannel.listen('.partnership.requested', handleNewRequest);
     echoChannel.listen('partnership.requested', handleNewRequest);
+    if (isSuperAdminMode.value) {
+        echoChannel.listen('.independent_driver.registered', handleNewIndependentDriver);
+        echoChannel.listen('independent_driver.registered', handleNewIndependentDriver);
+    }
 };
 
 const cleanupEchoListener = () => {
@@ -113,16 +209,24 @@ const cleanupEchoListener = () => {
         try {
             echoChannel.stopListening('.partnership.requested');
             echoChannel.stopListening('partnership.requested');
+            echoChannel.stopListening('.independent_driver.registered');
+            echoChannel.stopListening('independent_driver.registered');
         } catch (err) {}
         echoChannel = null;
     }
 };
 
-watch(() => props.show, (isOpen) => {
+watch(() => props.show, async (isOpen) => {
     if (isOpen) {
         showResetConfirm.value = false;
         feedbackMsg.value = null;
-        loadAllData();
+        if (props.initialTab) {
+            activeTab.value = props.initialTab;
+        }
+        await loadAllData();
+        if (!props.initialTab && isSuperAdminMode.value && independentStats.value.pending_count > 0 && stats.value.pending_count === 0) {
+            activeTab.value = 'independent';
+        }
         setupEchoListener();
     } else {
         cleanupEchoListener();
@@ -388,30 +492,47 @@ const printSticker = () => {
                     </div>
 
                     <!-- Tab Navigation -->
-                    <div class="flex border-b border-gray-100 bg-gray-50/80 px-4 pt-2.5 gap-2 shrink-0">
+                    <div class="flex border-b border-gray-100 bg-gray-50/80 px-4 pt-2.5 gap-1.5 overflow-x-auto shrink-0">
                         <button
                             type="button"
                             @click="activeTab = 'qr'"
-                            class="px-4 py-2.5 rounded-t-xl text-xs font-bold transition flex items-center gap-1.5"
+                            class="px-3.5 py-2.5 rounded-t-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap shrink-0"
                             :class="activeTab === 'qr' ? 'bg-white text-gray-900 shadow-sm border-t-2 border-primary -mb-px' : 'text-gray-500 hover:text-gray-800'"
                         >
                             <i class="ri-qr-code-line text-sm"></i>
-                            <span>Kode QR & Stiker Gudang</span>
+                            <span>Kode QR Gudang</span>
                         </button>
 
                         <button
                             type="button"
                             @click="activeTab = 'drivers'"
-                            class="px-4 py-2.5 rounded-t-xl text-xs font-bold transition flex items-center gap-1.5 relative"
+                            class="px-3.5 py-2.5 rounded-t-xl text-xs font-bold transition flex items-center gap-1.5 relative whitespace-nowrap shrink-0"
                             :class="activeTab === 'drivers' ? 'bg-white text-gray-900 shadow-sm border-t-2 border-primary -mb-px' : 'text-gray-500 hover:text-gray-800'"
                         >
                             <i class="ri-truck-line text-sm"></i>
-                            <span>Daftar Supir Mitra</span>
+                            <span>Supir Mitra</span>
                             <span 
                                 v-if="stats.pending_count > 0" 
                                 class="px-1.5 py-0.2 rounded-full text-[10px] font-black bg-amber-500 text-white ml-0.5"
                             >
                                 {{ stats.pending_count }}
+                            </span>
+                        </button>
+
+                        <button
+                            v-if="isSuperAdminMode"
+                            type="button"
+                            @click="activeTab = 'independent'"
+                            class="px-3.5 py-2.5 rounded-t-xl text-xs font-bold transition flex items-center gap-1.5 relative whitespace-nowrap shrink-0"
+                            :class="activeTab === 'independent' ? 'bg-white text-gray-900 shadow-sm border-t-2 border-primary -mb-px' : 'text-gray-500 hover:text-gray-800'"
+                        >
+                            <i class="ri-shield-user-line text-sm"></i>
+                            <span>Supir Independen</span>
+                            <span 
+                                v-if="independentStats.pending_count > 0" 
+                                class="px-1.5 py-0.2 rounded-full text-[10px] font-black bg-amber-500 text-white ml-0.5"
+                            >
+                                {{ independentStats.pending_count }}
                             </span>
                         </button>
                     </div>
@@ -532,7 +653,7 @@ const printSticker = () => {
                     </div>
 
                     <!-- TAB 2: DAFTAR & PERSETUJUAN SUPIR MITRA -->
-                    <div v-else class="p-4 overflow-y-auto flex-1 space-y-3 flex flex-col">
+                    <div v-else-if="activeTab === 'drivers'" class="p-4 overflow-y-auto flex-1 space-y-3 flex flex-col">
                         <!-- Filter and Search Bar -->
                         <div class="space-y-2 shrink-0">
                             <!-- Search -->
@@ -732,10 +853,203 @@ const printSticker = () => {
                         </div>
                     </div>
 
+                    <!-- TAB 3: VERIFIKASI SUPIR INDEPENDEN (KHUSUS SUPER ADMIN) -->
+                    <div v-else class="p-4 overflow-y-auto flex-1 space-y-3 flex flex-col">
+                        <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600">
+                            Supir yang mendaftar mandiri tanpa kode ekspedisi diverifikasi oleh <strong>Super Admin</strong> sebelum dapat mengambil tugas atau bermitra.
+                        </div>
+
+                        <div class="space-y-2 shrink-0">
+                            <div class="relative">
+                                <i class="ri-search-line absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
+                                <input
+                                    type="text"
+                                    v-model="independentSearchQuery"
+                                    placeholder="Cari nama supir, NIK, HP, armada..."
+                                    class="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl border border-gray-200 text-gray-800 focus:border-primary focus:ring-1 focus:ring-primary"
+                                />
+                            </div>
+
+                            <div class="flex items-center gap-1.5 overflow-x-auto pb-1 text-[11px]">
+                                <button
+                                    type="button"
+                                    @click="independentFilterStatus = 'ALL'"
+                                    class="px-2.5 py-1 rounded-lg font-bold transition whitespace-nowrap"
+                                    :class="independentFilterStatus === 'ALL' ? 'bg-slate-900 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'"
+                                >
+                                    Semua ({{ independentDrivers.length }})
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="independentFilterStatus = 'PENDING'"
+                                    class="px-2.5 py-1 rounded-lg font-bold transition whitespace-nowrap flex items-center gap-1"
+                                    :class="independentFilterStatus === 'PENDING' ? 'bg-amber-500 text-white shadow-sm' : 'bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200/60'"
+                                >
+                                    <span>Menunggu</span>
+                                    <span class="px-1 py-0.2 bg-black/20 rounded text-[9px]">{{ independentStats.pending_count }}</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="independentFilterStatus = 'VERIFIED'"
+                                    class="px-2.5 py-1 rounded-lg font-bold transition whitespace-nowrap"
+                                    :class="independentFilterStatus === 'VERIFIED' ? 'bg-emerald-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'"
+                                >
+                                    Terverifikasi ({{ independentStats.verified_count }})
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="independentFilterStatus = 'REJECTED'"
+                                    class="px-2.5 py-1 rounded-lg font-bold transition whitespace-nowrap"
+                                    :class="independentFilterStatus === 'REJECTED' ? 'bg-red-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'"
+                                >
+                                    Ditolak ({{ independentStats.rejected_count }})
+                                </button>
+                            </div>
+                        </div>
+
+                        <div v-if="isLoadingIndependent" class="py-12 text-center text-xs text-gray-400">
+                            <i class="ri-loader-4-line animate-spin text-xl block mb-1"></i>
+                            Memuat daftar supir independen...
+                        </div>
+
+                        <div v-else-if="filteredIndependentDrivers.length > 0" class="space-y-2.5 flex-1 overflow-y-auto pr-0.5">
+                            <div
+                                v-for="drv in filteredIndependentDrivers"
+                                :key="drv.id"
+                                class="p-3.5 rounded-2xl border transition shadow-sm bg-white"
+                                :class="drv.kyc_status === 'PENDING' ? 'border-amber-300 ring-1 ring-amber-100 bg-amber-50/20' : 'border-gray-100 hover:border-gray-200'"
+                            >
+                                <div class="flex items-start justify-between gap-2">
+                                    <div class="flex items-start gap-3 min-w-0">
+                                        <div
+                                            class="w-10 h-10 rounded-xl flex items-center justify-center font-bold text-sm text-white shrink-0 shadow-sm"
+                                            :class="drv.kyc_status === 'VERIFIED' ? 'bg-emerald-600' : (drv.kyc_status === 'PENDING' ? 'bg-amber-500' : 'bg-red-500')"
+                                        >
+                                            {{ drv.name.substring(0, 2).toUpperCase() }}
+                                        </div>
+                                        <div class="min-w-0">
+                                            <div class="flex items-center gap-1.5 flex-wrap">
+                                                <h4 class="font-bold text-xs text-gray-900 truncate">{{ drv.name }}</h4>
+                                                <span
+                                                    class="text-[9px] font-extrabold px-1.5 py-0.5 rounded-md uppercase"
+                                                    :class="drv.kyc_status === 'VERIFIED' ? 'bg-emerald-100 text-emerald-800' : (drv.kyc_status === 'PENDING' ? 'bg-amber-100 text-amber-800 border border-amber-300' : 'bg-red-100 text-red-700')"
+                                                >
+                                                    {{ drv.kyc_status === 'VERIFIED' ? 'Terverifikasi' : (drv.kyc_status === 'PENDING' ? 'Menunggu Verifikasi' : 'Ditolak') }}
+                                                </span>
+                                            </div>
+                                            <p class="text-[11px] text-gray-600 mt-0.5 flex items-center gap-2">
+                                                <span class="font-medium flex items-center gap-1">
+                                                    <i class="ri-truck-line text-gray-400"></i>
+                                                    {{ drv.vehicle_name }}
+                                                </span>
+                                                <span class="text-gray-300">•</span>
+                                                <span class="text-gray-500 text-[10px]">{{ drv.role_label }}</span>
+                                            </p>
+                                            <div class="mt-1 flex items-center gap-3 flex-wrap text-[10px] text-gray-400">
+                                                <span v-if="drv.nik" class="font-mono font-bold text-gray-600 bg-gray-100 px-1.5 py-0.5 rounded">NIK: {{ drv.nik }}</span>
+                                                <span>Daftar: {{ drv.created_at_human }}</span>
+                                                <a
+                                                    v-if="drv.wa_url"
+                                                    :href="drv.wa_url"
+                                                    target="_blank"
+                                                    class="text-emerald-600 hover:text-emerald-700 font-bold flex items-center gap-0.5"
+                                                >
+                                                    <i class="ri-whatsapp-line"></i> {{ drv.phone }}
+                                                </a>
+                                                <span v-else>{{ drv.phone }}</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div v-if="drv.ktp_photo_url || drv.selfie_photo_url" class="mt-2.5 grid grid-cols-2 gap-2">
+                                    <button
+                                        v-if="drv.ktp_photo_url"
+                                        type="button"
+                                        @click="previewPhoto = { title: `KTP / SIM - ${drv.name}`, url: drv.ktp_photo_url }"
+                                        class="group relative h-20 rounded-xl overflow-hidden border border-gray-200 bg-gray-100 text-left"
+                                    >
+                                        <img :src="drv.ktp_photo_url" alt="Foto KTP" class="w-full h-full object-cover group-hover:scale-105 transition" />
+                                        <span class="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/70 text-[9px] font-bold text-white flex items-center gap-1">
+                                            <i class="ri-bank-card-line"></i> Foto KTP
+                                        </span>
+                                    </button>
+                                    <button
+                                        v-if="drv.selfie_photo_url"
+                                        type="button"
+                                        @click="previewPhoto = { title: `Selfie Pegang KTP - ${drv.name}`, url: drv.selfie_photo_url }"
+                                        class="group relative h-20 rounded-xl overflow-hidden border border-gray-200 bg-gray-100 text-left"
+                                    >
+                                        <img :src="drv.selfie_photo_url" alt="Selfie Pegang KTP" class="w-full h-full object-cover group-hover:scale-105 transition" />
+                                        <span class="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/70 text-[9px] font-bold text-white flex items-center gap-1">
+                                            <i class="ri-user-smile-line"></i> Pegang KTP
+                                        </span>
+                                    </button>
+                                </div>
+
+                                <div class="mt-3 pt-2.5 border-t border-gray-100 flex items-center justify-end gap-2">
+                                    <template v-if="drv.kyc_status === 'PENDING'">
+                                        <button
+                                            type="button"
+                                            @click="handleUpdateIndependentStatus(drv.id, 'REJECTED')"
+                                            :disabled="updatingIndependentId === drv.id"
+                                            class="px-3 py-1.5 rounded-xl border border-gray-300 hover:bg-gray-100 text-gray-600 font-bold text-xs transition disabled:opacity-50"
+                                        >
+                                            Tolak
+                                        </button>
+                                        <button
+                                            type="button"
+                                            @click="handleUpdateIndependentStatus(drv.id, 'VERIFIED')"
+                                            :disabled="updatingIndependentId === drv.id"
+                                            class="px-4 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition flex items-center gap-1 shadow-sm disabled:opacity-50"
+                                        >
+                                            <i v-if="updatingIndependentId === drv.id" class="ri-loader-4-line animate-spin"></i>
+                                            <i v-else class="ri-check-line font-bold"></i>
+                                            <span>Setujui & Verifikasi</span>
+                                        </button>
+                                    </template>
+                                    <template v-else-if="drv.kyc_status === 'VERIFIED'">
+                                        <button
+                                            type="button"
+                                            @click="handleUpdateIndependentStatus(drv.id, 'REJECTED')"
+                                            :disabled="updatingIndependentId === drv.id"
+                                            class="px-3 py-1.5 rounded-xl bg-gray-50 hover:bg-red-50 text-gray-500 hover:text-red-600 font-semibold text-xs transition border border-gray-200/80 disabled:opacity-50"
+                                        >
+                                            Cabut Verifikasi
+                                        </button>
+                                    </template>
+                                    <template v-else>
+                                        <button
+                                            type="button"
+                                            @click="handleUpdateIndependentStatus(drv.id, 'VERIFIED')"
+                                            :disabled="updatingIndependentId === drv.id"
+                                            class="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-xs transition disabled:opacity-50"
+                                        >
+                                            Verifikasi Kembali
+                                        </button>
+                                    </template>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div v-else class="py-12 text-center text-gray-400 bg-gray-50 rounded-2xl border border-dashed border-gray-200">
+                            <i class="ri-shield-user-line text-3xl block mb-2 text-gray-300"></i>
+                            <p class="text-xs font-bold text-gray-600">Tidak ada supir independen ditemukan.</p>
+                            <p class="text-[11px] text-gray-400 mt-0.5">
+                                Supir yang mendaftar langsung dari APK tanpa kode ekspedisi akan muncul di sini.
+                            </p>
+                        </div>
+                    </div>
+
                     <!-- Footer Action -->
                     <div class="p-3 bg-gray-50 border-t border-gray-100 shrink-0 flex items-center justify-between text-xs">
                         <span class="text-gray-400 text-[11px]">
-                            Total Terhubung: <strong class="text-gray-700">{{ stats.active_count }} Armada</strong>
+                            <template v-if="activeTab === 'independent'">
+                                Terverifikasi: <strong class="text-gray-700">{{ independentStats.verified_count }} Supir</strong>
+                            </template>
+                            <template v-else>
+                                Total Terhubung: <strong class="text-gray-700">{{ stats.active_count }} Armada</strong>
+                            </template>
                         </span>
                         <button
                             type="button"

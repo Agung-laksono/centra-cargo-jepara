@@ -131,6 +131,21 @@ class FcmService
      * @param  array<string, mixed>  $data
      * @return array{sent: int, failed: int, total: int}
      */
+    public function sendToSuperAdmins(string $title, string $body, array $data = []): array
+    {
+        $userIds = User::withoutGlobalScope('expedition')
+            ->whereNull('expedition_id')
+            ->whereIn('role', ['ADMIN', 'SUPER_ADMIN', 'OWNER'])
+            ->pluck('id')
+            ->all();
+
+        return $this->sendToUsers($userIds, $title, $body, $data);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array{sent: int, failed: int, total: int}
+     */
     public function sendToWarehouseStaff(int $expeditionId, ?int $warehouseId, string $title, string $body, array $data = []): array
     {
         $query = User::withoutGlobalScope('expedition')
