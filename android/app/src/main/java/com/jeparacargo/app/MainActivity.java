@@ -13,6 +13,7 @@ import com.getcapacitor.WebViewListener;
 public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(ScreenLockPlugin.class);
         super.onCreate(savedInstanceState);
 
         View decorView = getWindow().getDecorView();

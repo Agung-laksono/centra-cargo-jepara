@@ -539,18 +539,22 @@ const handleLogout = async () => {
                         </div>
 
                         <!-- Kunci Layar HP / Biometrik Section -->
-                        <div v-if="isBiometricSupported" class="bg-white p-4 rounded-xl border border-gray-200 space-y-3">
+                        <div class="bg-white p-4 rounded-xl border border-gray-200 space-y-3">
                             <div class="flex items-center justify-between gap-2">
                                 <div>
-                                    <h5 class="font-bold text-xs text-gray-900">Kunci Layar HP (Sidik Jari / PIN)</h5>
+                                    <h5 class="font-bold text-xs text-gray-900">Kunci Layar HP (Sidik Jari / Wajah / PIN / Pola)</h5>
                                     <p class="text-[11px] text-gray-500">Masuk cepat tanpa ketik ulang sandi</p>
                                 </div>
 
                                 <span
+                                    v-if="isBiometricSupported"
                                     class="text-[11px] font-semibold shrink-0"
                                     :class="biometricRegisteredUser ? 'text-emerald-700' : 'text-gray-400'"
                                 >
                                     {{ biometricRegisteredUser ? 'Aktif' : 'Belum aktif' }}
+                                </span>
+                                <span v-else class="text-[11px] font-semibold text-amber-600 shrink-0">
+                                    Belum siap
                                 </span>
                             </div>
 
@@ -559,27 +563,32 @@ const handleLogout = async () => {
                                 <span>{{ biometricMsg.text }}</span>
                             </div>
 
-                            <button
-                                v-if="!biometricRegisteredUser"
-                                type="button"
-                                @click="handleActivateBiometric"
-                                :disabled="isBiometricRegistering"
-                                class="w-full py-2.5 px-3 rounded-lg bg-primary hover:bg-primaryDark text-white font-semibold text-xs flex items-center justify-center gap-2 transition disabled:opacity-50"
-                            >
-                                <i v-if="isBiometricRegistering" class="ri-loader-4-line animate-spin"></i>
-                                <i v-else class="ri-fingerprint-line text-sm"></i>
-                                <span>{{ isBiometricRegistering ? 'Memproses...' : 'Aktifkan Kunci HP' }}</span>
-                            </button>
+                            <template v-if="isBiometricSupported">
+                                <button
+                                    v-if="!biometricRegisteredUser"
+                                    type="button"
+                                    @click="handleActivateBiometric"
+                                    :disabled="isBiometricRegistering"
+                                    class="w-full py-2.5 px-3 rounded-lg bg-primary hover:bg-primaryDark text-white font-semibold text-xs flex items-center justify-center gap-2 transition disabled:opacity-50"
+                                >
+                                    <i v-if="isBiometricRegistering" class="ri-loader-4-line animate-spin"></i>
+                                    <i v-else class="ri-fingerprint-line text-sm"></i>
+                                    <span>{{ isBiometricRegistering ? 'Memproses...' : 'Aktifkan Kunci HP' }}</span>
+                                </button>
 
-                            <button
-                                v-else
-                                type="button"
-                                @click="handleRemoveBiometric"
-                                class="w-full py-2 px-3 rounded-lg bg-gray-100 hover:bg-red-50 text-gray-700 hover:text-red-600 font-semibold text-xs flex items-center justify-center gap-1.5 transition"
-                            >
-                                <i class="ri-delete-bin-line"></i>
-                                <span>Lepas Kunci HP</span>
-                            </button>
+                                <button
+                                    v-else
+                                    type="button"
+                                    @click="handleRemoveBiometric"
+                                    class="w-full py-2 px-3 rounded-lg bg-gray-100 hover:bg-red-50 text-gray-700 hover:text-red-600 font-semibold text-xs flex items-center justify-center gap-1.5 transition"
+                                >
+                                    <i class="ri-delete-bin-line"></i>
+                                    <span>Lepas Kunci HP</span>
+                                </button>
+                            </template>
+                            <p v-else class="text-[11px] text-gray-500 bg-gray-50 border border-gray-200 rounded-lg p-2.5 leading-snug">
+                                Aktifkan PIN, Pola, atau Sidik Jari di Pengaturan Keamanan HP (atau buka lewat aplikasi mobile resmi / HTTPS) untuk mengaktifkan login kunci layar.
+                            </p>
                         </div>
 
                         <!-- SEKSI KEMITRAAN EKSPEDISI (HANDSHAKE) -->

@@ -130,7 +130,7 @@ const submit = () => {
                         <span>{{ form.processing ? 'Memeriksa...' : 'Masuk' }}</span>
                     </button>
 
-                    <!-- Opsi Biometrik Sederhana jika aktif di HP ini -->
+                    <!-- Opsi Kunci Layar HP (Sidik Jari / Wajah / PIN / Pola) jika aktif di HP ini -->
                     <div v-if="registeredUser" class="flex items-center gap-2">
                         <button
                             type="button"
@@ -140,22 +140,23 @@ const submit = () => {
                         >
                             <i v-if="isAuthenticating" class="ri-loader-4-line animate-spin text-base"></i>
                             <i v-else class="ri-fingerprint-line text-lg text-primary"></i>
-                            <span class="truncate">{{ isAuthenticating ? 'Memeriksa...' : `Sidik Jari · ${registeredUser.name.split(' ')[0]}` }}</span>
+                            <span class="truncate">{{ isAuthenticating ? 'Memeriksa...' : `Kunci Layar HP · ${registeredUser.name.split(' ')[0]}` }}</span>
                         </button>
                         <button
                             type="button"
                             @click="handleRemoveBiometric"
                             class="w-11 h-11 rounded-xl border border-gray-200 text-gray-400 hover:text-gray-700 flex items-center justify-center shrink-0"
-                            title="Lepas Kunci HP"
+                            title="Lepas Kunci Layar HP"
                         >
                             <i class="ri-close-line text-lg"></i>
                         </button>
                     </div>
                 </div>
 
-                <p v-if="biometricError" class="text-xs text-red-600 font-medium">
-                    {{ biometricError }}
-                </p>
+                <div v-if="biometricError" class="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-medium flex items-center gap-2">
+                    <i class="ri-error-warning-fill shrink-0"></i>
+                    <span>{{ biometricError }}</span>
+                </div>
             </form>
         </div>
 

@@ -1447,7 +1447,7 @@ const transitionProps = computed(() => {
                             </span>
                         </div>
                         <div v-if="biometricRegisteredUser" class="text-[11px] text-gray-500 pt-1 border-t border-gray-200/60">
-                            Terdaftar untuk: <b class="text-gray-800">{{ biometricRegisteredUser.name }}</b> ({{ biometricRegisteredUser.username }})
+                            Terdaftar untuk: <b class="text-gray-800">{{ biometricRegisteredUser.name }}</b> ({{ biometricRegisteredUser.email || biometricRegisteredUser.username }})
                         </div>
                     </div>
 

@@ -1,22 +1,24 @@
 import { ref } from 'vue';
 import axios from 'axios';
 import localforage from 'localforage';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 
 const BIOMETRIC_STORAGE_KEY = 'cargo_biometric_device';
+const ScreenLock = registerPlugin('ScreenLock');
 
-// Helper to convert base64 / string to Uint8Array and back
+function isNativeScreenLockAvailable() {
+    try {
+        return typeof window !== 'undefined'
+            && Capacitor.isNativePlatform()
+            && Capacitor.isPluginAvailable('ScreenLock');
+    } catch (e) {
+        return false;
+    }
+}
+
 function stringToUint8Array(str) {
     const encoder = new TextEncoder();
     return encoder.encode(str);
-}
-
-function bufferToBase64(buffer) {
-    let binary = '';
-    const bytes = new Uint8Array(buffer);
-    for (let i = 0; i < bytes.byteLength; i++) {
-        binary += String.fromCharCode(bytes[i]);
-    }
-    return window.btoa(binary);
 }
 
 function base64ToBuffer(base64) {
@@ -36,6 +38,41 @@ function base64ToBuffer(base64) {
     }
 }
 
+function generateNativeCredentialId() {
+    const bytes = new Uint8Array(16);
+    if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
+        window.crypto.getRandomValues(bytes);
+    } else {
+        for (let i = 0; i < bytes.length; i++) {
+            bytes[i] = Math.floor(Math.random() * 256);
+        }
+    }
+    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    return `cap-lock-${hex}`;
+}
+
+function mapAuthError(err, fallbackMessage) {
+    const serverMessage = err?.response?.data?.message;
+    if (serverMessage) {
+        return serverMessage;
+    }
+
+    const name = err?.name || '';
+    const msg = (err?.message || '').toLowerCase();
+
+    if (name === 'NotAllowedError' || msg.includes('cancel') || msg.includes('batal') || msg.includes('abort')) {
+        return 'Verifikasi kunci layar dibatalkan.';
+    }
+    if (name === 'SecurityError') {
+        return 'Kunci layar browser memerlukan koneksi aman (HTTPS) atau aplikasi mobile resmi.';
+    }
+    if (name === 'NotSupportedError') {
+        return 'Perangkat atau browser ini belum mendukung kunci layar.';
+    }
+
+    return err?.message || fallbackMessage;
+}
+
 export function useBiometricAuth() {
     const isSupported = ref(false);
     const isAuthenticating = ref(false);
@@ -43,8 +80,39 @@ export function useBiometricAuth() {
     const registeredUser = ref(null);
     const errorMessage = ref(null);
 
-    // Periksa apakah perangkat dan browser mendukung WebAuthn / Kunci Layar
+    const saveStoredDevice = async (deviceData) => {
+        await localforage.setItem(BIOMETRIC_STORAGE_KEY, deviceData);
+        if (isNativeScreenLockAvailable()) {
+            try {
+                await ScreenLock.saveCredential({ payload: JSON.stringify(deviceData) });
+            } catch (e) {}
+        }
+        registeredUser.value = deviceData.user || null;
+    };
+
+    const clearStoredDevice = async () => {
+        await localforage.removeItem(BIOMETRIC_STORAGE_KEY);
+        if (isNativeScreenLockAvailable()) {
+            try {
+                await ScreenLock.clearCredential();
+            } catch (e) {}
+        }
+        registeredUser.value = null;
+    };
+
+    // Periksa apakah perangkat mendukung kunci layar HP (Native Capacitor atau WebAuthn)
     const checkSupport = async () => {
+        if (isNativeScreenLockAvailable()) {
+            try {
+                const res = await ScreenLock.isAvailable();
+                isSupported.value = Boolean(res?.available);
+                return isSupported.value;
+            } catch (e) {
+                isSupported.value = false;
+                return false;
+            }
+        }
+
         if (typeof window === 'undefined' || !window.PublicKeyCredential) {
             isSupported.value = false;
             return false;
@@ -60,10 +128,22 @@ export function useBiometricAuth() {
         }
     };
 
-    // Muat data biometrik yang sudah terdaftar di HP ini
+    // Muat data kunci layar yang sudah terdaftar di HP ini
     const loadRegisteredDevice = async () => {
         try {
-            const data = await localforage.getItem(BIOMETRIC_STORAGE_KEY);
+            let data = await localforage.getItem(BIOMETRIC_STORAGE_KEY);
+
+            if ((!data || !data.credentialId || !data.authToken) && isNativeScreenLockAvailable()) {
+                const nativeRes = await ScreenLock.getCredential();
+                if (nativeRes?.payload) {
+                    const parsed = JSON.parse(nativeRes.payload);
+                    if (parsed?.credentialId && parsed?.authToken) {
+                        data = parsed;
+                        await localforage.setItem(BIOMETRIC_STORAGE_KEY, data);
+                    }
+                }
+            }
+
             if (data && data.credentialId && data.authToken) {
                 registeredUser.value = data.user || null;
                 return data;
@@ -83,74 +163,91 @@ export function useBiometricAuth() {
         const supported = await checkSupport();
         if (!supported) {
             isRegistering.value = false;
-            throw new Error('Perangkat ini belum mengaktifkan kunci layar (PIN/Pola/Sidik Jari) atau browser belum mendukung.');
+            const msg = isNativeScreenLockAvailable()
+                ? 'HP belum mengaktifkan kunci layar (PIN, Pola, atau Sidik Jari). Aktifkan di Pengaturan Keamanan HP terlebih dahulu.'
+                : 'Perangkat ini belum mengaktifkan kunci layar (PIN/Pola/Sidik Jari) atau browser belum mendukung.';
+            errorMessage.value = msg;
+            throw new Error(msg);
         }
 
         try {
-            const challenge = window.crypto.getRandomValues(new Uint8Array(32));
-            const userIdBytes = stringToUint8Array(String(user.id || '1'));
+            let credentialId = '';
+            let mode = 'webauthn';
 
-            const publicKeyOptions = {
-                challenge: challenge,
-                rp: {
-                    name: 'Jepara Cargo Mobile',
-                    id: window.location.hostname,
-                },
-                user: {
-                    id: userIdBytes,
-                    name: user.email || 'user@jeparacargo.com',
-                    displayName: user.name || 'Supir / Staf Jepara Cargo',
-                },
-                pubKeyCredParams: [
-                    { type: 'public-key', alg: -7 },  // ES256
-                    { type: 'public-key', alg: -257 }, // RS256
-                ],
-                authenticatorSelection: {
-                    authenticatorAttachment: 'platform', // Kunci layar bawaan HP (Sidik Jari, Wajah, Pola, PIN)
-                    userVerification: 'required',
-                    requireResidentKey: false,
-                },
-                timeout: 60000,
-            };
+            if (isNativeScreenLockAvailable()) {
+                await ScreenLock.authenticate({
+                    title: 'Aktifkan Kunci Layar HP',
+                    subtitle: 'Verifikasi sidik jari, wajah, PIN, atau pola HP Anda',
+                });
+                credentialId = generateNativeCredentialId();
+                mode = 'native';
+            } else {
+                const challenge = window.crypto.getRandomValues(new Uint8Array(32));
+                const userIdBytes = stringToUint8Array(String(user.id || '1'));
 
-            // Munculkan dialog keamanan sistem HP Android
-            const credential = await navigator.credentials.create({
-                publicKey: publicKeyOptions,
-            });
+                const publicKeyOptions = {
+                    challenge: challenge,
+                    rp: {
+                        name: 'Jepara Cargo Mobile',
+                        id: window.location.hostname,
+                    },
+                    user: {
+                        id: userIdBytes,
+                        name: user.email || 'user@jeparacargo.com',
+                        displayName: user.name || 'Supir / Staf Jepara Cargo',
+                    },
+                    pubKeyCredParams: [
+                        { type: 'public-key', alg: -7 },
+                        { type: 'public-key', alg: -257 },
+                    ],
+                    authenticatorSelection: {
+                        authenticatorAttachment: 'platform',
+                        userVerification: 'required',
+                        requireResidentKey: false,
+                    },
+                    timeout: 60000,
+                };
 
-            if (!credential || !credential.id) {
-                throw new Error('Kunci layar dibatalkan.');
+                const credential = await navigator.credentials.create({
+                    publicKey: publicKeyOptions,
+                });
+
+                if (!credential || !credential.id) {
+                    throw new Error('Verifikasi kunci layar dibatalkan.');
+                }
+
+                credentialId = credential.id;
             }
 
-            // Simpan pendaftaran ke backend
             const response = await axios.post('/biometric/register', {
-                credential_id: credential.id,
+                credential_id: credentialId,
                 device_name: navigator.userAgent.substring(0, 100),
             });
 
             if (response.data.status === 'success') {
                 const deviceData = {
-                    credentialId: credential.id,
+                    credentialId,
                     authToken: response.data.auth_token,
                     user: response.data.user || user,
+                    mode,
                     registeredAt: new Date().toISOString(),
                 };
 
-                await localforage.setItem(BIOMETRIC_STORAGE_KEY, deviceData);
-                registeredUser.value = deviceData.user;
+                await saveStoredDevice(deviceData);
                 return response.data;
-            } else {
-                throw new Error(response.data.message || 'Gagal mendaftarkan biometrik.');
             }
+
+            throw new Error(response.data.message || 'Gagal mendaftarkan kunci layar.');
         } catch (err) {
-            errorMessage.value = err.message || 'Verifikasi kunci layar gagal.';
-            throw err;
+            const friendly = mapAuthError(err, 'Verifikasi kunci layar gagal.');
+            errorMessage.value = friendly;
+            throw new Error(friendly);
         } finally {
             isRegistering.value = false;
         }
     };
 
-    // Masuk dengan Kunci Layar / Sidik Jari
+    // Masuk dengan Kunci Layar HP (Sidik Jari, Wajah, PIN, atau Pola)
     const loginWithBiometric = async () => {
         errorMessage.value = null;
         isAuthenticating.value = true;
@@ -158,51 +255,63 @@ export function useBiometricAuth() {
         const deviceData = await loadRegisteredDevice();
         if (!deviceData) {
             isAuthenticating.value = false;
-            throw new Error('Belum ada akun yang dihubungkan dengan kunci layar di perangkat ini.');
+            const msg = 'Belum ada akun yang dihubungkan dengan kunci layar di perangkat ini.';
+            errorMessage.value = msg;
+            throw new Error(msg);
         }
 
         try {
-            const challenge = window.crypto.getRandomValues(new Uint8Array(32));
-            const rawIdBuffer = base64ToBuffer(deviceData.credentialId);
+            if (deviceData.mode === 'native' || isNativeScreenLockAvailable()) {
+                if (!isNativeScreenLockAvailable()) {
+                    throw new Error('Kunci layar perangkat ini hanya dapat dibuka melalui aplikasi mobile.');
+                }
 
-            const getOptions = {
-                challenge: challenge,
-                allowCredentials: [
-                    {
-                        type: 'public-key',
-                        id: rawIdBuffer,
-                        transports: ['internal'],
+                await ScreenLock.authenticate({
+                    title: 'Masuk dengan Kunci Layar',
+                    subtitle: `Verifikasi untuk masuk sebagai ${deviceData.user?.name || 'Pengguna'}`,
+                });
+            } else {
+                const challenge = window.crypto.getRandomValues(new Uint8Array(32));
+                const rawIdBuffer = base64ToBuffer(deviceData.credentialId);
+
+                const assertion = await navigator.credentials.get({
+                    publicKey: {
+                        challenge: challenge,
+                        allowCredentials: [
+                            {
+                                type: 'public-key',
+                                id: rawIdBuffer,
+                                transports: ['internal'],
+                            },
+                        ],
+                        userVerification: 'required',
+                        timeout: 60000,
                     },
-                ],
-                userVerification: 'required', // Wajibkan sidik jari/wajah/pola/PIN
-                timeout: 60000,
-            };
+                });
 
-            // Munculkan dialog Android Kunci Layar
-            const assertion = await navigator.credentials.get({
-                publicKey: getOptions,
-            });
-
-            if (!assertion) {
-                throw new Error('Verifikasi kunci layar dibatalkan.');
+                if (!assertion) {
+                    throw new Error('Verifikasi kunci layar dibatalkan.');
+                }
             }
 
-            // Kirim token autentikasi ke backend
             const res = await axios.post('/biometric/login', {
                 credential_id: deviceData.credentialId,
                 auth_token: deviceData.authToken,
             });
 
             if (res.data.status === 'success') {
-                // Arahkan ke rute tujuan
                 window.location.href = res.data.redirect_url || '/dashboard';
                 return res.data;
-            } else {
-                throw new Error(res.data.message || 'Autentikasi gagal.');
             }
+
+            throw new Error(res.data.message || 'Autentikasi gagal.');
         } catch (err) {
-            errorMessage.value = err.message || 'Verifikasi kunci layar gagal atau dibatalkan.';
-            throw err;
+            if (err?.response?.status === 401) {
+                await clearStoredDevice();
+            }
+            const friendly = mapAuthError(err, 'Verifikasi kunci layar gagal atau dibatalkan.');
+            errorMessage.value = friendly;
+            throw new Error(friendly);
         } finally {
             isAuthenticating.value = false;
         }
@@ -213,8 +322,7 @@ export function useBiometricAuth() {
         try {
             await axios.post('/biometric/disable');
         } catch (e) {}
-        await localforage.removeItem(BIOMETRIC_STORAGE_KEY);
-        registeredUser.value = null;
+        await clearStoredDevice();
     };
 
     return {
