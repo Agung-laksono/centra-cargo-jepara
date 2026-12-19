@@ -54,6 +54,8 @@ class FcmService
         return [
             'service_account_json' => $serviceAccountJson,
             'has_service_account' => is_array($decodedSa) && ! empty($decodedSa['client_email']) && ! empty($decodedSa['private_key']),
+            'service_account_email' => is_array($decodedSa) ? trim((string) ($decodedSa['client_email'] ?? '')) : '',
+            'service_account_project_id' => is_array($decodedSa) ? trim((string) ($decodedSa['project_id'] ?? '')) : '',
             'project_id' => $projectId,
             'api_key' => trim((string) ($saved['fcm_api_key'] ?? env('FCM_API_KEY', ''))),
             'auth_domain' => trim((string) ($saved['fcm_auth_domain'] ?? env('FCM_AUTH_DOMAIN', ''))),

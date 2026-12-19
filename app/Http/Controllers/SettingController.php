@@ -138,6 +138,8 @@ class SettingController extends Controller
             $fcmConfig = app(FcmService::class)->getConfig();
             $fcmData = [
                 'has_service_account' => $fcmConfig['has_service_account'],
+                'service_account_email' => $fcmConfig['service_account_email'],
+                'service_account_project_id' => $fcmConfig['service_account_project_id'],
                 'project_id' => $fcmConfig['project_id'],
                 'api_key' => $fcmConfig['api_key'],
                 'auth_domain' => $fcmConfig['auth_domain'],
@@ -578,6 +580,10 @@ class SettingController extends Controller
      */
     protected function updateEnvFile(array $data)
     {
+        if (app()->environment('testing')) {
+            return;
+        }
+
         $envPath = base_path('.env');
         if (! file_exists($envPath)) {
             return;
@@ -722,7 +728,7 @@ class SettingController extends Controller
             ]);
         }
 
-        if ($serviceAccountJson !== '') {
+        if ($serviceAccountJson !== '' && ! app()->environment('testing')) {
             @file_put_contents(storage_path('app/firebase-service-account.json'), $serviceAccountJson);
         }
 

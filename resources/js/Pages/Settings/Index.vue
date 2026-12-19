@@ -1021,15 +1021,85 @@ const fcmForm = useForm({
 });
 
 const hasSavedFcmSa = ref(!!props.fcm?.has_service_account);
+const savedFcmSaEmail = ref(props.fcm?.service_account_email || '');
+const savedFcmSaProjectId = ref(props.fcm?.service_account_project_id || '');
 const selectedFcmFileName = ref('');
+const selectedFcmSaPreview = ref('');
 const isTestingFcm = ref(false);
 const fcmTestResult = ref(null);
+const showFcmGuide = ref(!props.fcm?.has_service_account || !props.fcm?.api_key || !props.fcm?.app_id || !props.fcm?.vapid_key);
+const fcmConfigSnippet = ref('');
+const fcmSnippetNotice = ref('');
 
-const handleFcmFileChange = (e) => {
+watch(
+    () => props.fcm,
+    (next) => {
+        if (!next) return;
+        hasSavedFcmSa.value = !!next.has_service_account;
+        savedFcmSaEmail.value = next.service_account_email || '';
+        savedFcmSaProjectId.value = next.service_account_project_id || '';
+    },
+    { deep: true }
+);
+
+const handleFcmFileChange = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     fcmForm.fcm_service_account_file = file;
     selectedFcmFileName.value = file.name;
+    selectedFcmSaPreview.value = '';
+
+    try {
+        const text = await file.text();
+        const parsed = JSON.parse(text);
+        if (parsed?.project_id && !fcmForm.fcm_project_id) {
+            fcmForm.fcm_project_id = String(parsed.project_id).trim();
+        }
+        if (parsed?.client_email) {
+            selectedFcmSaPreview.value = String(parsed.client_email).trim();
+        }
+    } catch {
+        // Validasi detail dilakukan di server saat disimpan
+    }
+};
+
+const applyFirebaseConfigSnippet = () => {
+    const raw = fcmConfigSnippet.value.trim();
+    if (!raw) {
+        fcmSnippetNotice.value = 'Tempel dulu isi const firebaseConfig = { ... } dari Firebase Console.';
+        return;
+    }
+
+    const extract = (key) => {
+        const match = raw.match(new RegExp(`["']?${key}["']?\\s*:\\s*["']([^"']+)["']`));
+        return match ? match[1].trim() : '';
+    };
+
+    const mapping = [
+        ['projectId', 'fcm_project_id'],
+        ['messagingSenderId', 'fcm_messaging_sender_id'],
+        ['apiKey', 'fcm_api_key'],
+        ['appId', 'fcm_app_id'],
+        ['authDomain', 'fcm_auth_domain'],
+        ['storageBucket', 'fcm_storage_bucket'],
+    ];
+
+    let filled = 0;
+    for (const [sourceKey, targetField] of mapping) {
+        const value = extract(sourceKey);
+        if (value) {
+            fcmForm[targetField] = value;
+            filled++;
+        }
+    }
+
+    if (filled === 0) {
+        fcmSnippetNotice.value = 'Tidak ditemukan properti firebaseConfig (apiKey, projectId, appId, dll.).';
+        return;
+    }
+
+    fcmSnippetNotice.value = `${filled} field Web Config berhasil diisi otomatis. Tinggal lengkapi VAPID Key lalu simpan.`;
+    fcmConfigSnippet.value = '';
 };
 
 const submitFcmIntegration = () => {
@@ -1039,9 +1109,13 @@ const submitFcmIntegration = () => {
         onSuccess: () => {
             if (fcmForm.fcm_service_account_file || fcmForm.fcm_service_account_json.trim() !== '') {
                 hasSavedFcmSa.value = true;
+                if (selectedFcmSaPreview.value) {
+                    savedFcmSaEmail.value = selectedFcmSaPreview.value;
+                }
                 fcmForm.fcm_service_account_file = null;
                 fcmForm.fcm_service_account_json = '';
                 selectedFcmFileName.value = '';
+                selectedFcmSaPreview.value = '';
             }
             showIntegrationToast('Konfigurasi Firebase Cloud Messaging (FCM) berhasil disimpan!');
         },
@@ -1978,17 +2052,128 @@ const testFcmConnection = async () => {
                                     <p class="text-xs text-gray-500 mt-0.5">Kirim push notifikasi ke HP Supir, Gudang &amp; Admin meski aplikasi sedang ditutup.</p>
                                 </div>
                             </div>
+                            <button
+                                type="button"
+                                @click="showFcmGuide = !showFcmGuide"
+                                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-orange-200 bg-orange-50/80 hover:bg-orange-100 text-orange-700 text-xs font-bold transition-all shrink-0 self-start sm:self-auto"
+                            >
+                                <i class="ri-book-open-line"></i>
+                                <span>{{ showFcmGuide ? 'Tutup Panduan' : 'Cara Ambil Kredensial' }}</span>
+                                <i :class="showFcmGuide ? 'ri-arrow-up-s-line' : 'ri-arrow-down-s-line'"></i>
+                            </button>
+                        </div>
+
+                        <!-- Panduan Pengambilan Kredensial Firebase -->
+                        <div v-if="showFcmGuide" class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3.5 text-xs text-slate-700">
+                            <div class="flex items-start justify-between gap-2">
+                                <div class="font-bold text-slate-900 flex items-center gap-2">
+                                    <i class="ri-firebase-fill text-orange-500 text-base"></i>
+                                    <span>Panduan Mengambil Data dari Firebase Console</span>
+                                </div>
+                                <a
+                                    href="https://console.firebase.google.com/"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="inline-flex items-center gap-1 text-[11px] font-bold text-orange-600 hover:text-orange-700 shrink-0"
+                                >
+                                    <span>Buka Firebase Console</span>
+                                    <i class="ri-external-link-line"></i>
+                                </a>
+                            </div>
+
+                            <ol class="space-y-2 text-[11px] leading-relaxed list-decimal list-inside text-slate-600">
+                                <li>
+                                    <strong class="text-slate-800">File Service Account JSON (Wajib Server → APK &amp; Web):</strong>
+                                    Buka project di Firebase Console → ikon gerigi <strong class="text-slate-800">Project settings</strong> → tab <strong class="text-slate-800">Service accounts</strong> → pilih <strong class="text-slate-800">Firebase Admin SDK</strong> → klik <strong class="text-slate-800">Generate new private key</strong> untuk mengunduh file <code class="bg-white px-1 py-0.5 rounded border border-slate-200">*.json</code>, lalu unggah di langkah 1 di bawah.
+                                </li>
+                                <li>
+                                    <strong class="text-slate-800">Web Config (6 Kolom SDK Web):</strong>
+                                    Di <strong class="text-slate-800">Project settings → General</strong> → gulir ke <strong class="text-slate-800">Your apps</strong> → pilih Web App (atau klik <strong class="text-slate-800">Add app → Web (&lt;/&gt;)</strong> jika belum ada) → salin isi <code class="bg-white px-1 py-0.5 rounded border border-slate-200">const firebaseConfig = &#123; ... &#125;</code> lalu gunakan kotak tempel cepat di bawah.
+                                </li>
+                                <li>
+                                    <strong class="text-slate-800">Web Push Certificate (VAPID Public Key):</strong>
+                                    Di <strong class="text-slate-800">Project settings → Cloud Messaging</strong> → gulir ke <strong class="text-slate-800">Web configuration → Web Push certificates</strong> → klik <strong class="text-slate-800">Generate key pair</strong> → pakai ikon <strong class="text-slate-800">Copy</strong> pada kolom <em>Key pair</em> lalu tempel ke kolom VAPID Key (hindari ketik manual agar huruf <code class="bg-white px-1 rounded">O</code> dan angka <code class="bg-white px-1 rounded">0</code> tidak tertukar).
+                                </li>
+                                <li>
+                                    <strong class="text-slate-800">Khusus APK Android:</strong>
+                                    Pastikan file <code class="bg-white px-1 py-0.5 rounded border border-slate-200">google-services.json</code> (dari <strong class="text-slate-800">Project settings → General → Android app</strong>) sudah diletakkan di <code class="bg-white px-1 py-0.5 rounded border border-slate-200">android/app/google-services.json</code> sebelum build APK.
+                                </li>
+                            </ol>
+
+                            <!-- Tempel Cepat Snippet firebaseConfig -->
+                            <div class="pt-2 border-t border-slate-200/80 space-y-2">
+                                <label class="text-[11px] font-bold text-slate-800 block">Tempel Cepat Snippet <code class="bg-white px-1 rounded border border-slate-200">firebaseConfig</code> (Opsional — isi 6 kolom otomatis)</label>
+                                <div class="flex flex-col sm:flex-row gap-2">
+                                    <textarea
+                                        v-model="fcmConfigSnippet"
+                                        rows="2"
+                                        placeholder='Tempel blok const firebaseConfig = { apiKey: "...", authDomain: "...", projectId: "...", ... }; dari Firebase Console'
+                                        class="flex-1 px-3 py-2 bg-white border border-slate-200 rounded-xl text-[11px] font-mono focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                                    ></textarea>
+                                    <button
+                                        type="button"
+                                        @click="applyFirebaseConfigSnippet"
+                                        class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold transition-all shrink-0 self-start sm:self-stretch flex items-center justify-center gap-1.5"
+                                    >
+                                        <i class="ri-magic-line"></i>
+                                        <span>Isi Otomatis</span>
+                                    </button>
+                                </div>
+                                <p v-if="fcmSnippetNotice" class="text-[11px] font-semibold text-emerald-700">{{ fcmSnippetNotice }}</p>
+                            </div>
                         </div>
 
                         <div class="space-y-4">
                             <!-- Upload Service Account JSON -->
-                            <div class="p-4 rounded-xl bg-orange-50/60 border border-orange-200/70 space-y-2.5">
-                                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                                    <div>
-                                        <label class="text-xs font-bold text-gray-800 block">1. File Service Account JSON (Server Key FCM v1)</label>
-                                        <p class="text-[11px] text-gray-500">Pilih file <code class="bg-white px-1 rounded">cargo-6400b-firebase-adminsdk-*.json</code> dari Desktop Anda.</p>
+                            <div
+                                class="p-4 rounded-xl border space-y-2.5 transition-colors"
+                                :class="{
+                                    'bg-sky-50/70 border-sky-200': selectedFcmFileName,
+                                    'bg-emerald-50/60 border-emerald-200': !selectedFcmFileName && hasSavedFcmSa,
+                                    'bg-amber-50/70 border-amber-200': !selectedFcmFileName && !hasSavedFcmSa,
+                                }"
+                            >
+                                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                                    <div class="space-y-1">
+                                        <div class="flex flex-wrap items-center gap-2">
+                                            <label class="text-xs font-bold text-gray-800">1. File Service Account JSON (Server Key FCM v1)</label>
+                                            <span
+                                                v-if="selectedFcmFileName"
+                                                class="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-100 text-sky-800"
+                                            >
+                                                <i class="ri-file-add-line"></i>
+                                                File Baru Dipilih (Belum Disimpan)
+                                            </span>
+                                            <span
+                                                v-else-if="hasSavedFcmSa"
+                                                class="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700"
+                                            >
+                                                <i class="ri-checkbox-circle-fill"></i>
+                                                Sudah Ada File JSON Tersimpan
+                                            </span>
+                                            <span
+                                                v-else
+                                                class="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800"
+                                            >
+                                                <i class="ri-alert-fill"></i>
+                                                Masih Kosong (Belum Ada File)
+                                            </span>
+                                        </div>
+
+                                        <p v-if="selectedFcmFileName" class="text-[11px] text-sky-800">
+                                            File dipilih: <code class="bg-white px-1.5 py-0.5 rounded border border-sky-200 font-semibold">{{ selectedFcmFileName }}</code>
+                                            <span v-if="selectedFcmSaPreview"> · {{ selectedFcmSaPreview }}</span>
+                                            — klik <strong>Simpan Pengaturan FCM</strong> di bawah.
+                                        </p>
+                                        <p v-else-if="hasSavedFcmSa" class="text-[11px] text-emerald-800">
+                                            Service Account aktif di server<span v-if="savedFcmSaEmail">: <code class="bg-white px-1.5 py-0.5 rounded border border-emerald-200">{{ savedFcmSaEmail }}</code></span>
+                                            <span v-if="savedFcmSaProjectId"> ({{ savedFcmSaProjectId }})</span>. Biarkan jika tidak ingin mengganti.
+                                        </p>
+                                        <p v-else class="text-[11px] text-amber-800">
+                                            Belum ada file JSON di server. Pilih file <code class="bg-white px-1 rounded border border-amber-200">*-firebase-adminsdk-*.json</code> dari komputer Anda.
+                                        </p>
                                     </div>
-                                    <label class="cursor-pointer inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white border border-orange-300 text-orange-700 hover:bg-orange-100 text-xs font-bold transition-all shadow-sm shrink-0">
+                                    <label class="cursor-pointer inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white border border-orange-300 text-orange-700 hover:bg-orange-100 text-xs font-bold transition-all shadow-sm shrink-0 self-start sm:self-center">
                                         <i class="ri-upload-2-line"></i>
                                         <span>{{ selectedFcmFileName || (hasSavedFcmSa ? 'Ganti File JSON' : 'Pilih File JSON') }}</span>
                                         <input type="file" accept=".json,application/json" @change="handleFcmFileChange" class="hidden">
@@ -2000,37 +2185,44 @@ const testFcmConnection = async () => {
                             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 <div class="space-y-1.5">
                                     <label class="text-xs font-bold text-gray-700">Project ID</label>
-                                    <input v-model="fcmForm.fcm_project_id" type="text" placeholder="cargo-6400b" class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                                    <input v-model="fcmForm.fcm_project_id" type="text" placeholder="contoh: cargo-6400b" class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                                    <p class="text-[10px] text-gray-400">Dari <code class="text-gray-500">firebaseConfig.projectId</code> atau otomatis dari file JSON.</p>
                                 </div>
 
                                 <div class="space-y-1.5">
                                     <label class="text-xs font-bold text-gray-700">Messaging Sender ID</label>
-                                    <input v-model="fcmForm.fcm_messaging_sender_id" type="text" placeholder="263022844469" class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                                    <input v-model="fcmForm.fcm_messaging_sender_id" type="text" placeholder="contoh: 263022844469" class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                                    <p class="text-[10px] text-gray-400">Dari <code class="text-gray-500">firebaseConfig.messagingSenderId</code> (Project settings → General).</p>
                                 </div>
 
                                 <div class="space-y-1.5">
                                     <label class="text-xs font-bold text-gray-700">Web API Key</label>
-                                    <input v-model="fcmForm.fcm_api_key" type="text" placeholder="AIzaSy..." class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                                    <input v-model="fcmForm.fcm_api_key" type="text" placeholder="contoh: AIzaSy..." class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                                    <p class="text-[10px] text-gray-400">Dari <code class="text-gray-500">firebaseConfig.apiKey</code> (Project settings → General → Your apps Web).</p>
                                 </div>
 
                                 <div class="space-y-1.5">
                                     <label class="text-xs font-bold text-gray-700">Web App ID</label>
-                                    <input v-model="fcmForm.fcm_app_id" type="text" placeholder="1:263022844469:web:..." class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                                    <input v-model="fcmForm.fcm_app_id" type="text" placeholder="contoh: 1:263022844469:web:..." class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                                    <p class="text-[10px] text-gray-400">Dari <code class="text-gray-500">firebaseConfig.appId</code> (kode <code class="text-gray-500">:web:</code>, bukan <code class="text-gray-500">:android:</code>).</p>
                                 </div>
 
                                 <div class="space-y-1.5">
                                     <label class="text-xs font-bold text-gray-700">Auth Domain</label>
-                                    <input v-model="fcmForm.fcm_auth_domain" type="text" placeholder="cargo-6400b.firebaseapp.com" class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                                    <input v-model="fcmForm.fcm_auth_domain" type="text" placeholder="contoh: cargo-6400b.firebaseapp.com" class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                                    <p class="text-[10px] text-gray-400">Dari <code class="text-gray-500">firebaseConfig.authDomain</code>.</p>
                                 </div>
 
                                 <div class="space-y-1.5">
                                     <label class="text-xs font-bold text-gray-700">Storage Bucket</label>
-                                    <input v-model="fcmForm.fcm_storage_bucket" type="text" placeholder="cargo-6400b.firebasestorage.app" class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                                    <input v-model="fcmForm.fcm_storage_bucket" type="text" placeholder="contoh: cargo-6400b.firebasestorage.app" class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                                    <p class="text-[10px] text-gray-400">Dari <code class="text-gray-500">firebaseConfig.storageBucket</code>.</p>
                                 </div>
 
                                 <div class="space-y-1.5 sm:col-span-2">
                                     <label class="text-xs font-bold text-gray-700">Web Push Certificate (VAPID Public Key)</label>
-                                    <input v-model="fcmForm.fcm_vapid_key" type="text" placeholder="BE2R2kb2PcOnXGET..." class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                                    <input v-model="fcmForm.fcm_vapid_key" type="text" placeholder="contoh: BE2R2kb2PcOnXGET..." class="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-mono focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                                    <p class="text-[10px] text-gray-400">Dari <strong class="text-gray-500">Project settings → Cloud Messaging → Web Push certificates → Key pair</strong>.</p>
                                 </div>
                             </div>
                         </div>
