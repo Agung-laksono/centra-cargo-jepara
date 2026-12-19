@@ -55,8 +55,8 @@ const isMultiExpedition = computed(() => {
 
 const roleLabel = computed(() => {
     const role = props.driverRole || currentUser.value?.role;
-    if (role === 'DRIVER_PICKUP') return 'Supir Penjemputan (Lokal)';
-    if (role === 'DRIVER_LINTAS') return 'Supir Pengantaran (Lintas Kota)';
+    if (role === 'DRIVER_PICKUP') return 'Supir Jemput (Lokal)';
+    if (role === 'DRIVER_LINTAS') return 'Supir Pengantaran (Gudang / Konsumen)';
     return 'Staf Lapangan';
 });
 
@@ -376,7 +376,7 @@ const handleLogout = async () => {
                                         <i class="ri-fingerprint-line text-lg"></i>
                                     </div>
                                     <div>
-                                        <h5 class="font-extrabold text-xs text-gray-900">Kunci Layar HP (Biometrik)</h5>
+                                        <h5 class="font-extrabold text-xs text-gray-900">Kunci Layar HP (Sidik Jari / PIN)</h5>
                                         <p class="text-[10px] text-gray-500">Masuk instan dengan sidik jari / PIN HP</p>
                                     </div>
                                 </div>
@@ -544,7 +544,7 @@ const handleLogout = async () => {
                             class="w-full py-3 px-4 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 font-bold text-xs flex items-center justify-center gap-2 transition border border-red-200/80 active:scale-[0.99]"
                         >
                             <i class="ri-logout-box-r-line text-base"></i>
-                            <span>Keluar dari Aplikasi (Logout)</span>
+                            <span>Keluar Akun</span>
                         </button>
 
                         <button

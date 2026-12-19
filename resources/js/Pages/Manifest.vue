@@ -437,7 +437,7 @@ const fleetSummaryText = computed(() => {
     }
     if (form.ekspedisi === 'Internal') {
         if (driverAssignmentMode.value === 'auto') {
-            return `${form.rute} · Bebas (Handshake)`;
+            return `${form.rute} · Bebas (Scan QR)`;
         }
         const d = selectedDriver.value;
         const driverName = d ? d.name : 'Supir';
@@ -889,7 +889,7 @@ const handleScan = (decodedText) => {
 </script>
 
 <template>
-    <Head title="Surat Jalan & Manifest" />
+    <Head title="Surat Jalan & Muatan" />
 
     <div class="bg-[#f8f9fc] min-h-[100dvh] font-sans antialiased text-gray-800 pb-20 max-w-md mx-auto shadow-2xl relative selection:bg-primary/20">
         
@@ -1006,7 +1006,7 @@ const handleScan = (decodedText) => {
                                     {{ isFleetConfigured ? (form.rute || 'Rute Armada') : 'Armada & Supir' }}
                                 </p>
                                 <p class="text-[11px] font-black truncate leading-tight">
-                                    {{ isFleetConfigured ? (form.ekspedisi === 'Internal' ? (driverAssignmentMode === 'auto' ? 'Bebas (Handshake)' : (selectedDriver?.name || 'Supir')) : ('Vendor ' + (form.vendor_name || ''))) : 'Belum Diatur ▾' }}
+                                    {{ isFleetConfigured ? (form.ekspedisi === 'Internal' ? (driverAssignmentMode === 'auto' ? 'Bebas (Scan QR)' : (selectedDriver?.name || 'Supir')) : ('Vendor ' + (form.vendor_name || ''))) : 'Belum Diatur ▾' }}
                                 </p>
                             </div>
                         </div>
@@ -1022,7 +1022,7 @@ const handleScan = (decodedText) => {
                         type="button"
                         :disabled="form.processing || form.koli_ids.length === 0"
                         class="h-[30px] px-3.5 rounded-xl text-xs font-bold bg-primary hover:bg-primaryDark text-white flex items-center gap-1.5 transition-all shadow-xs active:scale-95 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
-                        title="Simpan Surat Jalan & Manifest"
+                        title="Simpan Surat Jalan"
                     >
                         <i class="ri-save-3-line text-sm"></i>
                         <span>Simpan</span>
@@ -1432,7 +1432,7 @@ const handleScan = (decodedText) => {
                                 type="button"
                                 @click="openQrModal(manifest)"
                                 class="px-2.5 py-1.5 bg-slate-900 hover:bg-black text-white font-bold text-xs rounded-xl transition-all flex items-center gap-1 shadow-sm active:scale-95 cursor-pointer"
-                                title="Tampilkan QR Code Handshake untuk di-scan supir"
+                                title="Tampilkan QR Serah Terima untuk di-scan supir"
                             >
                                 <i class="ri-qr-code-line text-primary"></i>
                                 <span>QR</span>
@@ -1574,7 +1574,7 @@ const handleScan = (decodedText) => {
                                         :class="driverAssignmentMode === 'auto' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-900'"
                                     >
                                         <i class="ri-qr-scan-2-line text-primary"></i>
-                                        <span>Bebas (Handshake)</span>
+                                        <span>Bebas (Scan QR)</span>
                                     </button>
                                     <button 
                                         type="button"
@@ -1592,7 +1592,7 @@ const handleScan = (decodedText) => {
                             <div v-if="driverAssignmentMode === 'auto'" class="p-3.5 rounded-2xl bg-amber-50 border border-amber-200/80 text-amber-900 flex items-start gap-2.5 text-xs animate-fadeIn">
                                 <i class="ri-information-fill text-amber-600 text-lg shrink-0 mt-0.5"></i>
                                 <div class="leading-relaxed">
-                                    <p class="font-extrabold text-xs text-amber-950">Pool Armada Terbuka (Handshake)</p>
+                                    <p class="font-extrabold text-xs text-amber-950">Bebas (Scan QR di Gudang)</p>
                                     <p class="text-[11px] text-amber-800 mt-1 leading-normal">
                                         Surat jalan bisa langsung dicetak tanpa supir. Siapapun supir resmi yang memindai QR pada surat jalan fisik di gudang akan otomatis ditugaskan.
                                     </p>
@@ -1936,7 +1936,7 @@ const handleScan = (decodedText) => {
                                 v-if="isSaveSuccess" 
                                 class="absolute inset-0 flex items-center justify-center pointer-events-none z-10 text-white font-black text-xs uppercase tracking-wider"
                             >
-                                <i class="ri-check-line text-lg mr-1"></i> Menyimpan Manifest...
+                                <i class="ri-check-line text-lg mr-1"></i> Menyimpan Surat Jalan...
                             </div>
 
                             <!-- Draggable Thumb Button -->

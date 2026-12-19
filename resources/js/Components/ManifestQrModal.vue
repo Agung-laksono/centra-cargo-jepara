@@ -119,7 +119,7 @@ const handlePrint = () => {
                                 <i class="ri-qr-code-line text-lg"></i>
                             </div>
                             <div>
-                                <h4 class="font-extrabold text-sm text-gray-900 leading-tight">QR Handshake Surat Jalan</h4>
+                                <h4 class="font-extrabold text-sm text-gray-900 leading-tight">QR Serah Terima Surat Jalan</h4>
                                 <p class="text-[10px] text-gray-400 font-bold uppercase tracking-wider">
                                     MNF-{{ String(manifest.id).padStart(4, '0') }} • {{ manifest.type === 'PICKUP' ? 'Pickup' : 'Lintas' }}
                                 </p>
@@ -139,7 +139,7 @@ const handlePrint = () => {
                             <i class="ri-checkbox-circle-fill"></i>
                         </div>
                         <div>
-                            <h3 class="font-extrabold text-base text-emerald-700">Handshake Berhasil!</h3>
+                            <h3 class="font-extrabold text-base text-emerald-700">Serah Terima Berhasil!</h3>
                             <p class="text-xs text-gray-500 mt-0.5">Surat jalan telah berhasil diambil alih oleh supir armada.</p>
                         </div>
                         <div class="p-3.5 bg-emerald-50/80 rounded-2xl border border-emerald-200/80 text-center">
@@ -177,7 +177,7 @@ const handlePrint = () => {
                             <div class="flex justify-between items-center text-gray-500 text-[11px]">
                                 <span>Supir Armada:</span>
                                 <strong class="text-gray-800">
-                                    {{ (manifest.driver && manifest.driver !== 'Vendor') ? (manifest.driver?.name || manifest.driver) : (manifest.vendor_name ? 'Vendor: ' + manifest.vendor_name : 'Bebas (Tentukan via Handshake)') }}
+                                    {{ (manifest.driver && manifest.driver !== 'Vendor') ? (manifest.driver?.name || manifest.driver) : (manifest.vendor_name ? 'Vendor: ' + manifest.vendor_name : 'Bebas (Scan QR Supir)') }}
                                 </strong>
                             </div>
                             <div class="flex justify-between items-center text-gray-500 text-[11px]">

@@ -405,7 +405,7 @@ const hasActiveFilters = computed(() => {
                                     :class="driverAssignmentMode === 'auto' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-900'"
                                 >
                                     <i class="ri-qr-scan-2-line text-primary"></i>
-                                    <span>Bebas (Handshake)</span>
+                                    <span>Bebas (Scan QR)</span>
                                 </button>
                                 <button 
                                     type="button"
@@ -423,7 +423,7 @@ const hasActiveFilters = computed(() => {
                         <div v-if="driverAssignmentMode === 'auto'" class="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 flex items-start gap-2.5 text-xs animate-fadeIn mb-2">
                             <i class="ri-information-fill text-amber-600 text-base shrink-0 mt-0.5"></i>
                             <div class="leading-relaxed">
-                                <p class="font-extrabold text-xs text-amber-950">Tentukan via Handshake</p>
+                                <p class="font-extrabold text-xs text-amber-950">Tentukan via Scan QR</p>
                                 <p class="text-[11px] text-amber-800 mt-0.5">
                                     Surat tugas penjemputan bisa langsung dibuat. Supir armada toko yang memindai QR code akan otomatis menjadi penanggung jawab tugas ini.
                                 </p>
@@ -701,7 +701,7 @@ const hasActiveFilters = computed(() => {
                                     <button
                                         type="button"
                                         @click="openQrModal(manifest)"
-                                        title="Tampilkan QR Code Handshake"
+                                        title="Tampilkan QR Serah Terima"
                                         class="h-8 px-2.5 flex items-center gap-1 bg-slate-900 hover:bg-black text-white text-xs font-bold rounded-lg transition-all active:scale-95 cursor-pointer shadow-sm"
                                     >
                                         <i class="ri-qr-code-line text-primary text-sm"></i>

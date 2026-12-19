@@ -280,7 +280,7 @@ onMounted(() => {
             recentActivities.value.unshift({
                 id: Date.now(),
                 type: 'pickup',
-                title: `Handshake Supir: ${e.driverName || 'Supir'}`,
+                title: `Tugas Diambil Supir: ${e.driverName || 'Supir'}`,
                 time: 'Baru saja',
                 icon: 'ri-qr-scan-2-line',
                 color: 'text-amber-500',

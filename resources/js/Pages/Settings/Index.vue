@@ -201,15 +201,15 @@ const availableRoles = computed(() => {
         return [
             { id: 'SUPER_ADMIN', name: 'Super Admin (Agregator Platform)', desc: 'Akses penuh seluruh sistem & ekspedisi' },
             { id: 'ADMIN', name: 'Admin Ekspedisi', desc: 'Kelola operasional ekspedisi tertentu' },
-            { id: 'DRIVER_PICKUP', name: 'Supir Pickup (Dalam Kota)', desc: 'Ambil & jemput koli dari pengrajin/toko' },
-            { id: 'DRIVER_LINTAS', name: 'Supir Lintas Kota', desc: 'Bawa armada antar gudang' },
+            { id: 'DRIVER_PICKUP', name: 'Supir Jemput (Dalam Kota)', desc: 'Ambil & jemput koli dari pengrajin/toko' },
+            { id: 'DRIVER_LINTAS', name: 'Supir Pengantaran', desc: 'Antar ke gudang tujuan atau langsung ke konsumen' },
             { id: 'GUDANG', name: 'Staff Gudang', desc: 'Inbound, muat manifest & verifikasi koli' },
         ];
     }
     return [
         { id: 'ADMIN', name: 'Admin Ekspedisi', desc: 'Kelola operasional ekspedisi' },
-        { id: 'DRIVER_PICKUP', name: 'Supir Pickup (Dalam Kota)', desc: 'Ambil & jemput koli dari pengrajin/toko' },
-        { id: 'DRIVER_LINTAS', name: 'Supir Lintas Kota', desc: 'Bawa armada antar gudang' },
+        { id: 'DRIVER_PICKUP', name: 'Supir Jemput (Dalam Kota)', desc: 'Ambil & jemput koli dari pengrajin/toko' },
+        { id: 'DRIVER_LINTAS', name: 'Supir Pengantaran', desc: 'Antar ke gudang tujuan atau langsung ke konsumen' },
         { id: 'GUDANG', name: 'Staff Gudang', desc: 'Inbound, muat manifest & verifikasi koli' },
     ];
 });

@@ -7,6 +7,7 @@ use App\Models\Koli;
 use App\Models\Manifest;
 use App\Models\Shipment;
 use App\Services\TrackingService;
+use App\Services\WarehouseInboundService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -14,7 +15,10 @@ use Illuminate\Support\Facades\Storage;
 
 class SyncController extends Controller
 {
-    public function __construct(protected TrackingService $trackingService) {}
+    public function __construct(
+        protected TrackingService $trackingService,
+        protected WarehouseInboundService $warehouseInboundService,
+    ) {}
 
     /**
      * Menerima antrean sinkronisasi dari supir (DriverLintas)
@@ -111,56 +115,18 @@ class SyncController extends Controller
 
             if ($action === 'inbound_scan') {
                 $koliIds = $request->input('koli_ids', []);
+                $warehouseId = $request->input('warehouse_id') ? (int) $request->input('warehouse_id') : null;
+                $manifestId = $request->input('manifest_id') ? (int) $request->input('manifest_id') : null;
                 Log::info('Inbound Sync Received. Koli IDs: '.implode(',', $koliIds));
 
                 if (! empty($koliIds)) {
-                    DB::beginTransaction();
+                    $result = $this->warehouseInboundService->receiveKolis($koliIds, $warehouseId, $manifestId);
 
-                    // 1. Update status fisik setiap koli yang discan
-                    Koli::whereIn('id', $koliIds)->update([
-                        'physical_status' => Koli::STATUS_DI_GUDANG,
+                    return response()->json([
+                        'status' => 'success',
+                        'message' => 'Synced',
+                        'completed_manifests' => $result['completed_manifests'],
                     ]);
-
-                    // 2. Cek shipment-shipment yang terpengaruh
-                    $shipmentIds = Koli::whereIn('id', $koliIds)->pluck('shipment_id')->unique();
-                    $affectedShipments = [];
-
-                    foreach ($shipmentIds as $shipmentId) {
-                        $shipment = Shipment::with('kolis')->find($shipmentId);
-                        if ($shipment) {
-                            $allInWarehouse = $shipment->kolis->every(function ($k) {
-                                return in_array($k->physical_status, [
-                                    Koli::STATUS_DI_GUDANG,
-                                    Koli::STATUS_DALAM_PERJALANAN,
-                                    Koli::STATUS_TERKIRIM,
-                                ]);
-                            });
-
-                            $newStatus = $allInWarehouse ? 'Di Gudang' : 'Sebagian di Gudang';
-                            $shipment->update(['current_status' => $newStatus]);
-
-                            $this->trackingService->logStatus(
-                                $shipmentId,
-                                $newStatus,
-                                'Barang telah tiba dan diverifikasi masuk Gudang Utama.'
-                            );
-
-                            $affectedShipments[] = [
-                                'id' => $shipmentId,
-                                'status' => $newStatus,
-                            ];
-                        }
-                    }
-
-                    DB::commit();
-
-                    foreach ($affectedShipments as $aff) {
-                        try {
-                            broadcast(new \App\Events\KoliInboundScanned($aff['id'], $koliIds, $aff['status']));
-                        } catch (\Throwable $e) {
-                            Log::warning('Broadcast KoliInboundScanned error: '.$e->getMessage());
-                        }
-                    }
                 }
             }
 

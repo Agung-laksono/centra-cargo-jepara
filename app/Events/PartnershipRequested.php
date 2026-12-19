@@ -41,7 +41,7 @@ class PartnershipRequested implements ShouldBroadcastNow
         $this->phone = $partnership->driver?->phone_number ?? $partnership->user?->phone ?? '-';
         $this->vehicleName = $partnership->driver?->vehicle_name ?? 'Armada Standar';
         $this->role = $partnership->role;
-        $this->roleLabel = $partnership->role === 'DRIVER_PICKUP' ? 'Supir Penjemputan (Lokal)' : 'Supir Pengantaran (Lintas Kota)';
+        $this->roleLabel = $partnership->role === 'DRIVER_PICKUP' ? 'Supir Jemput (Lokal)' : 'Supir Pengantaran (Gudang / Konsumen)';
         $this->expeditionId = $partnership->expedition_id;
         $this->expeditionName = $partnership->expedition?->name ?? 'Gudang Ekspedisi';
         $this->status = $partnership->status;

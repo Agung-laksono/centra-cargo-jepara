@@ -579,7 +579,7 @@ class DriverOnboardingController extends Controller
                     'wa_url' => $waUrl,
                     'vehicle_name' => $vehicle,
                     'role' => $p->role,
-                    'role_label' => $p->role === 'DRIVER_PICKUP' ? 'Supir Penjemputan (Lokal)' : 'Supir Pengantaran (Lintas Kota)',
+                    'role_label' => $p->role === 'DRIVER_PICKUP' ? 'Supir Jemput (Lokal)' : 'Supir Pengantaran (Gudang / Konsumen)',
                     'status' => $p->status,
                     'created_at' => $p->created_at ? $p->created_at->format('d/m/Y H:i') : '-',
                     'created_at_human' => $p->created_at ? $p->created_at->diffForHumans() : '-',

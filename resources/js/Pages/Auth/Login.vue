@@ -56,8 +56,8 @@ const handleRemoveBiometric = async () => {
 };
 
 const formatRole = (role) => {
-    if (role === 'DRIVER_PICKUP') return 'Supir Penjemputan (Lokal)';
-    if (role === 'DRIVER_LINTAS') return 'Supir Pengantaran (Lintas Kota)';
+    if (role === 'DRIVER_PICKUP') return 'Supir Jemput (Lokal)';
+    if (role === 'DRIVER_LINTAS') return 'Supir Pengantaran (Gudang / Konsumen)';
     if (role === 'GUDANG') return 'Petugas Gudang / Checker';
     if (role === 'ADMIN') return 'Admin Ekspedisi';
     if (role === 'SUPERADMIN') return 'Super Admin';

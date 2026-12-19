@@ -123,8 +123,8 @@ const submit = () => {
                                     <span v-if="form.role === 'DRIVER_LINTAS'" class="w-2 h-2 rounded-full bg-primary"></span>
                                 </div>
                                 <div>
-                                    <p class="text-xs font-bold text-white">Supir Lintas</p>
-                                    <p class="text-[10px] text-gray-400 leading-tight mt-0.5">Pengantaran luar kota</p>
+                                    <p class="text-xs font-bold text-white">Supir Pengantaran</p>
+                                    <p class="text-[10px] text-gray-400 leading-tight mt-0.5">Antar ke gudang atau konsumen</p>
                                 </div>
                             </button>
 
@@ -140,7 +140,7 @@ const submit = () => {
                                     <span v-if="form.role === 'DRIVER_PICKUP'" class="w-2 h-2 rounded-full bg-primary"></span>
                                 </div>
                                 <div>
-                                    <p class="text-xs font-bold text-white">Supir Pickup</p>
+                                    <p class="text-xs font-bold text-white">Supir Jemput</p>
                                     <p class="text-[10px] text-gray-400 leading-tight mt-0.5">Jemput mebel di pengrajin</p>
                                 </div>
                             </button>

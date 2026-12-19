@@ -170,8 +170,8 @@ const setupGlobalEcho = () => {
     const handleManifestHandshaked = (e) => {
         addLiveToast({
             type: 'manifest',
-            title: 'Serah Terima Manifest Sukses',
-            message: `Manifest #${e.manifestId} (${e.manifestType === 'PICKUP' ? 'Jemput' : 'Antar'}) diserahterimakan ke ${e.driverName || 'Supir'}.`,
+            title: 'Surat Jalan Diterima Supir',
+            message: `Surat Jalan #${e.manifestId} (${e.manifestType === 'PICKUP' ? 'Jemput' : 'Antar'}) diterima oleh ${e.driverName || 'Supir'}.`,
         });
     };
     manifestChannel.listen('.manifest.handshaked', handleManifestHandshaked);
@@ -603,12 +603,12 @@ const transitionProps = computed(() => {
 
                     <Link 
                         :href="route('manifest')" 
-                        :title="isCollapsed ? 'Muat Manifest' : ''"
+                        :title="isCollapsed ? 'Surat Jalan' : ''"
                         class="flex items-center gap-3 px-3 py-3 rounded-lg font-medium transition"
                         :class="route().current('manifest') ? 'bg-primary text-white shadow-md shadow-primary/20 pointer-events-none' : 'text-gray-600 hover:bg-primary/10 hover:text-primary'"
                     >
                         <i class="ri-truck-fill text-lg shrink-0"></i>
-                        <span class="whitespace-nowrap transition-all duration-300" :class="isCollapsed ? 'opacity-0 w-0 hidden' : 'opacity-100 w-auto'">Muat Manifest Truk</span>
+                        <span class="whitespace-nowrap transition-all duration-300" :class="isCollapsed ? 'opacity-0 w-0 hidden' : 'opacity-100 w-auto'">Muat Truk (Surat Jalan)</span>
                     </Link>
 
                     <Link 
@@ -965,7 +965,7 @@ const transitionProps = computed(() => {
                             class="absolute top-0 left-1/2 -translate-x-1/2 w-7 h-1 bg-primary rounded-b-full shadow-[0_2px_4px_rgba(37,99,235,0.4)]"
                         ></span>
                         <i class="ri-truck-fill text-[22px] transition-transform duration-200" :class="route().current('manifest') ? 'scale-110 drop-shadow-sm' : ''"></i>
-                        <span v-if="route().current('manifest')" class="text-[10px] tracking-tight leading-none mt-1 animate-fadeIn">Manifest</span>
+                        <span v-if="route().current('manifest')" class="text-[10px] tracking-tight leading-none mt-1 animate-fadeIn">Surat Jalan</span>
                     </Link>
 
                     <button 
@@ -1200,7 +1200,7 @@ const transitionProps = computed(() => {
                         >
                             <div class="flex items-center gap-3">
                                 <i class="ri-fingerprint-line text-xl text-primary"></i>
-                                <span>Kunci Layar HP (Biometrik)</span>
+                                <span>Kunci Layar HP (Sidik Jari / PIN)</span>
                             </div>
                             <span v-if="biometricRegisteredUser" class="text-xs bg-emerald-100 text-emerald-700 px-2.5 py-0.5 rounded-full font-bold">Aktif</span>
                             <span v-else class="text-xs bg-amber-100 text-amber-700 px-2.5 py-0.5 rounded-full font-bold">Belum Aktif</span>
@@ -1341,7 +1341,7 @@ const transitionProps = computed(() => {
                         <div class="w-16 h-16 rounded-2xl bg-primary/10 border border-primary/20 text-primary mx-auto flex items-center justify-center mb-3">
                             <i class="ri-fingerprint-line text-4xl"></i>
                         </div>
-                        <h3 class="text-lg font-bold text-gray-900">Kunci Layar HP & Biometrik</h3>
+                        <h3 class="text-lg font-bold text-gray-900">Kunci Layar HP</h3>
                         <p class="text-xs text-gray-500 mt-1">
                             Gunakan Sidik Jari, Face Unlock, atau Pola/PIN layar HP untuk masuk tanpa repot mengetik password.
                         </p>

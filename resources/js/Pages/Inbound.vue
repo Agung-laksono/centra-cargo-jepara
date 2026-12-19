@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
-import { Head, router } from '@inertiajs/vue3';
+import { Head, router, usePage } from '@inertiajs/vue3';
 import AdminLayout from '@/Layouts/AdminLayout.vue';
 import BarcodeScanner from '@/Components/BarcodeScanner.vue';
 import localforage from 'localforage';
@@ -12,7 +12,17 @@ import { BarcodeScanner as NativeBarcodeScanner, BarcodeFormat, LensFacing } fro
 
 const props = defineProps({
     shipments: Array,
+    incomingManifests: {
+        type: Array,
+        default: () => [],
+    },
 });
+
+const page = usePage();
+const userWarehouseId = computed(() => page.props.auth?.user?.warehouse_id || null);
+const activeIncomingManifest = ref(null);
+const isManifestScannerOpen = ref(false);
+const isReceivingManifest = ref(false);
 
 const DB_SCANNED_KEY = 'inbound_scanned_barcodes';
 const DB_QUEUE_KEY = 'inbound_sync_queue';
@@ -167,13 +177,102 @@ const { getEcho } = useEcho();
 
 const reloadInboundData = () => {
     router.reload({
-        only: ['shipments'],
+        only: ['shipments', 'incomingManifests'],
         preserveScroll: true,
         preserveState: true,
         onSuccess: () => {
             initializeOfflineDB();
+            if (activeIncomingManifest.value) {
+                const updated = (props.incomingManifests || []).find(m => m.id === activeIncomingManifest.value.id);
+                if (updated) {
+                    activeIncomingManifest.value = updated;
+                } else {
+                    activeIncomingManifest.value = null;
+                }
+            }
         }
     });
+};
+
+const lookupIncomingManifest = async (code) => {
+    const clean = (code || '').trim();
+    if (!clean) return;
+
+    try {
+        isReceivingManifest.value = true;
+        const res = await axios.post('/inbound/receive-manifest', {
+            token: clean,
+            receive_all: false,
+        });
+
+        if (res.data?.status === 'success' && res.data.manifest) {
+            activeIncomingManifest.value = res.data.manifest;
+            statusFilter.value = 'pending';
+            isManifestScannerOpen.value = false;
+            playBeep('success');
+            showMessage('ok', `🚚 Surat Jalan #${res.data.manifest.id} dimuat (${res.data.manifest.total_koli} koli).`);
+        }
+    } catch (err) {
+        playBeep('error');
+        showMessage('error', err.response?.data?.message || 'QR Surat Jalan tidak ditemukan.');
+    } finally {
+        isReceivingManifest.value = false;
+    }
+};
+
+const openManifestQrScanner = async () => {
+    if (Capacitor.isNativePlatform()) {
+        try {
+            const perm = await NativeBarcodeScanner.checkPermissions();
+            if (perm.camera !== 'granted') {
+                const req = await NativeBarcodeScanner.requestPermissions();
+                if (req.camera !== 'granted' && req.camera !== 'limited') {
+                    showMessage('error', 'Izin kamera ditolak.');
+                    return;
+                }
+            }
+            const { barcodes } = await NativeBarcodeScanner.scan({
+                formats: [BarcodeFormat.QrCode],
+            });
+            if (barcodes && barcodes.length > 0) {
+                const scanned = barcodes[0].displayValue || barcodes[0].rawValue;
+                if (scanned) {
+                    await lookupIncomingManifest(scanned);
+                }
+            }
+            return;
+        } catch (err) {
+            const msg = (err?.message || '').toLowerCase();
+            if (msg.includes('cancel')) return;
+        }
+    }
+    isManifestScannerOpen.value = true;
+};
+
+const receiveAllFromActiveManifest = async () => {
+    if (!activeIncomingManifest.value || isReceivingManifest.value) return;
+
+    try {
+        isReceivingManifest.value = true;
+        const res = await axios.post('/inbound/receive-manifest', {
+            token: activeIncomingManifest.value.token || String(activeIncomingManifest.value.id),
+            receive_all: true,
+        });
+
+        if (res.data?.status === 'success') {
+            playBeep('success');
+            if (navigator.vibrate) navigator.vibrate([100, 50, 100]);
+            showMessage('ok', res.data.message || 'Seluruh muatan surat jalan berhasil diterima di gudang!');
+            scannedBarcodes.value = [];
+            activeIncomingManifest.value = null;
+            reloadInboundData();
+        }
+    } catch (err) {
+        playBeep('error');
+        showMessage('error', err.response?.data?.message || 'Gagal menerima muatan surat jalan.');
+    } finally {
+        isReceivingManifest.value = false;
+    }
 };
 
 onMounted(async () => {
@@ -208,6 +307,12 @@ onMounted(async () => {
 
         echo.channel('manifests')
             .listen('.pickup.completed', () => {
+                reloadInboundData();
+            })
+            .listen('.manifest.handshaked', () => {
+                reloadInboundData();
+            })
+            .listen('.manifest.updated', () => {
                 reloadInboundData();
             });
     }
@@ -276,6 +381,11 @@ const completedCount = computed(() => {
 const filteredShipments = computed(() => {
     let list = localShipments.value || [];
 
+    if (activeIncomingManifest.value?.koli_ids?.length) {
+        const targetIds = new Set(activeIncomingManifest.value.koli_ids);
+        list = list.filter(s => (s.kolis || []).some(k => targetIds.has(k.id)));
+    }
+
     // Filter status tab
     if (statusFilter.value === 'pending') {
         list = list.filter(s => !isShipmentComplete(s));
@@ -338,12 +448,17 @@ const submitSingleKoli = async (koliId) => {
     const job = {
         action: 'inbound_scan',
         koli_ids: [koliId],
+        warehouse_id: userWarehouseId.value,
+        manifest_id: activeIncomingManifest.value?.id || null,
         timestamp: new Date().getTime()
     };
     
     if (navigator.onLine) {
         try {
-            await axios.post('/api/inbound/sync', job);
+            await axios.post('/inbound/scan', {
+                koli_ids: [koliId],
+                manifest_id: activeIncomingManifest.value?.id || null,
+            });
             isSyncingLive.value = false;
             return;
         } catch (err) {
@@ -547,16 +662,21 @@ const submitAllScan = async () => {
     const job = {
         action: 'inbound_scan',
         koli_ids: ids,
+        warehouse_id: userWarehouseId.value,
+        manifest_id: activeIncomingManifest.value?.id || null,
         timestamp: new Date().getTime()
     };
     
     if (navigator.onLine) {
         try {
-            await axios.post('/api/inbound/sync', job);
+            await axios.post('/inbound/scan', {
+                koli_ids: ids,
+                manifest_id: activeIncomingManifest.value?.id || null,
+            });
             scannedBarcodes.value = [];
             scanMessage.value = null;
             isSubmitting.value = false;
-            router.reload({ only: ['shipments'] });
+            reloadInboundData();
             return;
         } catch (err) {
             console.warn("Direct commit sync failed, falling back to queue:", err);
@@ -711,6 +831,17 @@ const submitAllScan = async () => {
                         </button>
                     </Transition>
 
+                    <!-- Tombol Scan QR Surat Jalan Truk Datang -->
+                    <button
+                        @click="openManifestQrScanner"
+                        type="button"
+                        class="px-2.5 h-[34px] rounded-xl flex items-center gap-1.5 transition-all shadow-sm active:scale-95 shrink-0 cursor-pointer bg-slate-900 hover:bg-black text-white text-xs font-bold"
+                        title="Scan QR Surat Jalan Truk yang Tiba"
+                    >
+                        <i class="ri-qr-scan-2-line text-sm text-primary"></i>
+                        <span class="hidden sm:inline">QR Truk</span>
+                    </button>
+
                     <!-- Tombol Buka Scanner (Hanya Icon Barcode di Samping Tombol Input) -->
                     <button 
                         @click="openScanner" 
@@ -750,6 +881,74 @@ const submitAllScan = async () => {
         </div>
 
         <div class="space-y-3 max-w-5xl mx-auto">
+
+            <!-- Daftar Truk Lintas yang Sedang Menuju Gudang Ini -->
+            <div v-if="incomingManifests.length > 0 && !activeIncomingManifest" class="bg-white rounded-2xl border border-amber-200/80 p-3.5 shadow-sm space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2">
+                        <span class="w-7 h-7 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center">
+                            <i class="ri-truck-fill text-sm"></i>
+                        </span>
+                        <div>
+                            <h4 class="text-xs font-extrabold text-gray-900">Armada Menuju Gudang ({{ incomingManifests.length }})</h4>
+                            <p class="text-[10px] text-gray-500">Pilih truk yang baru tiba atau scan QR surat jalan</p>
+                        </div>
+                    </div>
+                </div>
+                <div class="flex gap-2 overflow-x-auto pb-1 scrollbar-none">
+                    <button
+                        v-for="m in incomingManifests"
+                        :key="m.id"
+                        type="button"
+                        @click="activeIncomingManifest = m; statusFilter = 'pending';"
+                        class="shrink-0 text-left px-3 py-2 rounded-xl bg-amber-50/70 hover:bg-amber-100/70 border border-amber-200 transition active:scale-[0.98]"
+                    >
+                        <div class="flex items-center gap-1.5">
+                            <span class="text-[10px] font-mono font-black text-amber-800">#{{ m.id }}</span>
+                            <span class="text-xs font-extrabold text-gray-900">{{ m.driver_name }}</span>
+                        </div>
+                        <p class="text-[10px] text-gray-600 mt-0.5">{{ m.origin_warehouse_name }} → {{ m.destination_warehouse_name }} · <b>{{ m.scanned_koli_count }}/{{ m.total_koli }} koli</b></p>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Banner Mode Terima Truk Terpilih -->
+            <div v-if="activeIncomingManifest" class="bg-slate-900 text-white rounded-2xl p-3.5 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div class="flex items-start gap-2.5 min-w-0">
+                    <div class="w-9 h-9 rounded-xl bg-primary/20 text-primary border border-primary/40 flex items-center justify-center shrink-0">
+                        <i class="ri-truck-fill text-lg"></i>
+                    </div>
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-2">
+                            <span class="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-primary/20 text-primary">#{{ activeIncomingManifest.id }}</span>
+                            <span class="text-xs font-extrabold truncate">{{ activeIncomingManifest.driver_name }}</span>
+                        </div>
+                        <p class="text-[11px] text-gray-300 mt-0.5 truncate">
+                            {{ activeIncomingManifest.origin_warehouse_name }} → {{ activeIncomingManifest.destination_warehouse_name }} · {{ activeIncomingManifest.total_koli }} Koli
+                        </p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                    <button
+                        type="button"
+                        @click="receiveAllFromActiveManifest"
+                        :disabled="isReceivingManifest"
+                        class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm active:scale-95 transition disabled:opacity-50"
+                    >
+                        <i v-if="isReceivingManifest" class="ri-loader-4-line animate-spin"></i>
+                        <i v-else class="ri-checkbox-circle-fill"></i>
+                        <span>Terima Semua ({{ activeIncomingManifest.total_koli }})</span>
+                    </button>
+                    <button
+                        type="button"
+                        @click="activeIncomingManifest = null"
+                        class="w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 text-gray-200 flex items-center justify-center transition"
+                        title="Tutup Filter Truk"
+                    >
+                        <i class="ri-close-line text-base"></i>
+                    </button>
+                </div>
+            </div>
 
             <!-- ==========================================
                  LIST RESI & KOLI (REALTIME CHECKLIST)
@@ -918,5 +1117,35 @@ const submitAllScan = async () => {
             </div>
 
         </div>
+
+        <!-- Modal Scanner QR Kedatangan Truk (Surat Jalan) -->
+        <Teleport to="body">
+            <div v-if="isManifestScannerOpen" class="fixed inset-0 z-[250] bg-black flex flex-col">
+                <div class="p-4 bg-gray-900/95 text-white flex items-center justify-between z-10 border-b border-gray-800">
+                    <div class="flex items-center gap-2.5">
+                        <div class="w-8 h-8 rounded-lg bg-primary/20 text-primary border border-primary/40 flex items-center justify-center font-bold">
+                            <i class="ri-qr-scan-2-line"></i>
+                        </div>
+                        <div>
+                            <h4 class="font-extrabold text-sm text-white">Scan QR Surat Jalan Truk</h4>
+                            <p class="text-[10px] text-gray-400">Scan QR dari HP supir atau kertas surat jalan</p>
+                        </div>
+                    </div>
+                    <button @click="isManifestScannerOpen = false" class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-gray-300 hover:text-white flex items-center justify-center">
+                        <i class="ri-close-line text-xl"></i>
+                    </button>
+                </div>
+                <div class="flex-1 relative bg-black flex flex-col justify-center">
+                    <BarcodeScanner
+                        initial-mode="resi"
+                        :allow-mode-switch="false"
+                        :clean-view="true"
+                        :show-close="false"
+                        @scan="lookupIncomingManifest"
+                        @close="isManifestScannerOpen = false"
+                    />
+                </div>
+            </div>
+        </Teleport>
     </AdminLayout>
 </template>

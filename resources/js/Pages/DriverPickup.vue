@@ -525,7 +525,9 @@ const selesaikanJemput = (auto = false, force = false) => {
 import { useEcho } from '@/Composables/useEcho';
 import { useDriverPartnershipSync, getPartnershipStatusMeta, formatShortDriverName } from '@/Composables/useDriverPartnershipSync';
 const { getEcho } = useEcho();
-const { startSync, stopSync, reloadDriverPageProps } = useDriverPartnershipSync();
+const { startSync, stopSync, reloadDriverPageProps, partnerships } = useDriverPartnershipSync();
+const activePartnerships = computed(() => partnerships.value.filter(p => p.status === 'ACTIVE' || !p.status));
+const pendingPartnerships = computed(() => partnerships.value.filter(p => p.status === 'PENDING'));
 const partnershipNotification = ref(null);
 
 const handlePartnershipStatus = (e) => {
@@ -604,178 +606,217 @@ onUnmounted(() => {
     <!-- Latar Belakang Status Bar Android / iOS (Top Notch) Sesuai Warna Theme -->
     <div class="fixed top-0 left-0 right-0 h-[35px] transition-colors duration-300 z-[100]" :class="isSticky ? 'bg-primary' : 'bg-transparent'"></div>
 
-    <div class="bg-[#f8f9fc] min-h-[100dvh] font-sans antialiased text-gray-800 pb-[95px] max-w-md mx-auto shadow-2xl relative selection:bg-primary/20">
-        
-        <!-- Header Khas Supir Pickup (Ringkas & Agnostik Ekspedisi) -->
-        <header
-            class="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 text-white px-4 rounded-b-[1.75rem] shadow-xl relative z-10 overflow-hidden border-b border-primary/20"
-            :class="(!isStandby && totalTitikSemua > 0) ? 'pb-5' : 'pb-4'"
-            style="padding-top: calc(35px + 1.1rem);"
-        >
-            <!-- Glow Accent Theme -->
-            <div class="absolute -top-12 -right-10 w-44 h-44 bg-primary/25 rounded-full blur-3xl pointer-events-none"></div>
-            <div class="absolute -bottom-8 -left-8 w-32 h-32 bg-amber-500/10 rounded-full blur-2xl pointer-events-none"></div>
+    <div
+        class="min-h-[100dvh] font-sans antialiased text-gray-800 max-w-md mx-auto shadow-2xl relative selection:bg-primary/20 flex flex-col"
+        :class="(isStandby || titikJemput.length === 0) ? 'bg-slate-900' : 'bg-[#f8f9fc] pb-[95px]'"
+    >
 
-            <!-- Top Row: Mode Armada & Aksi Ringkas -->
-            <div
-                class="flex justify-between items-center gap-3 relative z-10"
-                :class="(!isStandby && totalTitikSemua > 0) ? 'mb-3' : ''"
+        <!-- TAMPILAN 1: SCANNER-FIRST (Saat belum ada surat tugas aktif) -->
+        <template v-if="isStandby || titikJemput.length === 0">
+            <!-- Zona Atas: Hero Scanner Frame -->
+            <section
+                class="bg-gradient-to-b from-slate-900 via-slate-900 to-slate-800 text-white px-5 pb-6 flex-1 flex flex-col justify-between relative overflow-hidden"
+                style="padding-top: calc(35px + 0.9rem);"
             >
-                <div class="flex items-center gap-2.5 min-w-0">
-                    <div class="w-9 h-9 rounded-xl flex items-center justify-center bg-primary/20 text-primary border border-primary/40 shadow-inner shrink-0">
-                        <i class="ri-box-3-fill text-lg"></i>
+                <div class="absolute -top-16 -right-14 w-56 h-56 bg-primary/20 rounded-full blur-3xl pointer-events-none"></div>
+                <div class="absolute bottom-6 -left-16 w-44 h-44 bg-primary/10 rounded-full blur-3xl pointer-events-none"></div>
+
+                <!-- Top Bar Ringkas -->
+                <header class="flex justify-between items-center gap-3 relative z-10">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <div class="w-9 h-9 rounded-xl flex items-center justify-center bg-primary/20 text-primary border border-primary/35 shadow-inner shrink-0">
+                            <i class="ri-box-3-fill text-lg"></i>
+                        </div>
+                        <h1 class="font-extrabold text-sm text-white tracking-wide whitespace-nowrap">Pickup Armada</h1>
                     </div>
-                    <h1 class="font-extrabold text-sm text-white tracking-wide whitespace-nowrap">Pickup Armada</h1>
-                </div>
 
-                <div class="flex items-center gap-2 shrink-0">
-                    <!-- Tombol Scan Handshake Surat Tugas (muncul saat tugas aktif; saat standby sudah ada CTA utama di bawah) -->
-                    <button
-                        v-if="!isStandby && titikJemput.length > 0"
-                        type="button"
-                        @click="openManifestScanner"
-                        class="w-9 h-9 flex items-center justify-center bg-white/10 hover:bg-white/20 rounded-xl border border-white/20 text-white active:scale-95 transition-all shadow-sm shrink-0"
-                        title="Ambil / Ganti Surat Tugas (Scan QR)"
-                        aria-label="Ambil atau Ganti Surat Tugas"
-                    >
-                        <i class="ri-qr-scan-2-line text-base text-primary"></i>
-                    </button>
-
-                    <!-- Tombol Profil & Kunci Layar Supir -->
                     <button
                         type="button"
                         @click="isProfileModalOpen = true"
-                        class="flex items-center gap-1.5 bg-white/10 hover:bg-white/20 px-3 py-1.5 rounded-xl border border-white/20 text-white text-xs font-bold active:scale-95 transition-all shadow-sm whitespace-nowrap"
+                        class="flex items-center gap-1.5 bg-white/10 hover:bg-white/20 px-3 py-1.5 rounded-xl border border-white/15 text-white text-xs font-bold active:scale-95 transition-all whitespace-nowrap shrink-0"
                         title="Profil Supir & Kunci Layar HP"
                     >
                         <i class="ri-user-star-fill text-primary shrink-0"></i>
                         <span class="max-w-[110px] truncate">{{ formatShortDriverName(activeManifest.driver_name) }}</span>
                         <i v-if="biometricRegisteredUser" class="ri-fingerprint-line text-emerald-400 text-xs shrink-0" title="Kunci Layar HP Aktif"></i>
                     </button>
+                </header>
+
+                <!-- Area Bidik QR Utama (Tap-to-Scan) -->
+                <div class="relative z-10 flex flex-col items-center justify-center my-auto py-5">
+                    <button
+                        type="button"
+                        @click="openManifestScanner"
+                        :disabled="isClaimingManifest"
+                        class="w-full max-w-[232px] aspect-square rounded-[2rem] bg-white/[0.04] hover:bg-white/[0.07] border border-white/10 backdrop-blur-sm flex flex-col items-center justify-center gap-3.5 relative overflow-hidden group active:scale-[0.97] transition-all shadow-2xl disabled:opacity-60"
+                    >
+                        <!-- Corner Viewfinder Brackets -->
+                        <span class="absolute top-4 left-4 w-7 h-7 border-t-[3px] border-l-[3px] border-primary rounded-tl-xl"></span>
+                        <span class="absolute top-4 right-4 w-7 h-7 border-t-[3px] border-r-[3px] border-primary rounded-tr-xl"></span>
+                        <span class="absolute bottom-4 left-4 w-7 h-7 border-b-[3px] border-l-[3px] border-primary rounded-bl-xl"></span>
+                        <span class="absolute bottom-4 right-4 w-7 h-7 border-b-[3px] border-r-[3px] border-primary rounded-br-xl"></span>
+
+                        <!-- Animated Scan Line -->
+                        <span class="absolute left-6 right-6 h-0.5 bg-gradient-to-r from-transparent via-primary to-transparent opacity-80 animate-scan-line pointer-events-none"></span>
+
+                        <div class="w-16 h-16 rounded-2xl bg-primary/20 border border-primary/40 text-primary flex items-center justify-center shadow-lg shadow-primary/20 group-hover:scale-105 transition-transform">
+                            <i v-if="isClaimingManifest" class="ri-loader-4-line animate-spin text-3xl"></i>
+                            <i v-else class="ri-qr-scan-2-line text-3xl"></i>
+                        </div>
+
+                        <span class="px-4 py-1.5 rounded-full bg-primary text-white text-xs font-extrabold tracking-wide shadow-md shadow-primary/30">
+                            {{ isClaimingManifest ? 'Memeriksa...' : 'Ketuk untuk Scan QR' }}
+                        </span>
+                    </button>
+
+                    <p class="text-xs text-gray-300 font-medium mt-4 text-center">
+                        Scan QR surat tugas dari gudang
+                    </p>
                 </div>
-            </div>
+            </section>
 
-            <!-- Active Task Row: Hanya tampil saat ada manifest aktif -->
-            <div v-if="!isStandby && totalTitikSemua > 0" class="relative z-10 flex items-center gap-2">
-                <span v-if="activeManifest.id" class="text-[11px] font-mono font-bold text-primary bg-primary/15 px-2 py-0.5 rounded-md border border-primary/30 shrink-0">#{{ activeManifest.id }}</span>
-                <h2 class="text-lg sm:text-xl font-black tracking-tight text-white leading-tight truncate">
-                    <template v-if="antreanList.length === 0">
-                        Semua Toko Selesai Dimuat! 🎉
-                    </template>
-                    <template v-else-if="selesaiList.length === 0">
-                        {{ totalTitikSemua }} Toko Siap Dijemput
-                    </template>
-                    <template v-else>
-                        Sisa {{ antreanList.length }} dari {{ totalTitikSemua }} Toko
-                    </template>
-                </h2>
-            </div>
-        </header>
+            <!-- Zona Bawah: Bottom Sheet Putih -->
+            <section class="bg-[#f8f9fc] rounded-t-[2rem] px-5 pt-3.5 pb-7 shadow-[0_-12px_40px_rgba(0,0,0,0.3)] relative z-20 space-y-3.5">
+                <div class="w-10 h-1 bg-gray-300 rounded-full mx-auto"></div>
 
-        <!-- TAMPILAN 1: STATUS STANDBY / SIAP JEMPUT (Jika belum ada surat tugas aktif) -->
-        <div v-if="isStandby || titikJemput.length === 0" class="px-4 py-8">
-            <div class="bg-white rounded-3xl p-6 shadow-sm border border-gray-100 max-w-sm mx-auto text-center">
-                <!-- Icon Animasi Scan -->
-                <div class="relative w-24 h-24 mx-auto mb-4 flex items-center justify-center">
-                    <div class="absolute inset-0 rounded-full bg-primary/10 animate-ping opacity-30"></div>
-                    <div class="w-20 h-20 rounded-2xl bg-gradient-to-br from-primary/15 to-primary/5 border-2 border-dashed border-primary/40 flex items-center justify-center text-primary shadow-inner">
-                        <i class="ri-qr-scan-2-line text-4xl"></i>
-                    </div>
-                </div>
-
-                <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-extrabold uppercase mb-2">
-                    <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                    Armada Siap Jemput Toko
-                </div>
-
-                <h3 class="text-lg font-black text-gray-900 leading-snug">
-                    Belum Ada Tugas Penjemputan
-                </h3>
-                
-                <p class="text-xs text-gray-500 mt-1.5 leading-relaxed">
-                    Surat Tugas Pickup belum ditugaskan. Ambil surat penjemputan dari gudang ekspedisi dengan scan QR.
-                </p>
-
-                <!-- Box Konfirmasi Handshake jika Tugas Pickup Siap tapi belum diserahterimakan -->
-                <div v-if="manifest?.id && manifest?.status === 'PREPARING'" class="mt-4 p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-left">
-                    <div class="flex items-start gap-2">
-                        <i class="ri-information-fill text-lg text-amber-600 shrink-0 mt-0.5"></i>
-                        <div>
-                            <h4 class="font-extrabold text-xs text-amber-900">Surat Tugas #{{ manifest.id }} Menunggu Serah Terima</h4>
-                            <p class="text-[11px] text-amber-700 mt-0.5 leading-snug">
-                                Daftar penjemputan toko telah disiapkan di gudang. Lakukan serah terima tugas (handshake) untuk memuat daftar toko.
-                            </p>
+                <!-- Banner jika Surat Tugas sudah disiapkan gudang -->
+                <div v-if="manifest?.id && manifest?.status === 'PREPARING'" class="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 space-y-2.5">
+                    <div class="flex items-start gap-2.5">
+                        <div class="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                            <i class="ri-file-list-3-fill text-base"></i>
+                        </div>
+                        <div class="min-w-0">
+                            <h4 class="font-extrabold text-xs text-amber-950">Surat Tugas #{{ manifest.id }} Siap Diambil</h4>
+                            <p class="text-[11px] text-amber-700 mt-0.5 leading-snug">Daftar jemput sudah disiapkan gudang.</p>
                         </div>
                     </div>
                     <button
                         type="button"
                         @click="handleClaimManifest(manifest.token || String(manifest.id))"
                         :disabled="isClaimingManifest"
-                        class="mt-3 w-full py-2.5 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-xs flex items-center justify-center gap-2 shadow-md shadow-amber-600/20 active:scale-[0.98] transition disabled:opacity-50"
+                        class="w-full py-2.5 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 shadow-sm active:scale-[0.98] transition disabled:opacity-50"
                     >
-                        <i v-if="isClaimingManifest" class="ri-loader-4-line animate-spin text-sm"></i>
-                        <i v-else class="ri-shake-hands-line text-sm"></i>
-                        <span>{{ isClaimingManifest ? 'Memproses Serah Terima...' : 'Konfirmasi Terima Tugas Pickup (Handshake)' }}</span>
+                        <i v-if="isClaimingManifest" class="ri-loader-4-line animate-spin"></i>
+                        <i v-else class="ri-checkbox-circle-line"></i>
+                        <span>{{ isClaimingManifest ? 'Memproses...' : 'Terima Tugas Sekarang' }}</span>
                     </button>
                 </div>
 
-                <!-- Pesan Error / Sukses Handshake jika ada -->
-                <div v-if="claimManifestError" class="mt-4 p-3 rounded-xl bg-red-50 text-red-700 border border-red-200 text-xs font-semibold flex items-center gap-2 text-left">
-                    <i class="ri-error-warning-fill text-lg shrink-0 text-red-500"></i>
+                <!-- Pesan Error / Sukses -->
+                <div v-if="claimManifestError" class="p-3 rounded-2xl bg-red-50 text-red-700 border border-red-200 text-xs font-semibold flex items-center gap-2">
+                    <i class="ri-error-warning-fill text-base shrink-0 text-red-500"></i>
                     <span>{{ claimManifestError }}</span>
                 </div>
 
-                <div v-if="claimSuccessMessage" class="mt-4 p-3 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold flex items-center gap-2 text-left">
-                    <i class="ri-checkbox-circle-fill text-lg shrink-0 text-emerald-500"></i>
+                <div v-if="claimSuccessMessage" class="p-3 rounded-2xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold flex items-center gap-2">
+                    <i class="ri-checkbox-circle-fill text-base shrink-0 text-emerald-500"></i>
                     <span>{{ claimSuccessMessage }}</span>
                 </div>
 
-                <!-- Action CTA Buttons -->
-                <div class="mt-6 space-y-2.5">
-                    <button
-                        type="button"
-                        @click="openManifestScanner"
-                        :disabled="isClaimingManifest"
-                        class="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-primary to-primaryDark hover:opacity-95 text-white font-extrabold text-sm flex items-center justify-center gap-2.5 shadow-lg shadow-primary/25 active:scale-[0.98] transition-all disabled:opacity-50"
-                    >
-                        <i v-if="isClaimingManifest" class="ri-loader-4-line animate-spin text-lg"></i>
-                        <i v-else class="ri-qr-scan-2-line text-lg"></i>
-                        <span>{{ isClaimingManifest ? 'Memverifikasi...' : 'Scan QR Surat Tugas (Handshake)' }}</span>
-                    </button>
-
+                <!-- 2 Aksi Cepat Bento Sejajar -->
+                <div class="grid grid-cols-2 gap-3">
                     <button
                         type="button"
                         @click="showManualManifestInput = true"
-                        class="w-full py-2.5 px-4 rounded-xl bg-gray-50 hover:bg-gray-100 text-gray-700 font-bold text-xs flex items-center justify-center gap-2 border border-gray-200 active:scale-[0.98] transition-all"
+                        class="bg-white hover:bg-gray-50 rounded-2xl p-3.5 border border-gray-200/80 shadow-xs flex items-center gap-3 text-left active:scale-[0.98] transition"
                     >
-                        <i class="ri-keyboard-line text-sm text-gray-400"></i>
-                        <span>Ketik Kode / ID Penjemputan</span>
+                        <div class="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                            <i class="ri-keyboard-line text-lg"></i>
+                        </div>
+                        <div class="min-w-0">
+                            <p class="text-xs font-extrabold text-gray-900">Ketik Kode</p>
+                            <p class="text-[11px] text-gray-400 truncate">Input manual</p>
+                        </div>
+                    </button>
+
+                    <button
+                        type="button"
+                        @click="isProfileModalOpen = true"
+                        class="bg-white hover:bg-gray-50 rounded-2xl p-3.5 border border-gray-200/80 shadow-xs flex items-center gap-3 text-left active:scale-[0.98] transition"
+                    >
+                        <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                            <i class="ri-shake-hands-line text-lg"></i>
+                        </div>
+                        <div class="min-w-0">
+                            <p class="text-xs font-extrabold text-gray-900">Gudang Mitra</p>
+                            <p v-if="activePartnerships.length > 0" class="text-[11px] text-gray-500 truncate flex items-center gap-1">
+                                <span class="w-1.5 h-1.5 rounded-full shrink-0" :style="{ backgroundColor: activePartnerships[0].theme_color || '#8B5A2B' }"></span>
+                                <span class="truncate">{{ activePartnerships.length > 1 ? `${activePartnerships.length} Aktif` : activePartnerships[0].name }}</span>
+                            </p>
+                            <p v-else-if="pendingPartnerships.length > 0" class="text-[11px] text-amber-600 font-semibold truncate">Menunggu acc</p>
+                            <p v-else class="text-[11px] text-gray-400 truncate">Hubungkan</p>
+                        </div>
                     </button>
                 </div>
 
-                <!-- Info Kemitraan Ekspedisi -->
-                <div class="mt-6 pt-4 border-t border-gray-100 flex items-center justify-between text-left">
-                    <div>
-                        <p class="text-[10px] text-gray-400 font-bold uppercase tracking-wider">Multi-Ekspedisi</p>
-                        <p class="text-xs font-extrabold text-gray-800">Bisa Ambil dari Semua Mitra</p>
-                    </div>
-                    <button 
-                        type="button"
-                        @click="isProfileModalOpen = true"
-                        class="text-xs font-bold text-primary hover:underline flex items-center gap-0.5"
-                    >
-                        <span>Cek Profil</span>
-                        <i class="ri-arrow-right-s-line"></i>
-                    </button>
+                <!-- Status Bar Tipis -->
+                <div class="flex items-center justify-center gap-2 pt-0.5 text-[11px] font-semibold text-gray-500">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                    <span>Armada siap jemput</span>
                 </div>
-            </div>
-        </div>
+            </section>
+        </template>
 
         <!-- TAMPILAN 2: DAFTAR TITIK PENJEMPUTAN AKTIF -->
         <template v-else>
-            <!-- Progress Summary Sticky (Persis Gaya Supir Lintas) -->
+            <!-- Header Ringkas Tugas Aktif -->
+            <header
+                class="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 text-white px-4 pb-6 rounded-b-[1.75rem] shadow-xl relative z-10 overflow-hidden border-b border-primary/20"
+                style="padding-top: calc(35px + 0.9rem);"
+            >
+                <div class="absolute -top-12 -right-10 w-44 h-44 bg-primary/25 rounded-full blur-3xl pointer-events-none"></div>
+
+                <div class="flex justify-between items-center gap-3 mb-3.5 relative z-10">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <div class="w-9 h-9 rounded-xl flex items-center justify-center bg-primary/20 text-primary border border-primary/40 shadow-inner shrink-0">
+                            <i class="ri-box-3-fill text-lg"></i>
+                        </div>
+                        <h1 class="font-extrabold text-sm text-white tracking-wide whitespace-nowrap">Pickup Armada</h1>
+                    </div>
+
+                    <div class="flex items-center gap-2 shrink-0">
+                        <button
+                            type="button"
+                            @click="openManifestScanner"
+                            class="w-9 h-9 flex items-center justify-center bg-white/10 hover:bg-white/20 rounded-xl border border-white/15 text-white active:scale-95 transition-all shrink-0"
+                            title="Scan Surat Tugas Lain"
+                            aria-label="Scan Surat Tugas Lain"
+                        >
+                            <i class="ri-qr-scan-2-line text-base text-primary"></i>
+                        </button>
+
+                        <button
+                            type="button"
+                            @click="isProfileModalOpen = true"
+                            class="flex items-center gap-1.5 bg-white/10 hover:bg-white/20 px-3 py-1.5 rounded-xl border border-white/15 text-white text-xs font-bold active:scale-95 transition-all whitespace-nowrap"
+                            title="Profil Supir & Kunci Layar HP"
+                        >
+                            <i class="ri-user-star-fill text-primary shrink-0"></i>
+                            <span class="max-w-[110px] truncate">{{ formatShortDriverName(activeManifest.driver_name) }}</span>
+                            <i v-if="biometricRegisteredUser" class="ri-fingerprint-line text-emerald-400 text-xs shrink-0"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="relative z-10 flex items-center gap-2">
+                    <span v-if="activeManifest.id" class="text-[11px] font-mono font-bold text-primary bg-primary/15 px-2 py-0.5 rounded-md border border-primary/30 shrink-0">#{{ activeManifest.id }}</span>
+                    <h2 class="text-lg sm:text-xl font-black tracking-tight text-white leading-tight truncate">
+                        <template v-if="antreanList.length === 0">
+                            Semua Toko Selesai Dimuat! 🎉
+                        </template>
+                        <template v-else-if="selesaiList.length === 0">
+                            {{ totalTitikSemua }} Toko Siap Dijemput
+                        </template>
+                        <template v-else>
+                            Sisa {{ antreanList.length }} dari {{ totalTitikSemua }} Toko
+                        </template>
+                    </h2>
+                </div>
+            </header>
+
+            <!-- Progress Summary Sticky -->
             <div class="relative z-40 transition-all duration-300 sticky top-[35px]" :class="isSticky ? 'px-0 pt-0' : 'px-4 -mt-4'">
-                <div class="bg-white/95 shadow-lg flex justify-between items-center border border-gray-100/50 backdrop-blur-xl transition-all duration-300 text-gray-800" :class="isSticky ? 'rounded-none py-2 px-3 shadow-sm' : 'rounded-xl py-3 px-3'">
+                <div class="bg-white/95 shadow-lg flex justify-between items-center border border-gray-100 backdrop-blur-xl transition-all duration-300 text-gray-800" :class="isSticky ? 'rounded-none py-2 px-3 shadow-sm' : 'rounded-2xl py-3 px-3'">
                     <div class="flex-1 border-r border-gray-100 transition-all duration-300" :class="isSticky ? 'flex justify-center items-center gap-1.5' : 'text-center'">
                         <p class="font-bold text-gray-400 uppercase tracking-widest transition-all duration-300 text-[9px] mb-0.5">Titik</p>
                         <p class="font-black text-gray-800 transition-all duration-300" :class="isSticky ? 'text-sm' : 'text-lg'">{{ totalTitikSemua }}</p>
@@ -786,161 +827,130 @@ onUnmounted(() => {
                     </div>
                     <div class="flex-1 transition-all duration-300" :class="isSticky ? 'flex justify-center items-center gap-1.5' : 'text-center'">
                         <p class="font-bold text-gray-400 uppercase tracking-widest transition-all duration-300 text-[9px] mb-0.5">Selesai</p>
-                        <p class="font-black text-green-500 transition-all duration-300" :class="isSticky ? 'text-sm' : 'text-lg'">{{ selesaiList.length }} <span class="text-gray-300 transition-all duration-300 text-xs">/ {{ totalTitikSemua }}</span></p>
+                        <p class="font-black text-emerald-600 transition-all duration-300" :class="isSticky ? 'text-sm' : 'text-lg'">{{ selesaiList.length }} <span class="text-gray-300 transition-all duration-300 text-xs">/ {{ totalTitikSemua }}</span></p>
                     </div>
                 </div>
             </div>
 
         <!-- MAIN CONTENT / LIST TITIK JEMPUT -->
-        <main class="px-3 pt-3 pb-4 mt-1 space-y-3">
-            
-            <!-- Quick Helper / Tips -->
-            <div class="bg-white rounded-xl p-3 border border-gray-100 shadow-sm flex items-start gap-2.5">
-                <div class="w-7 h-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0 mt-0.5">
-                    <i class="ri-lightbulb-flash-line text-sm"></i>
-                </div>
-                <div class="text-xs leading-relaxed text-gray-600">
-                    <span class="font-bold text-gray-800">Panduan Supir:</span> Hubungi pengirim via WA sebelum tiba di lokasi. Scan barcode tiap koli saat menaikkan ke mobil.
-                </div>
-            </div>
+        <main class="px-4 pt-4 pb-4 space-y-3.5">
 
             <!-- SECTION: ANTREAN JEMPUT -->
-            <div class="space-y-2.5">
-                <div class="flex items-center justify-between text-xs font-bold text-gray-500 px-1">
+            <div class="space-y-3">
+                <div class="flex items-center justify-between text-xs font-extrabold text-gray-500 px-0.5">
                     <span class="uppercase tracking-wider">Antrean Jemput ({{ antreanList.length }})</span>
-                    <span class="text-[11px] text-primary">Prioritas Hari Ini</span>
+                    <span class="text-[11px] font-bold text-primary">Hari Ini</span>
                 </div>
 
-                <div 
-                    v-for="(titik, index) in antreanList" 
+                <div
+                    v-for="(titik, index) in antreanList"
                     :key="'a'+titik.id"
-                    class="bg-white rounded-xl shadow-sm hover:shadow-md border border-gray-100 overflow-hidden transition-all duration-300 relative group"
+                    class="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 space-y-3 transition-all"
                 >
-                    <!-- Border Aksen Kiri Sesuai Gaya Supir Lintas -->
-                    <div class="absolute left-0 top-0 w-1 h-full bg-primary"></div>
-
-                    <!-- Header Card: Urutan & Pengirim -->
-                    <div class="border-b border-gray-50 p-3 flex justify-between items-start">
-                        <div>
-                            <div class="flex items-center gap-1.5 mb-1">
-                                <span class="w-4 h-4 rounded flex items-center justify-center text-[9px] font-black bg-primary/10 text-primary shadow-sm">
-                                    {{ index + 1 }}
-                                </span>
-                                <span class="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
-                                    Titik Penjemputan
-                                </span>
+                    <!-- Header Card -->
+                    <div class="flex items-start justify-between gap-3">
+                        <div class="flex items-start gap-2.5 min-w-0">
+                            <span class="w-7 h-7 rounded-xl flex items-center justify-center text-xs font-black bg-primary/10 text-primary shrink-0 mt-0.5">
+                                {{ index + 1 }}
+                            </span>
+                            <div class="min-w-0">
+                                <h2 class="text-sm font-extrabold text-gray-900 leading-snug">
+                                    {{ titik.nama_pengirim }}
+                                </h2>
+                                <p class="text-xs text-gray-500 mt-1 flex items-start gap-1.5 leading-relaxed">
+                                    <i class="ri-map-pin-2-fill text-primary text-sm shrink-0 mt-0.5"></i>
+                                    <span>{{ titik.alamat }}</span>
+                                </p>
                             </div>
-                            <h2 class="text-sm font-extrabold text-gray-800 leading-snug">
-                                {{ titik.nama_pengirim }}
-                            </h2>
                         </div>
-                        <span class="text-xs font-extrabold text-primary bg-primary/10 px-2 py-0.5 rounded-lg border border-primary/20">
+                        <span class="text-xs font-extrabold text-primary bg-primary/10 px-2.5 py-1 rounded-full shrink-0">
                             {{ titik.total_koli }} Koli
                         </span>
                     </div>
 
-                    <!-- Alamat Pengirim -->
-                    <div class="px-3 pt-2.5">
-                        <div class="flex items-start gap-2 text-xs text-gray-600 bg-gray-50/80 p-2.5 rounded-lg border border-gray-100">
-                            <i class="ri-map-pin-2-fill text-primary text-sm shrink-0 mt-0.5"></i>
-                            <span class="leading-relaxed">{{ titik.alamat }}</span>
-                        </div>
-                    </div>
-
                     <!-- Detail Resi & Barang -->
-                    <div class="p-3 space-y-1.5">
-                        <div 
-                            v-for="(shipment, sIdx) in titik.shipments" 
+                    <div class="space-y-1.5">
+                        <div
+                            v-for="(shipment, sIdx) in titik.shipments"
                             :key="sIdx"
-                            class="bg-white border border-gray-100 rounded-lg p-2 flex items-center justify-between gap-2 text-xs"
+                            class="bg-gray-50/80 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs"
                         >
                             <div class="min-w-0">
                                 <div class="font-mono font-bold text-gray-800 text-xs">{{ shipment.resi }}</div>
                                 <div class="text-[11px] text-gray-400 truncate mt-0.5">{{ shipment.items || 'Barang Mebel Jepara' }}</div>
                             </div>
-                            <div class="text-right shrink-0">
-                                <span class="font-bold text-gray-700 text-xs bg-gray-100 px-1.5 py-0.5 rounded">
-                                    {{ shipment.total_koli }} koli
-                                </span>
-                            </div>
+                            <span class="font-bold text-gray-700 text-[11px] bg-white px-2 py-0.5 rounded-lg border border-gray-100 shrink-0">
+                                {{ shipment.total_koli }} koli
+                            </span>
                         </div>
                     </div>
 
-                    <!-- Tombol Aksi Cepat: Maps, WA, & Scan -->
-                    <div class="px-3 pb-3 space-y-2">
-                        <div class="grid grid-cols-2 gap-2">
-                            <a 
-                                :href="getMapsLink(titik)" 
-                                target="_blank"
-                                class="py-2 px-3 rounded-lg bg-gray-50 hover:bg-gray-100 text-gray-700 font-bold text-xs flex items-center justify-center gap-1.5 border border-gray-200 transition-all active:scale-95"
-                            >
-                                <i class="ri-navigation-fill text-sm text-primary"></i> Rute Maps
-                            </a>
-
-                            <a 
-                                v-if="getWaLink(titik)"
-                                :href="getWaLink(titik)" 
-                                target="_blank"
-                                class="py-2 px-3 rounded-lg bg-green-50 hover:bg-green-100 text-green-700 font-bold text-xs flex items-center justify-center gap-1.5 border border-green-200 transition-all active:scale-95"
-                            >
-                                <i class="ri-whatsapp-line text-sm text-green-600"></i> Hubungi WA
-                            </a>
-                            <div 
-                                v-else
-                                class="py-2 px-3 rounded-lg bg-gray-50 text-gray-400 font-medium text-xs flex items-center justify-center gap-1.5 border border-gray-100"
-                            >
-                                <i class="ri-phone-line text-sm"></i> No WA -
-                            </div>
-                        </div>
-
-                        <!-- Tombol Utama: Scan & Angkut -->
-                        <button 
-                            @click="bukaModal(titik)"
-                            class="w-full py-2.5 rounded-lg bg-primary hover:bg-primaryDark text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition-all active:scale-[0.98]"
+                    <!-- Tombol Aksi Cepat -->
+                    <div class="flex items-center gap-2 pt-0.5">
+                        <a
+                            :href="getMapsLink(titik)"
+                            target="_blank"
+                            class="w-10 h-10 rounded-xl bg-gray-50 hover:bg-gray-100 text-primary border border-gray-200 flex items-center justify-center shrink-0 transition active:scale-95"
+                            title="Buka Rute Maps"
                         >
-                            <i class="ri-qr-scan-2-line text-sm"></i> Scan & Angkut Muatan
+                            <i class="ri-navigation-fill text-base"></i>
+                        </a>
+
+                        <a
+                            v-if="getWaLink(titik)"
+                            :href="getWaLink(titik)"
+                            target="_blank"
+                            class="w-10 h-10 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-600 border border-emerald-200 flex items-center justify-center shrink-0 transition active:scale-95"
+                            title="Hubungi WhatsApp"
+                        >
+                            <i class="ri-whatsapp-line text-base"></i>
+                        </a>
+
+                        <button
+                            @click="bukaModal(titik)"
+                            class="flex-1 h-10 rounded-xl bg-primary hover:bg-primaryDark text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm shadow-primary/20 transition-all active:scale-[0.98]"
+                        >
+                            <i class="ri-qr-scan-2-line text-sm"></i>
+                            <span>Scan & Angkut</span>
                         </button>
                     </div>
                 </div>
             </div>
 
             <!-- SECTION: SELESAI DIJEMPUT -->
-            <div v-if="selesaiList.length > 0" class="pt-3 space-y-2.5">
-                <div class="flex items-center gap-1.5 text-xs font-bold text-green-600 px-1">
+            <div v-if="selesaiList.length > 0" class="pt-2 space-y-2.5">
+                <div class="flex items-center gap-1.5 text-xs font-extrabold text-emerald-600 px-0.5">
                     <i class="ri-checkbox-circle-fill"></i>
                     <span class="uppercase tracking-wider">Selesai Diangkut ({{ selesaiList.length }})</span>
                 </div>
 
-                <div 
-                    v-for="titik in selesaiList" 
+                <div
+                    v-for="titik in selesaiList"
                     :key="'s'+titik.id"
-                    class="bg-white rounded-xl shadow-sm border border-gray-100 p-3 opacity-80 hover:opacity-100 transition-opacity relative overflow-hidden"
+                    class="bg-white rounded-2xl border border-gray-100 p-3.5 opacity-80 flex items-center justify-between gap-3"
                 >
-                    <div class="absolute left-0 top-0 w-1 h-full bg-green-400"></div>
-                    <div class="flex items-center justify-between gap-2 pl-2">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <div class="w-7 h-7 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                            <i class="ri-check-line text-sm font-bold"></i>
+                        </div>
                         <div class="min-w-0">
-                            <div class="flex items-center gap-1.5">
-                                <span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-green-50 text-green-600 border border-green-200">Selesai</span>
-                                <h3 class="text-xs font-bold text-gray-600 line-through decoration-gray-400 truncate">
-                                    {{ titik.nama_pengirim }}
-                                </h3>
-                            </div>
+                            <h3 class="text-xs font-bold text-gray-600 line-through decoration-gray-400 truncate">
+                                {{ titik.nama_pengirim }}
+                            </h3>
                             <p class="text-[11px] text-gray-400 mt-0.5 truncate">{{ titik.alamat }}</p>
                         </div>
-                        <div class="shrink-0 text-right">
-                            <span class="text-xs font-bold text-green-600">{{ titik.total_koli }} koli</span>
-                        </div>
                     </div>
+                    <span class="text-xs font-bold text-emerald-600 shrink-0">{{ titik.total_koli }} koli</span>
                 </div>
             </div>
 
             <!-- Empty State jika semua selesai -->
-            <div v-if="antreanList.length === 0 && selesaiList.length > 0" class="text-center py-8 bg-green-50 rounded-2xl border border-dashed border-green-200 p-6 space-y-2">
-                <div class="w-12 h-12 bg-green-100 text-green-600 rounded-full flex items-center justify-center mx-auto text-xl">
+            <div v-if="antreanList.length === 0 && selesaiList.length > 0" class="text-center py-8 bg-emerald-50 rounded-2xl border border-emerald-200/80 p-6 space-y-2">
+                <div class="w-12 h-12 bg-emerald-100 text-emerald-600 rounded-2xl flex items-center justify-center mx-auto text-xl">
                     <i class="ri-check-double-line"></i>
                 </div>
-                <h3 class="text-sm font-extrabold text-gray-800">Semua Barang Telah Diangkut!</h3>
-                <p class="text-xs text-gray-500 max-w-xs mx-auto">Tugas penjemputan selesai. Armada siap menuju gudang utama untuk penimbangan & sortasi.</p>
+                <h3 class="text-sm font-extrabold text-gray-900">Semua Barang Telah Diangkut!</h3>
+                <p class="text-xs text-gray-500 max-w-xs mx-auto">Tugas selesai. Armada siap kembali ke gudang.</p>
             </div>
 
         </main>
@@ -1265,8 +1275,8 @@ onUnmounted(() => {
                             <i class="ri-keyboard-line"></i>
                         </div>
                         <div>
-                            <h4 class="font-extrabold text-sm text-gray-900">Ketik Kode Surat Tugas</h4>
-                            <p class="text-[10px] text-gray-500">Contoh: PICKUP-001, #12, atau token</p>
+                            <h4 class="font-extrabold text-sm text-gray-900">Masukkan Kode Surat Tugas</h4>
+                            <p class="text-[10px] text-gray-500">Contoh: PICKUP-001 atau 12</p>
                         </div>
                     </div>
                     <button @click="showManualManifestInput = false" class="text-gray-400 hover:text-gray-600 p-1">
@@ -1278,7 +1288,7 @@ onUnmounted(() => {
                     <input
                         v-model="manualManifestCode"
                         type="text"
-                        placeholder="Contoh: PICKUP-001 atau token..."
+                        placeholder="Ketik kode surat tugas..."
                         class="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm font-mono focus:border-primary focus:ring-1 focus:ring-primary uppercase"
                         @keyup.enter="handleClaimManifest()"
                     />
@@ -1421,4 +1431,11 @@ onUnmounted(() => {
 .fade-enter-from, .fade-leave-to { opacity: 0; }
 .slide-down-enter-active, .slide-down-leave-active { transition: all 0.2s ease; }
 .slide-down-enter-from, .slide-down-leave-to { opacity: 0; transform: translateY(-8px); }
+.animate-scan-line {
+    animation: scanLine 2.4s ease-in-out infinite;
+}
+@keyframes scanLine {
+    0%, 100% { top: 18%; opacity: 0.25; }
+    50% { top: 78%; opacity: 0.9; }
+}
 </style>
