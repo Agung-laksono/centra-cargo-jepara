@@ -706,11 +706,10 @@ onUnmounted(() => {
             :support-phone="page.props.app?.contact || ''"
         />
 
-        <!-- TAMPILAN 1: SCANNER-FIRST (Saat belum ada surat tugas aktif) -->
+        <!-- TAMPILAN 1: BERANDA SUPIR (Saat belum ada surat tugas aktif) -->
         <template v-else-if="isStandby || titikJemput.length === 0">
-            <!-- Zona Atas: Full Scanner Screen -->
             <section
-                class="bg-[#F5F6F8] dark:bg-[#121417] text-gray-900 dark:text-white px-5 pb-6 flex-1 flex flex-col justify-between gap-4 relative"
+                class="bg-[#F5F6F8] dark:bg-[#121417] text-gray-900 dark:text-white px-4 pb-8 flex-1 flex flex-col gap-4 relative"
                 style="padding-top: calc(35px + 0.9rem);"
             >
                 <!-- Top Bar: Profil di Kiri & Kemitraan di Kanan -->
@@ -718,8 +717,8 @@ onUnmounted(() => {
                     <button
                         type="button"
                         @click="isProfileModalOpen = true"
-                        class="flex items-center gap-2 bg-white dark:bg-[#1D2127] hover:bg-gray-50 dark:hover:bg-[#252A31] px-3 py-1.5 rounded-xl border border-gray-200 dark:border-[#2E343D] text-gray-900 dark:text-white text-xs font-bold active:scale-95 transition whitespace-nowrap shrink-0 shadow-sm"
-                        title="Profil Supir, Armada & Kunci Layar HP"
+                        class="flex items-center gap-2 bg-white dark:bg-[#1B1E24] hover:bg-gray-50 dark:hover:bg-[#23272F] px-3 py-1.5 rounded-xl border border-gray-200 dark:border-white/10 text-gray-900 dark:text-white text-xs font-bold active:scale-95 transition whitespace-nowrap shrink-0 shadow-sm"
+                        title="Profil Supir, Armada & Pengaturan"
                     >
                         <DriverAvatar
                             :src="driverAvatarUrl"
@@ -733,7 +732,7 @@ onUnmounted(() => {
                     <button
                         type="button"
                         @click="isPartnershipModalOpen = true"
-                        class="flex items-center gap-1.5 bg-white dark:bg-[#1D2127] hover:bg-gray-50 dark:hover:bg-[#252A31] px-3 py-1.5 rounded-xl border border-gray-200 dark:border-[#2E343D] text-gray-900 dark:text-white text-xs font-bold active:scale-95 transition whitespace-nowrap shrink-0 shadow-sm"
+                        class="flex items-center gap-1.5 bg-white dark:bg-[#1B1E24] hover:bg-gray-50 dark:hover:bg-[#23272F] px-3 py-1.5 rounded-xl border border-gray-200 dark:border-white/10 text-gray-900 dark:text-white text-xs font-bold active:scale-95 transition whitespace-nowrap shrink-0 shadow-sm"
                         title="Kelola Ekspedisi Mitra"
                     >
                         <i class="ri-building-2-line text-gray-500 dark:text-gray-300 text-sm"></i>
@@ -747,105 +746,106 @@ onUnmounted(() => {
                     </button>
                 </header>
 
-                <!-- Area Bidik QR Utama (Tap-to-Scan) + Ketik Manual tepat di bawahnya -->
-                <div class="flex flex-col items-center justify-center my-auto py-3">
-                    <div
-                        v-if="registrationFlashSuccess && onboardingState.tone !== 'pending'"
-                        class="w-full mb-4 p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200 dark:border-emerald-700/70 text-emerald-800 dark:text-emerald-100 text-xs flex items-start gap-2"
-                    >
-                        <i class="ri-checkbox-circle-fill text-emerald-500 dark:text-emerald-400 text-base shrink-0 mt-0.5"></i>
-                        <span class="flex-1 leading-snug">{{ registrationFlashSuccess }}</span>
-                        <button type="button" @click="registrationFlashSuccess = ''" class="text-emerald-600 dark:text-emerald-300 hover:opacity-80 shrink-0">
-                            <i class="ri-close-line"></i>
-                        </button>
+                <div
+                    v-if="registrationFlashSuccess && onboardingState.tone !== 'pending'"
+                    class="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-700/60 text-emerald-800 dark:text-emerald-100 text-xs flex items-start gap-2"
+                >
+                    <i class="ri-checkbox-circle-fill text-emerald-500 dark:text-emerald-400 text-base shrink-0 mt-0.5"></i>
+                    <span class="flex-1 leading-snug">{{ registrationFlashSuccess }}</span>
+                    <button type="button" @click="registrationFlashSuccess = ''" class="text-emerald-600 dark:text-emerald-300 hover:opacity-80 shrink-0">
+                        <i class="ri-close-line"></i>
+                    </button>
+                </div>
+
+                <!-- Card Aksi Utama -->
+                <div
+                    v-if="onboardingState.canScanManifest"
+                    class="w-full rounded-2xl bg-white dark:bg-[#1B1E24] border border-gray-200 dark:border-white/10 p-5 space-y-4 shadow-sm"
+                >
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                            <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                            Siap bertugas
+                        </span>
+                        <span class="text-[11px] text-gray-400 dark:text-gray-500 font-medium">Supir Jemput</span>
                     </div>
 
-                    <template v-if="onboardingState.canScanManifest">
+                    <div class="space-y-1">
+                        <h2 class="text-base font-bold text-gray-900 dark:text-white leading-snug">
+                            Ambil Surat Tugas
+                        </h2>
+                        <p class="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
+                            Scan QR dari gudang atau masukkan kode surat tugas secara manual.
+                        </p>
+                    </div>
+
+                    <div class="space-y-2 pt-0.5">
                         <button
                             type="button"
                             @click="openManifestScanner"
                             :disabled="isClaimingManifest"
-                            class="w-full max-w-[224px] aspect-square rounded-2xl bg-white dark:bg-[#1A1D22] hover:bg-gray-50 dark:hover:bg-[#20242B] border border-gray-200 dark:border-[#2C313A] shadow-sm flex flex-col items-center justify-center gap-4 relative overflow-hidden active:scale-[0.98] transition disabled:opacity-45 disabled:cursor-not-allowed"
+                            class="w-full py-3 px-4 rounded-xl bg-primary hover:bg-primaryDark text-white text-xs font-bold flex items-center justify-center gap-2 active:scale-[0.99] transition disabled:opacity-50"
                         >
-                            <!-- Corner Viewfinder Brackets -->
-                            <span class="absolute top-4 left-4 w-6 h-6 border-t-[2.5px] border-l-[2.5px] border-primary rounded-tl-md"></span>
-                            <span class="absolute top-4 right-4 w-6 h-6 border-t-[2.5px] border-r-[2.5px] border-primary rounded-tr-md"></span>
-                            <span class="absolute bottom-4 left-4 w-6 h-6 border-b-[2.5px] border-l-[2.5px] border-primary rounded-bl-md"></span>
-                            <span class="absolute bottom-4 right-4 w-6 h-6 border-b-[2.5px] border-r-[2.5px] border-primary rounded-br-md"></span>
-
-                            <!-- Scan Line -->
-                            <span class="absolute left-6 right-6 h-[1.5px] bg-primary/70 animate-scan-line pointer-events-none"></span>
-
-                            <div class="w-14 h-14 rounded-xl bg-gray-100 dark:bg-[#242931] border border-gray-200 dark:border-[#323844] text-gray-800 dark:text-white flex items-center justify-center">
-                                <i v-if="isClaimingManifest" class="ri-loader-4-line animate-spin text-2xl"></i>
-                                <i v-else class="ri-qr-scan-2-line text-2xl"></i>
-                            </div>
-
-                            <span class="px-4 py-2 rounded-lg bg-primary text-white text-xs font-bold tracking-wide">
-                                {{ isClaimingManifest ? 'Memeriksa...' : 'Ketuk untuk Scan QR' }}
-                            </span>
+                            <i v-if="isClaimingManifest" class="ri-loader-4-line animate-spin text-base"></i>
+                            <i v-else class="ri-qr-scan-2-line text-base"></i>
+                            <span>{{ isClaimingManifest ? 'Memeriksa...' : 'Scan QR Surat Tugas' }}</span>
                         </button>
-
-                        <p class="text-xs text-gray-500 dark:text-gray-400 font-medium mt-3.5 text-center">
-                            Scan QR surat tugas dari gudang
-                        </p>
 
                         <button
                             type="button"
                             @click="showManualManifestInput = true"
-                            class="mt-3 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white dark:bg-[#1D2127] hover:bg-gray-50 dark:hover:bg-[#252A31] border border-gray-200 dark:border-[#2E343D] text-gray-700 dark:text-gray-200 text-xs font-semibold active:scale-95 transition shadow-sm"
+                            class="w-full py-2.5 px-4 rounded-xl bg-gray-100 dark:bg-[#23272F] hover:bg-gray-200 dark:hover:bg-[#2B303A] text-gray-700 dark:text-gray-200 text-xs font-semibold flex items-center justify-center gap-2 active:scale-[0.99] transition"
                         >
-                            <i class="ri-keyboard-line text-gray-400 text-sm"></i>
+                            <i class="ri-keyboard-line text-sm text-gray-500 dark:text-gray-400"></i>
                             <span>Ketik Kode Manual</span>
                         </button>
-                    </template>
-
-                    <!-- Status Netral Tanpa Nama Cargo + Tombol Scan QR Mitra -->
-                    <DriverVerificationWaitingCard
-                        v-else
-                        :onboarding-state="onboardingState"
-                        @open-profile="isPartnershipModalOpen = true"
-                    />
+                    </div>
                 </div>
 
-                <!-- Zona Bawah: Tugas Siap Diambil / Error / Log Aktivitas Supir (3-5 Terakhir) -->
-                <div class="space-y-3">
-                    <div v-if="onboardingState.canScanManifest && manifest?.id && manifest?.status === 'PREPARING'" class="p-3.5 rounded-xl bg-white dark:bg-[#1D2127] border border-amber-300 dark:border-amber-500/40 text-amber-900 dark:text-amber-100 space-y-2.5 shadow-sm">
-                        <div class="flex items-start gap-2.5">
-                            <i class="ri-file-list-3-fill text-amber-500 dark:text-amber-400 text-lg shrink-0 mt-0.5"></i>
-                            <div class="min-w-0">
-                                <h4 class="font-bold text-xs text-gray-900 dark:text-white">Surat Tugas #{{ manifest.id }} Siap Diambil</h4>
-                                <p class="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5 leading-snug">Daftar jemput sudah disiapkan gudang.</p>
-                            </div>
+                <!-- Card Belum Ada Mitra Aktif (Netral) -->
+                <DriverVerificationWaitingCard
+                    v-else
+                    :onboarding-state="onboardingState"
+                    @open-profile="isPartnershipModalOpen = true"
+                />
+
+                <!-- Tugas Siap Diambil / Error / Sukses -->
+                <div v-if="onboardingState.canScanManifest && manifest?.id && manifest?.status === 'PREPARING'" class="p-4 rounded-2xl bg-white dark:bg-[#1B1E24] border border-amber-300 dark:border-amber-500/40 text-amber-900 dark:text-amber-100 space-y-3 shadow-sm">
+                    <div class="flex items-start gap-2.5">
+                        <i class="ri-file-list-3-fill text-amber-500 dark:text-amber-400 text-lg shrink-0 mt-0.5"></i>
+                        <div class="min-w-0">
+                            <h4 class="font-bold text-xs text-gray-900 dark:text-white">Surat Tugas #{{ manifest.id }} Siap Diambil</h4>
+                            <p class="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5 leading-snug">Daftar jemput sudah disiapkan gudang.</p>
                         </div>
-                        <button
-                            type="button"
-                            @click="handleClaimManifest(manifest.token || String(manifest.id))"
-                            :disabled="isClaimingManifest"
-                            class="w-full py-2.5 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 active:scale-[0.99] transition disabled:opacity-50"
-                        >
-                            <i v-if="isClaimingManifest" class="ri-loader-4-line animate-spin"></i>
-                            <i v-else class="ri-checkbox-circle-line"></i>
-                            <span>{{ isClaimingManifest ? 'Memproses...' : 'Terima Tugas Sekarang' }}</span>
-                        </button>
                     </div>
-
-                    <div v-if="claimManifestError" class="p-3 rounded-xl bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-200 border border-red-200 dark:border-red-800/70 text-xs font-medium flex items-center gap-2">
-                        <i class="ri-error-warning-fill text-base shrink-0 text-red-500 dark:text-red-400"></i>
-                        <span>{{ claimManifestError }}</span>
-                    </div>
-
-                    <div v-if="claimSuccessMessage" class="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800/70 text-xs font-medium flex items-center gap-2">
-                        <i class="ri-checkbox-circle-fill text-base shrink-0 text-emerald-500 dark:text-emerald-400"></i>
-                        <span>{{ claimSuccessMessage }}</span>
-                    </div>
-
-                    <DriverStandbyActivityFeed
-                        :logs="standbyLogs"
-                        :is-loading="isLoadingStandbyLogs"
-                        @open-all="isActivityLogModalOpen = true"
-                    />
+                    <button
+                        type="button"
+                        @click="handleClaimManifest(manifest.token || String(manifest.id))"
+                        :disabled="isClaimingManifest"
+                        class="w-full py-2.5 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 active:scale-[0.99] transition disabled:opacity-50"
+                    >
+                        <i v-if="isClaimingManifest" class="ri-loader-4-line animate-spin"></i>
+                        <i v-else class="ri-checkbox-circle-line"></i>
+                        <span>{{ isClaimingManifest ? 'Memproses...' : 'Terima Tugas Sekarang' }}</span>
+                    </button>
                 </div>
+
+                <div v-if="claimManifestError" class="p-3 rounded-xl bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-200 border border-red-200 dark:border-red-800/70 text-xs font-medium flex items-center gap-2">
+                    <i class="ri-error-warning-fill text-base shrink-0 text-red-500 dark:text-red-400"></i>
+                    <span>{{ claimManifestError }}</span>
+                </div>
+
+                <div v-if="claimSuccessMessage" class="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800/70 text-xs font-medium flex items-center gap-2">
+                    <i class="ri-checkbox-circle-fill text-base shrink-0 text-emerald-500 dark:text-emerald-400"></i>
+                    <span>{{ claimSuccessMessage }}</span>
+                </div>
+
+                <!-- Log Aktivitas Supir (3-5 Terakhir) -->
+                <DriverStandbyActivityFeed
+                    :logs="standbyLogs"
+                    :is-loading="isLoadingStandbyLogs"
+                    @open-all="isActivityLogModalOpen = true"
+                />
             </section>
         </template>
 

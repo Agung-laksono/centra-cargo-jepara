@@ -6,7 +6,7 @@ import { useDriverPartnershipSync } from '@/Composables/useDriverPartnershipSync
 import { useBiometricAuth } from '@/Composables/useBiometricAuth';
 import { useDriverTheme } from '@/Composables/useDriverTheme';
 import DriverAvatar from '@/Components/DriverAvatar.vue';
-import { compressAvatarImage } from '@/Utils/imageCompression';
+import DriverAvatarCropModal from '@/Components/DriverAvatarCropModal.vue';
 import { Capacitor } from '@capacitor/core';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 
@@ -104,22 +104,33 @@ const {
     setModalOpen,
 } = useDriverPartnershipSync();
 
-// Unggah Foto Profil Ringan
+// Unggah Foto Profil Ringan dengan Crop Interaktif
 const avatarFileInput = ref(null);
 const isUploadingAvatar = ref(false);
 const avatarMsg = ref(null);
+const isCropModalOpen = ref(false);
+const pendingCropSource = ref(null);
 
-const uploadCompressedAvatar = async (source) => {
+const openCropForSource = (source) => {
+    pendingCropSource.value = source;
+    isCropModalOpen.value = true;
+};
+
+const closeCropModal = () => {
     if (isUploadingAvatar.value) return;
+    isCropModalOpen.value = false;
+    pendingCropSource.value = null;
+    if (avatarFileInput.value) {
+        avatarFileInput.value.value = '';
+    }
+};
+
+const handleCropConfirmed = async ({ file, previewUrl, sizeBytes }) => {
+    if (isUploadingAvatar.value || !file) return;
 
     try {
         isUploadingAvatar.value = true;
         avatarMsg.value = null;
-
-        const { file, sizeBytes } = await compressAvatarImage(source, {
-            size: 400,
-            maxBytes: 65 * 1024,
-        });
 
         const formData = new FormData();
         formData.append('avatar', file);
@@ -137,6 +148,8 @@ const uploadCompressedAvatar = async (source) => {
             type: 'success',
             text: `Foto profil diperbarui (${kb} KB).`,
         };
+        isCropModalOpen.value = false;
+        pendingCropSource.value = null;
         router.reload({ only: ['auth', 'manifest'], preserveScroll: true, preserveState: true });
         setTimeout(() => { avatarMsg.value = null; }, 4000);
     } catch (err) {
@@ -144,9 +157,14 @@ const uploadCompressedAvatar = async (source) => {
             type: 'error',
             text: err.response?.data?.message || err.message || 'Gagal mengunggah foto profil.',
         };
+        isCropModalOpen.value = false;
+        pendingCropSource.value = null;
         setTimeout(() => { avatarMsg.value = null; }, 4500);
     } finally {
         isUploadingAvatar.value = false;
+        if (previewUrl) {
+            URL.revokeObjectURL(previewUrl);
+        }
         if (avatarFileInput.value) {
             avatarFileInput.value.value = '';
         }
@@ -160,8 +178,8 @@ const triggerAvatarPicker = async () => {
     if (Capacitor.isNativePlatform()) {
         try {
             const photo = await Camera.getPhoto({
-                quality: 75,
-                width: 640,
+                quality: 85,
+                width: 960,
                 allowEditing: false,
                 resultType: CameraResultType.DataUrl,
                 source: CameraSource.Prompt,
@@ -170,7 +188,7 @@ const triggerAvatarPicker = async () => {
                 promptLabelPicture: 'Ambil Foto Kamera',
             });
             if (photo?.dataUrl) {
-                await uploadCompressedAvatar(photo.dataUrl);
+                openCropForSource(photo.dataUrl);
             }
             return;
         } catch (err) {
@@ -184,10 +202,10 @@ const triggerAvatarPicker = async () => {
     avatarFileInput.value?.click();
 };
 
-const onAvatarFileSelected = async (event) => {
+const onAvatarFileSelected = (event) => {
     const file = event.target?.files?.[0];
     if (!file) return;
-    await uploadCompressedAvatar(file);
+    openCropForSource(file);
 };
 
 // Kelola Banyak Armada
@@ -481,6 +499,93 @@ const handleLogout = async () => {
                             </div>
                         </div>
 
+                        <!-- SEKSI ARMADA SAYA (MULTI-ARMADA) -->
+                        <div class="bg-white dark:bg-[#1A1D22] p-4 rounded-xl border border-gray-200 dark:border-[#2A3039] space-y-3">
+                            <div class="flex items-center justify-between gap-2">
+                                <div>
+                                    <h5 class="font-bold text-xs text-gray-900 dark:text-white">Daftar Armada</h5>
+                                    <p class="text-[11px] text-gray-500 dark:text-gray-400">Pilih armada yang sedang dibawa</p>
+                                </div>
+                                <button
+                                    type="button"
+                                    @click="showAddVehicleForm = !showAddVehicleForm"
+                                    class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-gray-100 dark:bg-[#242931] hover:bg-gray-200 dark:hover:bg-[#2E343D] text-gray-800 dark:text-gray-200 transition flex items-center gap-1"
+                                >
+                                    <i :class="showAddVehicleForm ? 'ri-close-line' : 'ri-add-line'"></i>
+                                    <span>{{ showAddVehicleForm ? 'Batal' : 'Tambah' }}</span>
+                                </button>
+                            </div>
+
+                            <div
+                                v-if="vehicleMsg"
+                                class="p-2.5 rounded-lg text-xs font-medium flex items-center gap-2"
+                                :class="vehicleMsg.type === 'success' ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30' : 'bg-red-50 dark:bg-red-500/15 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-500/30'"
+                            >
+                                <i :class="vehicleMsg.type === 'success' ? 'ri-checkbox-circle-fill' : 'ri-error-warning-fill'"></i>
+                                <span>{{ vehicleMsg.text }}</span>
+                            </div>
+
+                            <div v-if="showAddVehicleForm" class="flex gap-1.5">
+                                <input
+                                    type="text"
+                                    v-model="newVehicleName"
+                                    @keyup.enter="handleAddVehicle"
+                                    placeholder="Misal: K 5678 CD - L300 Box"
+                                    class="flex-1 px-3 py-2 text-xs border border-gray-300 dark:border-[#2E343D] bg-white dark:bg-[#121417] rounded-lg text-gray-900 dark:text-white focus:border-primary focus:ring-1 focus:ring-primary"
+                                />
+                                <button
+                                    type="button"
+                                    @click="handleAddVehicle"
+                                    :disabled="!newVehicleName.trim() || isSavingVehicle"
+                                    class="px-3 py-2 bg-primary hover:bg-primaryDark text-white text-xs font-semibold rounded-lg transition disabled:opacity-50"
+                                >
+                                    <i v-if="isSavingVehicle" class="ri-loader-4-line animate-spin"></i>
+                                    <span v-else>Simpan</span>
+                                </button>
+                            </div>
+
+                            <div v-if="vehicles.length > 0" class="divide-y divide-gray-100 dark:divide-[#262B33] border border-gray-200 dark:border-[#2A3039] rounded-lg overflow-hidden">
+                                <div
+                                    v-for="v in vehicles"
+                                    :key="v.id"
+                                    class="px-3 py-2.5 flex items-center justify-between gap-2 text-xs"
+                                    :class="v.is_active ? 'bg-primary/5 dark:bg-primary/15' : 'bg-white dark:bg-[#1A1D22]'"
+                                >
+                                    <div class="flex items-center gap-2 min-w-0">
+                                        <i class="ri-truck-line shrink-0" :class="v.is_active ? 'text-primary' : 'text-gray-400'"></i>
+                                        <span class="font-semibold text-gray-800 dark:text-gray-100 truncate">{{ v.name }}</span>
+                                    </div>
+                                    <div class="flex items-center gap-1.5 shrink-0">
+                                        <span
+                                            v-if="v.is_active"
+                                            class="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400"
+                                        >
+                                            Dipakai
+                                        </span>
+                                        <button
+                                            v-else
+                                            type="button"
+                                            @click="handleActivateVehicle(v)"
+                                            :disabled="activatingVehicleId === v.id"
+                                            class="text-[11px] font-semibold px-2.5 py-1 rounded-md bg-gray-100 dark:bg-[#242931] hover:bg-primary hover:text-white text-gray-700 dark:text-gray-200 transition disabled:opacity-50"
+                                        >
+                                            {{ activatingVehicleId === v.id ? '...' : 'Pakai' }}
+                                        </button>
+                                        <button
+                                            v-if="vehicles.length > 1"
+                                            type="button"
+                                            @click="handleDeleteVehicle(v)"
+                                            :disabled="deletingVehicleId === v.id"
+                                            class="w-6 h-6 rounded text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-500/15 flex items-center justify-center transition disabled:opacity-50"
+                                            title="Hapus Armada"
+                                        >
+                                            <i :class="deletingVehicleId === v.id ? 'ri-loader-4-line animate-spin' : 'ri-delete-bin-line'"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
                         <!-- Sub Menu: History, Keuangan, Log, & Mitra -->
                         <div class="bg-white dark:bg-[#1A1D22] rounded-xl border border-gray-200 dark:border-[#2A3039] divide-y divide-gray-100 dark:divide-[#262B33] overflow-hidden">
                             <button
@@ -581,93 +686,6 @@ const handleLogout = async () => {
                             </div>
                         </div>
 
-                        <!-- SEKSI ARMADA SAYA (MULTI-ARMADA) -->
-                        <div class="bg-white dark:bg-[#1A1D22] p-4 rounded-xl border border-gray-200 dark:border-[#2A3039] space-y-3">
-                            <div class="flex items-center justify-between gap-2">
-                                <div>
-                                    <h5 class="font-bold text-xs text-gray-900 dark:text-white">Daftar Armada</h5>
-                                    <p class="text-[11px] text-gray-500 dark:text-gray-400">Pilih armada yang sedang dibawa</p>
-                                </div>
-                                <button
-                                    type="button"
-                                    @click="showAddVehicleForm = !showAddVehicleForm"
-                                    class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-gray-100 dark:bg-[#242931] hover:bg-gray-200 dark:hover:bg-[#2E343D] text-gray-800 dark:text-gray-200 transition flex items-center gap-1"
-                                >
-                                    <i :class="showAddVehicleForm ? 'ri-close-line' : 'ri-add-line'"></i>
-                                    <span>{{ showAddVehicleForm ? 'Batal' : 'Tambah' }}</span>
-                                </button>
-                            </div>
-
-                            <div
-                                v-if="vehicleMsg"
-                                class="p-2.5 rounded-lg text-xs font-medium flex items-center gap-2"
-                                :class="vehicleMsg.type === 'success' ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30' : 'bg-red-50 dark:bg-red-500/15 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-500/30'"
-                            >
-                                <i :class="vehicleMsg.type === 'success' ? 'ri-checkbox-circle-fill' : 'ri-error-warning-fill'"></i>
-                                <span>{{ vehicleMsg.text }}</span>
-                            </div>
-
-                            <div v-if="showAddVehicleForm" class="flex gap-1.5">
-                                <input
-                                    type="text"
-                                    v-model="newVehicleName"
-                                    @keyup.enter="handleAddVehicle"
-                                    placeholder="Misal: K 5678 CD - L300 Box"
-                                    class="flex-1 px-3 py-2 text-xs border border-gray-300 dark:border-[#2E343D] bg-white dark:bg-[#121417] rounded-lg text-gray-900 dark:text-white focus:border-primary focus:ring-1 focus:ring-primary"
-                                />
-                                <button
-                                    type="button"
-                                    @click="handleAddVehicle"
-                                    :disabled="!newVehicleName.trim() || isSavingVehicle"
-                                    class="px-3 py-2 bg-primary hover:bg-primaryDark text-white text-xs font-semibold rounded-lg transition disabled:opacity-50"
-                                >
-                                    <i v-if="isSavingVehicle" class="ri-loader-4-line animate-spin"></i>
-                                    <span v-else>Simpan</span>
-                                </button>
-                            </div>
-
-                            <div v-if="vehicles.length > 0" class="divide-y divide-gray-100 dark:divide-[#262B33] border border-gray-200 dark:border-[#2A3039] rounded-lg overflow-hidden">
-                                <div
-                                    v-for="v in vehicles"
-                                    :key="v.id"
-                                    class="px-3 py-2.5 flex items-center justify-between gap-2 text-xs"
-                                    :class="v.is_active ? 'bg-primary/5 dark:bg-primary/15' : 'bg-white dark:bg-[#1A1D22]'"
-                                >
-                                    <div class="flex items-center gap-2 min-w-0">
-                                        <i class="ri-truck-line shrink-0" :class="v.is_active ? 'text-primary' : 'text-gray-400'"></i>
-                                        <span class="font-semibold text-gray-800 dark:text-gray-100 truncate">{{ v.name }}</span>
-                                    </div>
-                                    <div class="flex items-center gap-1.5 shrink-0">
-                                        <span
-                                            v-if="v.is_active"
-                                            class="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400"
-                                        >
-                                            Dipakai
-                                        </span>
-                                        <button
-                                            v-else
-                                            type="button"
-                                            @click="handleActivateVehicle(v)"
-                                            :disabled="activatingVehicleId === v.id"
-                                            class="text-[11px] font-semibold px-2.5 py-1 rounded-md bg-gray-100 dark:bg-[#242931] hover:bg-primary hover:text-white text-gray-700 dark:text-gray-200 transition disabled:opacity-50"
-                                        >
-                                            {{ activatingVehicleId === v.id ? '...' : 'Pakai' }}
-                                        </button>
-                                        <button
-                                            v-if="vehicles.length > 1"
-                                            type="button"
-                                            @click="handleDeleteVehicle(v)"
-                                            :disabled="deletingVehicleId === v.id"
-                                            class="w-6 h-6 rounded text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-500/15 flex items-center justify-center transition disabled:opacity-50"
-                                            title="Hapus Armada"
-                                        >
-                                            <i :class="deletingVehicleId === v.id ? 'ri-loader-4-line animate-spin' : 'ri-delete-bin-line'"></i>
-                                        </button>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-
                         <!-- Kunci Layar HP / Biometrik Section -->
                         <div class="bg-white dark:bg-[#1A1D22] p-4 rounded-xl border border-gray-200 dark:border-[#2A3039] space-y-3">
                             <div class="flex items-center justify-between gap-2">
@@ -721,18 +739,18 @@ const handleLogout = async () => {
                             </p>
                         </div>
 
-                    </div>
+                        <!-- Aksi Keluar Akun (ringkas & tidak mencolok di bagian paling bawah scroll) -->
+                        <div class="pt-2 pb-4 flex justify-center">
+                            <button
+                                type="button"
+                                @click="openLogoutConfirm"
+                                class="px-4 py-2 rounded-lg text-[11px] font-medium text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-200/60 dark:hover:bg-white/5 flex items-center gap-1.5 transition"
+                            >
+                                <i class="ri-logout-box-r-line text-xs"></i>
+                                <span>Keluar Akun</span>
+                            </button>
+                        </div>
 
-                    <!-- Footer Action -->
-                    <div class="p-4 bg-white dark:bg-[#1A1D22] border-t border-gray-200 dark:border-[#2A3039] shrink-0 pb-6">
-                        <button
-                            type="button"
-                            @click="openLogoutConfirm"
-                            class="w-full py-3 px-4 rounded-xl bg-white dark:bg-[#242931] hover:bg-red-50 dark:hover:bg-red-500/15 text-red-600 dark:text-red-400 font-semibold text-xs flex items-center justify-center gap-2 transition border border-red-200 dark:border-red-500/30 active:scale-[0.99]"
-                        >
-                            <i class="ri-logout-box-r-line text-base"></i>
-                            <span>Keluar Akun</span>
-                        </button>
                     </div>
 
             </div>
@@ -752,14 +770,14 @@ const handleLogout = async () => {
                 class="fixed inset-0 z-[260] flex items-center justify-center p-5 bg-black/70 backdrop-blur-sm"
                 @click.self="!isLoggingOut && (showLogoutConfirm = false)"
             >
-                <div class="bg-white w-full max-w-xs rounded-3xl p-6 shadow-2xl border border-gray-100 text-center space-y-4 animate-fadeIn">
-                    <div class="w-14 h-14 mx-auto rounded-2xl bg-red-50 border border-red-100 text-red-600 flex items-center justify-center text-2xl shadow-inner">
+                <div class="bg-white dark:bg-[#1A1D22] w-full max-w-xs rounded-3xl p-6 shadow-2xl border border-gray-100 dark:border-[#2A3039] text-center space-y-4 animate-fadeIn">
+                    <div class="w-14 h-14 mx-auto rounded-2xl bg-red-50 dark:bg-red-500/15 border border-red-100 dark:border-red-500/25 text-red-600 dark:text-red-400 flex items-center justify-center text-2xl shadow-inner">
                         <i class="ri-logout-box-r-line"></i>
                     </div>
 
                     <div class="space-y-1.5">
-                        <h4 class="text-base font-black text-gray-900">Keluar dari Aplikasi?</h4>
-                        <p class="text-xs text-gray-500 leading-relaxed">
+                        <h4 class="text-base font-black text-gray-900 dark:text-white">Keluar dari Aplikasi?</h4>
+                        <p class="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
                             Anda harus masuk kembali menggunakan kata sandi atau kunci layar HP untuk melanjutkan tugas.
                         </p>
                     </div>
@@ -769,7 +787,7 @@ const handleLogout = async () => {
                             type="button"
                             @click="showLogoutConfirm = false"
                             :disabled="isLoggingOut"
-                            class="flex-1 py-2.5 px-3 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-xs transition disabled:opacity-50"
+                            class="flex-1 py-2.5 px-3 rounded-xl bg-gray-100 dark:bg-[#242931] hover:bg-gray-200 dark:hover:bg-[#2E343D] text-gray-700 dark:text-gray-200 font-bold text-xs transition disabled:opacity-50"
                         >
                             Batal
                         </button>
@@ -786,6 +804,15 @@ const handleLogout = async () => {
                 </div>
             </div>
         </Transition>
+
+        <!-- MODAL CROP FOTO PROFIL -->
+        <DriverAvatarCropModal
+            :show="isCropModalOpen"
+            :source="pendingCropSource"
+            :is-uploading="isUploadingAvatar"
+            @close="closeCropModal"
+            @confirm="handleCropConfirmed"
+        />
     </Teleport>
 </template>
 

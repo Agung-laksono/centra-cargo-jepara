@@ -1,4 +1,68 @@
 /**
+ * Kompres HTMLCanvasElement menjadi File avatar ringan (WebP/JPEG, target <= maxBytes).
+ *
+ * @param {HTMLCanvasElement} sourceCanvas
+ * @param {{ maxBytes?: number }} [options]
+ * @returns {Promise<{ file: File, previewUrl: string, sizeBytes: number }>}
+ */
+export async function compressCanvasToAvatarFile(sourceCanvas, { maxBytes = 65 * 1024 } = {}) {
+    const renderBlob = (canvas, mimeType, quality) =>
+        new Promise((resolve) => {
+            canvas.toBlob((blob) => resolve(blob), mimeType, quality);
+        });
+
+    const scaleDownCanvas = (canvas, targetDim) => {
+        const scaled = document.createElement('canvas');
+        scaled.width = targetDim;
+        scaled.height = targetDim;
+        const ctx = scaled.getContext('2d');
+        ctx.drawImage(canvas, 0, 0, targetDim, targetDim);
+        return scaled;
+    };
+
+    const supportsWebp = await canEncodeWebp();
+    const mimeType = supportsWebp ? 'image/webp' : 'image/jpeg';
+    const ext = supportsWebp ? 'webp' : 'jpg';
+
+    let workingCanvas = sourceCanvas;
+    if (mimeType === 'image/jpeg') {
+        const flat = document.createElement('canvas');
+        flat.width = sourceCanvas.width;
+        flat.height = sourceCanvas.height;
+        const ctx = flat.getContext('2d');
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, flat.width, flat.height);
+        ctx.drawImage(sourceCanvas, 0, 0);
+        workingCanvas = flat;
+    }
+
+    let blob = null;
+    for (const q of [0.8, 0.68, 0.56, 0.44]) {
+        const candidate = await renderBlob(workingCanvas, mimeType, q);
+        if (!candidate) continue;
+        blob = candidate;
+        if (candidate.size <= maxBytes) break;
+    }
+
+    if (blob && blob.size > maxBytes && workingCanvas.width > 280) {
+        const smallerCanvas = scaleDownCanvas(workingCanvas, 280);
+        const smaller = await renderBlob(smallerCanvas, mimeType, 0.55);
+        if (smaller && smaller.size < blob.size) {
+            blob = smaller;
+        }
+    }
+
+    if (!blob) {
+        throw new Error('Gagal mengompres gambar.');
+    }
+
+    const file = new File([blob], `avatar-${Date.now()}.${ext}`, { type: mimeType });
+    const previewUrl = URL.createObjectURL(blob);
+
+    return { file, previewUrl, sizeBytes: blob.size };
+}
+
+/**
  * Kompres dan crop-tengah gambar menjadi avatar persegi ringan (maks 400x400, target <= 65 KB).
  *
  * @param {File|Blob|string} source - File, Blob, atau data URL gambar
@@ -18,57 +82,21 @@ export async function compressAvatarImage(source, { size = 400, maxBytes = 65 * 
         const cropSize = Math.min(srcW, srcH);
         const sx = Math.floor((srcW - cropSize) / 2);
         const sy = Math.floor((srcH - cropSize) / 2);
+        const targetDim = Math.min(cropSize, size);
 
-        const renderBlob = (targetDim, mimeType, quality) => {
-            const canvas = document.createElement('canvas');
-            canvas.width = targetDim;
-            canvas.height = targetDim;
-            const ctx = canvas.getContext('2d');
-            if (mimeType === 'image/jpeg') {
-                ctx.fillStyle = '#FFFFFF';
-                ctx.fillRect(0, 0, targetDim, targetDim);
-            }
-            ctx.drawImage(image, sx, sy, cropSize, cropSize, 0, 0, targetDim, targetDim);
+        const canvas = document.createElement('canvas');
+        canvas.width = targetDim;
+        canvas.height = targetDim;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(image, sx, sy, cropSize, cropSize, 0, 0, targetDim, targetDim);
 
-            return new Promise((resolve) => {
-                canvas.toBlob((blob) => resolve(blob), mimeType, quality);
-            });
-        };
-
-        const initialDim = Math.min(cropSize, size);
-        const supportsWebp = await canEncodeWebp();
-        const mimeType = supportsWebp ? 'image/webp' : 'image/jpeg';
-        const ext = supportsWebp ? 'webp' : 'jpg';
-
-        let blob = null;
-        for (const q of [0.78, 0.66, 0.54, 0.42]) {
-            const candidate = await renderBlob(initialDim, mimeType, q);
-            if (!candidate) continue;
-            blob = candidate;
-            if (candidate.size <= maxBytes) break;
-        }
-
-        if (blob && blob.size > maxBytes && initialDim > 280) {
-            const smaller = await renderBlob(280, mimeType, 0.55);
-            if (smaller && smaller.size < blob.size) {
-                blob = smaller;
-            }
-        }
-
-        if (!blob) {
-            throw new Error('Gagal mengompres gambar.');
-        }
-
-        const file = new File([blob], `avatar-${Date.now()}.${ext}`, { type: mimeType });
-        const previewUrl = URL.createObjectURL(blob);
-
-        return { file, previewUrl, sizeBytes: blob.size };
+        return await compressCanvasToAvatarFile(canvas, { maxBytes });
     } finally {
         revoke();
     }
 }
 
-function loadImageElement(source) {
+export function loadImageElement(source) {
     return new Promise((resolve, reject) => {
         const img = new Image();
         let objectUrl = null;
