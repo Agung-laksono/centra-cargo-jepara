@@ -10,9 +10,9 @@ const emit = defineEmits(['open-profile']);
 </script>
 
 <template>
-    <div class="w-full max-w-xs py-6 text-center flex flex-col items-center gap-4">
+    <div class="w-full max-w-xs py-3 text-center flex flex-col items-center gap-3">
         <!-- Ilustrasi Animasi -->
-        <div class="relative mx-auto w-36 h-36 flex items-center justify-center">
+        <div class="relative mx-auto w-28 h-28 flex items-center justify-center">
             <span
                 class="absolute inset-2 rounded-full animate-ping opacity-20"
                 :class="{
@@ -23,7 +23,7 @@ const emit = defineEmits(['open-profile']);
                 style="animation-duration: 2.6s;"
             ></span>
             <span
-                class="absolute inset-4 rounded-full border"
+                class="absolute inset-3 rounded-full border"
                 :class="{
                     'border-amber-400/25 bg-amber-500/10': onboardingState.tone === 'pending' || onboardingState.tone === 'inactive',
                     'border-red-400/25 bg-red-500/10': onboardingState.tone === 'rejected',
@@ -35,7 +35,7 @@ const emit = defineEmits(['open-profile']);
             <svg
                 v-if="onboardingState.tone === 'pending'"
                 viewBox="0 0 120 120"
-                class="relative z-10 w-28 h-28 drop-shadow-lg"
+                class="relative z-10 w-24 h-24 drop-shadow-lg"
                 fill="none"
             >
                 <rect x="18" y="28" width="72" height="52" rx="10" fill="#232934" stroke="#F59E0B" stroke-opacity="0.55" stroke-width="2" />
@@ -58,7 +58,7 @@ const emit = defineEmits(['open-profile']);
             <svg
                 v-else-if="onboardingState.tone === 'rejected'"
                 viewBox="0 0 120 120"
-                class="relative z-10 w-28 h-28 drop-shadow-lg"
+                class="relative z-10 w-24 h-24 drop-shadow-lg"
                 fill="none"
             >
                 <rect x="20" y="28" width="70" height="52" rx="10" fill="#2A1F23" stroke="#EF4444" stroke-opacity="0.6" stroke-width="2" />
@@ -75,7 +75,7 @@ const emit = defineEmits(['open-profile']);
             <svg
                 v-else
                 viewBox="0 0 120 120"
-                class="relative z-10 w-28 h-28 drop-shadow-lg"
+                class="relative z-10 w-24 h-24 drop-shadow-lg"
                 fill="none"
             >
                 <rect x="20" y="26" width="68" height="56" rx="10" fill="#1E293B" stroke="#3B82F6" stroke-opacity="0.6" stroke-width="2" />
@@ -91,32 +91,26 @@ const emit = defineEmits(['open-profile']);
             </svg>
         </div>
 
-        <!-- Teks Status Sederhana -->
-        <p v-if="onboardingState.tone === 'pending'" class="text-sm font-bold text-gray-200 tracking-wide">
-            Menunggu verifikasi data
-        </p>
-
-        <template v-else>
-            <p class="text-sm font-bold text-white">
+        <div class="space-y-1">
+            <p class="text-sm font-bold text-gray-900 dark:text-white tracking-wide">
                 {{ onboardingState.title }}
             </p>
-            <p v-if="onboardingState.message" class="text-xs text-gray-400 leading-relaxed px-2">
+            <p v-if="onboardingState.message" class="text-[11px] text-gray-500 dark:text-gray-400 leading-relaxed px-2">
                 {{ onboardingState.message }}
             </p>
-            <button
-                type="button"
-                @click="emit('open-profile')"
-                class="px-4 py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition active:scale-[0.98]"
-                :class="onboardingState.tone === 'rejected'
-                    ? 'bg-red-600 hover:bg-red-500 text-white'
-                    : (onboardingState.tone === 'inactive'
-                        ? 'bg-amber-600 hover:bg-amber-500 text-white'
-                        : 'bg-blue-600 hover:bg-blue-500 text-white')"
-            >
-                <i class="ri-qr-scan-2-line text-sm"></i>
-                <span>{{ onboardingState.tone === 'needs_expedition' || onboardingState.tone === 'inactive' ? 'Scan QR Ekspedisi Mitra' : 'Buka Profil' }}</span>
-            </button>
-        </template>
+        </div>
+
+        <button
+            type="button"
+            @click="emit('open-profile')"
+            class="px-4 py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition active:scale-[0.98] shadow-sm"
+            :class="onboardingState.tone === 'rejected'
+                ? 'bg-red-600 hover:bg-red-500 text-white'
+                : 'bg-primary hover:bg-primaryDark text-white'"
+        >
+            <i class="ri-qr-scan-2-line text-sm"></i>
+            <span>Scan QR Mitra</span>
+        </button>
     </div>
 </template>
 

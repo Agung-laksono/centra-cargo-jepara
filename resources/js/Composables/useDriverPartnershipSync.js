@@ -71,44 +71,20 @@ export function getDriverOnboardingState({ driverProfile, partnerships, user }) 
             tone: 'rejected',
             badgeText: 'Verifikasi akun ditolak',
             title: 'Verifikasi Identitas Ditolak',
-            message: 'Data KTP/selfie Anda ditolak. Buka Profil untuk scan ulang QR ekspedisi atau hubungi admin.',
+            message: 'Data identitas ditolak. Periksa detail atau ajukan ulang kemitraan lewat menu Mitra.',
         };
     }
 
-    // Jika supir sudah tergabung dalam sistem kemitraan, wajib punya minimal 1 mitra ACTIVE untuk bisa scan
+    // Jika supir sudah tergabung dalam sistem kemitraan, wajib punya minimal 1 mitra ACTIVE untuk bisa scan.
+    // Layar utama dibuat netral tanpa menyebut nama cargo tertentu.
     if (list.length > 0 && activePartnerships.length === 0) {
-        if (pendingPartnerships.length > 0) {
-            const expName = pendingPartnerships[0].name || 'Ekspedisi';
-            return {
-                canScanManifest: false,
-                tone: 'pending',
-                badgeText: 'Menunggu persetujuan ekspedisi',
-                title: `Menunggu Persetujuan ${expName}`,
-                message: 'Data KTP & armada Anda sedang diperiksa oleh admin ekspedisi. Notifikasi akan muncul otomatis saat disetujui.',
-            };
-        }
-
-        if (inactivePartnerships.length > 0) {
-            const expName = inactivePartnerships[0].name || 'Ekspedisi';
-            return {
-                canScanManifest: false,
-                tone: 'inactive',
-                badgeText: 'Tidak ada mitra aktif',
-                title: 'Kemitraan Dinonaktifkan',
-                message: `Kemitraan Anda dengan ${expName} sedang dinonaktifkan. Hubungi admin gudang atau scan QR ekspedisi lain di menu Mitra.`,
-            };
-        }
-
-        if (rejectedPartnerships.length > 0) {
-            const expName = rejectedPartnerships[0].name || 'Ekspedisi';
-            return {
-                canScanManifest: false,
-                tone: 'rejected',
-                badgeText: 'Kemitraan ditolak',
-                title: 'Permohonan Kemitraan Ditolak',
-                message: `Permohonan kemitraan Anda di ${expName} ditolak. Scan ulang QR ekspedisi atau hubungi admin gudang.`,
-            };
-        }
+        return {
+            canScanManifest: false,
+            tone: 'needs_expedition',
+            badgeText: 'Belum ada mitra aktif',
+            title: 'Belum Ada Mitra Aktif',
+            message: 'Scan QR dari ekspedisi untuk bermitra, atau pantau statusnya di log aktivitas.',
+        };
     }
 
     // Saat profil belum selesai dimuat dan user tidak terikat ekspedisi, tahan tampilan scan agar tidak berkedip
@@ -126,9 +102,9 @@ export function getDriverOnboardingState({ driverProfile, partnerships, user }) 
         return {
             canScanManifest: false,
             tone: 'pending',
-            badgeText: 'Menunggu verifikasi Super Admin',
-            title: 'Menunggu Verifikasi Super Admin',
-            message: 'Pendaftaran mandiri Anda sedang ditinjau oleh Super Admin. Anda juga bisa scan QR Ekspedisi lewat menu Profil.',
+            badgeText: 'Menunggu verifikasi akun',
+            title: 'Menunggu Verifikasi Akun',
+            message: 'Identitas Anda sedang ditinjau. Anda juga dapat langsung scan QR ekspedisi mitra.',
         };
     }
 
@@ -136,11 +112,9 @@ export function getDriverOnboardingState({ driverProfile, partnerships, user }) 
         return {
             canScanManifest: false,
             tone: 'needs_expedition',
-            badgeText: 'Belum terhubung ke ekspedisi',
-            title: kycStatus === 'VERIFIED'
-                ? 'Identitas Terverifikasi — Hubungkan Ekspedisi'
-                : 'Belum Ada Ekspedisi Mitra',
-            message: 'Akun supir Anda belum memiliki mitra aktif. Buka menu Mitra untuk scan QR gudang ekspedisi sebelum mengambil tugas.',
+            badgeText: 'Belum ada mitra aktif',
+            title: 'Belum Ada Mitra Aktif',
+            message: 'Hubungkan akun Anda dengan ekspedisi mitra untuk mulai scan surat tugas.',
         };
     }
 

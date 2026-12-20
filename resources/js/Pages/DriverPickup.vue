@@ -10,6 +10,11 @@ import { Fullscreen } from '@boengli/capacitor-fullscreen';
 import { StatusBar } from '@capacitor/status-bar';
 import DriverProfileModal from '@/Components/DriverProfileModal.vue';
 import DriverPartnershipModal from '@/Components/DriverPartnershipModal.vue';
+import DriverStandbyActivityFeed from '@/Components/DriverStandbyActivityFeed.vue';
+import DriverActivityLogModal from '@/Components/DriverActivityLogModal.vue';
+import DriverHistoryModal from '@/Components/DriverHistoryModal.vue';
+import DriverFinanceModal from '@/Components/DriverFinanceModal.vue';
+import { useDriverTheme } from '@/Composables/useDriverTheme';
 import { BarcodeScanner as NativeBarcodeScanner, BarcodeFormat } from '@capacitor-mlkit/barcode-scanning';
 import { Capacitor } from '@capacitor/core';
 
@@ -20,6 +25,23 @@ const props = defineProps({
 
 const isProfileModalOpen = ref(false);
 const isPartnershipModalOpen = ref(false);
+const isHistoryModalOpen = ref(false);
+const isFinanceModalOpen = ref(false);
+const isActivityLogModalOpen = ref(false);
+const standbyLogs = ref([]);
+const isLoadingStandbyLogs = ref(false);
+const { mountDriverTheme, unmountDriverTheme } = useDriverTheme();
+
+const fetchStandbyLogs = async () => {
+    try {
+        isLoadingStandbyLogs.value = true;
+        const res = await axios.get('/api/driver/activity-logs', { params: { limit: 5 } });
+        standbyLogs.value = Array.isArray(res.data?.logs) ? res.data.logs : [];
+    } catch (e) {
+    } finally {
+        isLoadingStandbyLogs.value = false;
+    }
+};
 
 // Audio Beep Effect via Web Audio API
 const playBeep = (type = 'success') => {
@@ -531,7 +553,7 @@ import DriverVerificationWaitingCard from '@/Components/DriverVerificationWaitin
 import DriverAvatar from '@/Components/DriverAvatar.vue';
 import DriverBlockedScreen from '@/Components/DriverBlockedScreen.vue';
 const { getEcho } = useEcho();
-const { startSync, stopSync, reloadDriverPageProps, partnerships, driverProfile } = useDriverPartnershipSync();
+const { startSync, stopSync, reloadDriverPageProps, partnerships, driverProfile, latestStatusEvent } = useDriverPartnershipSync();
 const activePartnerships = computed(() => partnerships.value.filter(p => p.status === 'ACTIVE' || !p.status));
 const pendingPartnerships = computed(() => partnerships.value.filter(p => p.status === 'PENDING'));
 const onboardingState = computed(() => getDriverOnboardingState({
@@ -631,12 +653,25 @@ const setupDriverPageEcho = () => {
         });
 };
 
+watch(latestStatusEvent, () => {
+    fetchStandbyLogs();
+});
+
+watch(isPartnershipModalOpen, (isOpen, wasOpen) => {
+    if (!isOpen && wasOpen) {
+        fetchStandbyLogs();
+    }
+});
+
 onMounted(() => {
+    mountDriverTheme();
     setupDriverPageEcho();
     startSync({ onStatusChanged: handlePartnershipStatus });
+    fetchStandbyLogs();
 });
 
 onUnmounted(() => {
+    unmountDriverTheme();
     stopSync();
     try {
         const echo = getEcho();
@@ -657,8 +692,8 @@ onUnmounted(() => {
     <div class="fixed top-0 left-0 right-0 h-[35px] transition-colors duration-300 z-[100]" :class="isSticky ? 'bg-primary' : 'bg-transparent'"></div>
 
     <div
-        class="min-h-[100dvh] font-sans antialiased text-gray-800 max-w-md mx-auto shadow-2xl relative selection:bg-primary/20 flex flex-col"
-        :class="(isStandby || titikJemput.length === 0) ? 'bg-slate-900' : 'bg-[#f8f9fc] pb-[95px]'"
+        class="min-h-[100dvh] font-sans antialiased text-gray-800 dark:text-gray-100 max-w-md mx-auto shadow-2xl relative selection:bg-primary/20 flex flex-col"
+        :class="(isStandby || titikJemput.length === 0) ? 'bg-[#F5F6F8] dark:bg-[#121417]' : 'bg-[#f8f9fc] dark:bg-[#0F1115] pb-[95px]'"
     >
 
         <!-- TAMPILAN BLOKIR PENUH (Jika akun supir diblokir Super Admin) -->
@@ -673,9 +708,9 @@ onUnmounted(() => {
 
         <!-- TAMPILAN 1: SCANNER-FIRST (Saat belum ada surat tugas aktif) -->
         <template v-else-if="isStandby || titikJemput.length === 0">
-            <!-- Zona Atas: Full Scanner Screen (Solid, High Contrast) -->
+            <!-- Zona Atas: Full Scanner Screen -->
             <section
-                class="bg-[#121417] text-white px-5 pb-8 flex-1 flex flex-col justify-between relative"
+                class="bg-[#F5F6F8] dark:bg-[#121417] text-gray-900 dark:text-white px-5 pb-6 flex-1 flex flex-col justify-between gap-4 relative"
                 style="padding-top: calc(35px + 0.9rem);"
             >
                 <!-- Top Bar: Profil di Kiri & Kemitraan di Kanan -->
@@ -683,7 +718,7 @@ onUnmounted(() => {
                     <button
                         type="button"
                         @click="isProfileModalOpen = true"
-                        class="flex items-center gap-2 bg-[#1D2127] hover:bg-[#252A31] px-3 py-1.5 rounded-xl border border-[#2E343D] text-white text-xs font-bold active:scale-95 transition whitespace-nowrap shrink-0"
+                        class="flex items-center gap-2 bg-white dark:bg-[#1D2127] hover:bg-gray-50 dark:hover:bg-[#252A31] px-3 py-1.5 rounded-xl border border-gray-200 dark:border-[#2E343D] text-gray-900 dark:text-white text-xs font-bold active:scale-95 transition whitespace-nowrap shrink-0 shadow-sm"
                         title="Profil Supir, Armada & Kunci Layar HP"
                     >
                         <DriverAvatar
@@ -692,20 +727,20 @@ onUnmounted(() => {
                             variant="header"
                         />
                         <span class="max-w-[175px] truncate">{{ formatShortDriverName(page.props.auth?.user?.name || activeManifest.driver_name) }}</span>
-                        <i v-if="biometricRegisteredUser" class="ri-fingerprint-line text-emerald-400 text-xs shrink-0" title="Kunci Layar HP Aktif"></i>
+                        <i v-if="biometricRegisteredUser" class="ri-fingerprint-line text-emerald-500 dark:text-emerald-400 text-xs shrink-0" title="Kunci Layar HP Aktif"></i>
                     </button>
 
                     <button
                         type="button"
                         @click="isPartnershipModalOpen = true"
-                        class="flex items-center gap-1.5 bg-[#1D2127] hover:bg-[#252A31] px-3 py-1.5 rounded-xl border border-[#2E343D] text-white text-xs font-bold active:scale-95 transition whitespace-nowrap shrink-0"
+                        class="flex items-center gap-1.5 bg-white dark:bg-[#1D2127] hover:bg-gray-50 dark:hover:bg-[#252A31] px-3 py-1.5 rounded-xl border border-gray-200 dark:border-[#2E343D] text-gray-900 dark:text-white text-xs font-bold active:scale-95 transition whitespace-nowrap shrink-0 shadow-sm"
                         title="Kelola Ekspedisi Mitra"
                     >
-                        <i class="ri-building-2-line text-gray-300 text-sm"></i>
+                        <i class="ri-building-2-line text-gray-500 dark:text-gray-300 text-sm"></i>
                         <span>Mitra</span>
                         <span
                             v-if="partnerships.length > 0"
-                            class="px-1.5 py-0.5 rounded-full bg-white/10 text-[10px] font-bold text-gray-200 leading-none"
+                            class="px-1.5 py-0.5 rounded-full bg-gray-100 dark:bg-white/10 text-[10px] font-bold text-gray-700 dark:text-gray-200 leading-none"
                         >
                             {{ partnerships.length }}
                         </span>
@@ -713,14 +748,14 @@ onUnmounted(() => {
                 </header>
 
                 <!-- Area Bidik QR Utama (Tap-to-Scan) + Ketik Manual tepat di bawahnya -->
-                <div class="flex flex-col items-center justify-center my-auto py-5">
+                <div class="flex flex-col items-center justify-center my-auto py-3">
                     <div
                         v-if="registrationFlashSuccess && onboardingState.tone !== 'pending'"
-                        class="w-full mb-4 p-3 rounded-xl bg-emerald-950/70 border border-emerald-700/70 text-emerald-100 text-xs flex items-start gap-2"
+                        class="w-full mb-4 p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200 dark:border-emerald-700/70 text-emerald-800 dark:text-emerald-100 text-xs flex items-start gap-2"
                     >
-                        <i class="ri-checkbox-circle-fill text-emerald-400 text-base shrink-0 mt-0.5"></i>
+                        <i class="ri-checkbox-circle-fill text-emerald-500 dark:text-emerald-400 text-base shrink-0 mt-0.5"></i>
                         <span class="flex-1 leading-snug">{{ registrationFlashSuccess }}</span>
-                        <button type="button" @click="registrationFlashSuccess = ''" class="text-emerald-300 hover:text-white shrink-0">
+                        <button type="button" @click="registrationFlashSuccess = ''" class="text-emerald-600 dark:text-emerald-300 hover:opacity-80 shrink-0">
                             <i class="ri-close-line"></i>
                         </button>
                     </div>
@@ -730,7 +765,7 @@ onUnmounted(() => {
                             type="button"
                             @click="openManifestScanner"
                             :disabled="isClaimingManifest"
-                            class="w-full max-w-[232px] aspect-square rounded-2xl bg-[#1A1D22] hover:bg-[#20242B] border border-[#2C313A] flex flex-col items-center justify-center gap-4 relative overflow-hidden active:scale-[0.98] transition disabled:opacity-45 disabled:cursor-not-allowed"
+                            class="w-full max-w-[224px] aspect-square rounded-2xl bg-white dark:bg-[#1A1D22] hover:bg-gray-50 dark:hover:bg-[#20242B] border border-gray-200 dark:border-[#2C313A] shadow-sm flex flex-col items-center justify-center gap-4 relative overflow-hidden active:scale-[0.98] transition disabled:opacity-45 disabled:cursor-not-allowed"
                         >
                             <!-- Corner Viewfinder Brackets -->
                             <span class="absolute top-4 left-4 w-6 h-6 border-t-[2.5px] border-l-[2.5px] border-primary rounded-tl-md"></span>
@@ -741,7 +776,7 @@ onUnmounted(() => {
                             <!-- Scan Line -->
                             <span class="absolute left-6 right-6 h-[1.5px] bg-primary/70 animate-scan-line pointer-events-none"></span>
 
-                            <div class="w-14 h-14 rounded-xl bg-[#242931] border border-[#323844] text-white flex items-center justify-center">
+                            <div class="w-14 h-14 rounded-xl bg-gray-100 dark:bg-[#242931] border border-gray-200 dark:border-[#323844] text-gray-800 dark:text-white flex items-center justify-center">
                                 <i v-if="isClaimingManifest" class="ri-loader-4-line animate-spin text-2xl"></i>
                                 <i v-else class="ri-qr-scan-2-line text-2xl"></i>
                             </div>
@@ -751,21 +786,21 @@ onUnmounted(() => {
                             </span>
                         </button>
 
-                        <p class="text-xs text-gray-400 font-medium mt-4 text-center">
+                        <p class="text-xs text-gray-500 dark:text-gray-400 font-medium mt-3.5 text-center">
                             Scan QR surat tugas dari gudang
                         </p>
 
                         <button
                             type="button"
                             @click="showManualManifestInput = true"
-                            class="mt-3.5 inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#1D2127] hover:bg-[#252A31] border border-[#2E343D] text-gray-200 text-xs font-semibold active:scale-95 transition"
+                            class="mt-3 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-white dark:bg-[#1D2127] hover:bg-gray-50 dark:hover:bg-[#252A31] border border-gray-200 dark:border-[#2E343D] text-gray-700 dark:text-gray-200 text-xs font-semibold active:scale-95 transition shadow-sm"
                         >
                             <i class="ri-keyboard-line text-gray-400 text-sm"></i>
                             <span>Ketik Kode Manual</span>
                         </button>
                     </template>
 
-                    <!-- Animasi Menunggu Konfirmasi / Verifikasi (Scan disembunyikan) -->
+                    <!-- Status Netral Tanpa Nama Cargo + Tombol Scan QR Mitra -->
                     <DriverVerificationWaitingCard
                         v-else
                         :onboarding-state="onboardingState"
@@ -773,14 +808,14 @@ onUnmounted(() => {
                     />
                 </div>
 
-                <!-- Notifikasi & Status Bar Ringkas di Bawah (Tanpa Tombol Menu) -->
+                <!-- Zona Bawah: Tugas Siap Diambil / Error / Log Aktivitas Supir (3-5 Terakhir) -->
                 <div class="space-y-3">
-                    <div v-if="onboardingState.canScanManifest && manifest?.id && manifest?.status === 'PREPARING'" class="p-3.5 rounded-xl bg-[#1D2127] border border-amber-500/40 text-amber-100 space-y-2.5">
+                    <div v-if="onboardingState.canScanManifest && manifest?.id && manifest?.status === 'PREPARING'" class="p-3.5 rounded-xl bg-white dark:bg-[#1D2127] border border-amber-300 dark:border-amber-500/40 text-amber-900 dark:text-amber-100 space-y-2.5 shadow-sm">
                         <div class="flex items-start gap-2.5">
-                            <i class="ri-file-list-3-fill text-amber-400 text-lg shrink-0 mt-0.5"></i>
+                            <i class="ri-file-list-3-fill text-amber-500 dark:text-amber-400 text-lg shrink-0 mt-0.5"></i>
                             <div class="min-w-0">
-                                <h4 class="font-bold text-xs text-white">Surat Tugas #{{ manifest.id }} Siap Diambil</h4>
-                                <p class="text-[11px] text-gray-400 mt-0.5 leading-snug">Daftar jemput sudah disiapkan gudang.</p>
+                                <h4 class="font-bold text-xs text-gray-900 dark:text-white">Surat Tugas #{{ manifest.id }} Siap Diambil</h4>
+                                <p class="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5 leading-snug">Daftar jemput sudah disiapkan gudang.</p>
                             </div>
                         </div>
                         <button
@@ -795,23 +830,21 @@ onUnmounted(() => {
                         </button>
                     </div>
 
-                    <div v-if="claimManifestError" class="p-3 rounded-xl bg-red-950/60 text-red-200 border border-red-800/70 text-xs font-medium flex items-center gap-2">
-                        <i class="ri-error-warning-fill text-base shrink-0 text-red-400"></i>
+                    <div v-if="claimManifestError" class="p-3 rounded-xl bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-200 border border-red-200 dark:border-red-800/70 text-xs font-medium flex items-center gap-2">
+                        <i class="ri-error-warning-fill text-base shrink-0 text-red-500 dark:text-red-400"></i>
                         <span>{{ claimManifestError }}</span>
                     </div>
 
-                    <div v-if="claimSuccessMessage" class="p-3 rounded-xl bg-emerald-950/60 text-emerald-200 border border-emerald-800/70 text-xs font-medium flex items-center gap-2">
-                        <i class="ri-checkbox-circle-fill text-base shrink-0 text-emerald-400"></i>
+                    <div v-if="claimSuccessMessage" class="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800/70 text-xs font-medium flex items-center gap-2">
+                        <i class="ri-checkbox-circle-fill text-base shrink-0 text-emerald-500 dark:text-emerald-400"></i>
                         <span>{{ claimSuccessMessage }}</span>
                     </div>
 
-                    <div v-if="onboardingState.tone !== 'pending'" class="flex items-center justify-center gap-2 pt-1 text-[11px] font-medium text-gray-400">
-                        <span
-                            class="w-2 h-2 rounded-full"
-                            :class="onboardingState.canScanManifest ? 'bg-emerald-500' : (onboardingState.tone === 'rejected' ? 'bg-red-500' : 'bg-amber-400')"
-                        ></span>
-                        <span>{{ onboardingState.badgeText || 'Armada siap jemput' }}</span>
-                    </div>
+                    <DriverStandbyActivityFeed
+                        :logs="standbyLogs"
+                        :is-loading="isLoadingStandbyLogs"
+                        @open-all="isActivityLogModalOpen = true"
+                    />
                 </div>
             </section>
         </template>
@@ -1219,6 +1252,9 @@ onUnmounted(() => {
         driver-role="DRIVER_PICKUP"
         @close="isProfileModalOpen = false"
         @open-partnership="isPartnershipModalOpen = true"
+        @open-history="isHistoryModalOpen = true"
+        @open-finance="isFinanceModalOpen = true"
+        @open-logs="isActivityLogModalOpen = true"
     />
 
     <!-- Modal Kemitraan Ekspedisi Supir -->
@@ -1226,6 +1262,23 @@ onUnmounted(() => {
         v-if="!isDriverBlocked"
         :show="isPartnershipModalOpen"
         @close="isPartnershipModalOpen = false"
+    />
+
+    <!-- Sub-menu Profil: History Pengiriman, Keuangan COD, & Log Aktivitas -->
+    <DriverHistoryModal
+        v-if="!isDriverBlocked"
+        :show="isHistoryModalOpen"
+        @close="isHistoryModalOpen = false"
+    />
+    <DriverFinanceModal
+        v-if="!isDriverBlocked"
+        :show="isFinanceModalOpen"
+        @close="isFinanceModalOpen = false"
+    />
+    <DriverActivityLogModal
+        v-if="!isDriverBlocked"
+        :show="isActivityLogModalOpen"
+        @close="isActivityLogModalOpen = false"
     />
 
     <!-- Floating Banner Tawaran Kunci Layar HP / Biometrik Supir -->

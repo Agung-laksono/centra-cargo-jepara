@@ -5,6 +5,7 @@ use App\Events\ManifestUpdated;
 use App\Http\Controllers\BackupController;
 use App\Http\Controllers\BiometricAuthController;
 use App\Http\Controllers\DriverOnboardingController;
+use App\Http\Controllers\DriverPortalController;
 use App\Http\Controllers\ExpeditionController;
 use App\Http\Controllers\FinanceController;
 use App\Http\Controllers\ProfileController;
@@ -83,6 +84,9 @@ Route::middleware('auth')->group(function () {
     // Handshake Kemitraan Supir & Ekspedisi
     Route::get('/api/driver/partnerships', [DriverOnboardingController::class, 'getPartnerships'])->name('driver.partnerships');
     Route::post('/api/driver/profile/avatar', [DriverOnboardingController::class, 'updateProfileAvatar'])->name('driver.profile.avatar');
+    Route::get('/api/driver/activity-logs', [DriverPortalController::class, 'activityLogs'])->name('driver.activity_logs');
+    Route::get('/api/driver/history', [DriverPortalController::class, 'history'])->name('driver.history');
+    Route::get('/api/driver/finance', [DriverPortalController::class, 'finance'])->name('driver.finance');
     Route::post('/api/driver/handshake', [DriverOnboardingController::class, 'connectHandshake'])->name('driver.handshake');
     Route::post('/api/driver/claim-manifest', [DriverOnboardingController::class, 'claimManifest'])->name('driver.claim.manifest');
     Route::get('/api/driver/vehicles', [DriverOnboardingController::class, 'getVehicles'])->name('driver.vehicles.index');

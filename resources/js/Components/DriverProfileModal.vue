@@ -4,6 +4,7 @@ import { router, usePage } from '@inertiajs/vue3';
 import axios from 'axios';
 import { useDriverPartnershipSync } from '@/Composables/useDriverPartnershipSync';
 import { useBiometricAuth } from '@/Composables/useBiometricAuth';
+import { useDriverTheme } from '@/Composables/useDriverTheme';
 import DriverAvatar from '@/Components/DriverAvatar.vue';
 import { compressAvatarImage } from '@/Utils/imageCompression';
 import { Capacitor } from '@capacitor/core';
@@ -24,7 +25,9 @@ const props = defineProps({
     },
 });
 
-const emit = defineEmits(['close', 'open-partnership']);
+const emit = defineEmits(['close', 'open-partnership', 'open-history', 'open-finance', 'open-logs']);
+
+const { themeMode, setThemeMode } = useDriverTheme();
 
 const page = usePage();
 const currentUser = computed(() => page.props.auth?.user || null);
@@ -345,31 +348,31 @@ const handleLogout = async () => {
         >
             <div
                 v-if="show"
-                class="fixed inset-0 z-[200] flex flex-col bg-[#F5F6F8] w-full h-full overflow-hidden"
+                class="fixed inset-0 z-[200] flex flex-col bg-[#F5F6F8] dark:bg-[#121417] w-full h-full overflow-hidden"
             >
                 <!-- Header Fullscreen Native Mobile -->
                 <header
-                    class="px-4 pb-3 bg-white border-b border-gray-200 text-gray-900 flex items-center gap-3 shrink-0"
+                    class="px-4 pb-3 bg-white dark:bg-[#1A1D22] border-b border-gray-200 dark:border-[#2A3039] text-gray-900 dark:text-white flex items-center gap-3 shrink-0"
                     style="padding-top: calc(35px + 0.65rem);"
                 >
                     <button
                         type="button"
                         @click="emit('close')"
-                        class="w-9 h-9 -ml-1 rounded-lg hover:bg-gray-100 text-gray-700 flex items-center justify-center active:scale-95 transition shrink-0"
+                        class="w-9 h-9 -ml-1 rounded-lg hover:bg-gray-100 dark:hover:bg-white/10 text-gray-700 dark:text-gray-200 flex items-center justify-center active:scale-95 transition shrink-0"
                         aria-label="Kembali"
                     >
                         <i class="ri-arrow-left-line text-xl"></i>
                     </button>
                     <div class="min-w-0">
-                        <h3 class="font-bold text-base text-gray-900 leading-tight">Profil & Akun</h3>
+                        <h3 class="font-bold text-base text-gray-900 dark:text-white leading-tight">Profil & Akun</h3>
                     </div>
                 </header>
 
                 <!-- Scrollable Content -->
-                <div class="p-4 pb-6 space-y-4 overflow-y-auto flex-1 bg-[#F5F6F8] text-gray-800">
+                <div class="p-4 pb-6 space-y-4 overflow-y-auto flex-1 bg-[#F5F6F8] dark:bg-[#121417] text-gray-800 dark:text-gray-100">
                         
                         <!-- Kartu Profil Utama -->
-                        <div class="bg-white p-4 rounded-xl border border-gray-200 space-y-2.5">
+                        <div class="bg-white dark:bg-[#1A1D22] p-4 rounded-xl border border-gray-200 dark:border-[#2A3039] space-y-2.5">
                             <div class="flex items-center gap-3.5">
                                 <button
                                     type="button"
@@ -400,20 +403,20 @@ const handleLogout = async () => {
                                 />
 
                                 <div class="flex-1 min-w-0">
-                                    <h4 class="font-bold text-base text-gray-900 truncate leading-snug">{{ driverName }}</h4>
-                                    <p class="text-xs text-gray-500 truncate">{{ roleLabel }}</p>
+                                    <h4 class="font-bold text-base text-gray-900 dark:text-white truncate leading-snug">{{ driverName }}</h4>
+                                    <p class="text-xs text-gray-500 dark:text-gray-400 truncate">{{ roleLabel }}</p>
 
                                     <div v-if="isMultiExpedition" class="mt-1.5 flex flex-wrap gap-1">
                                         <span
                                             v-for="p in activePartnerships"
                                             :key="p.id"
-                                            class="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded bg-gray-100 text-gray-700"
+                                            class="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded bg-gray-100 dark:bg-white/10 text-gray-700 dark:text-gray-200"
                                         >
                                             <span class="w-1.5 h-1.5 rounded-full shrink-0" :style="{ backgroundColor: p.theme_color || '#8B5A2B' }"></span>
                                             <span class="truncate max-w-[110px]">{{ p.name }}</span>
                                         </span>
                                     </div>
-                                    <p v-else class="text-xs text-gray-400 truncate mt-0.5">
+                                    <p v-else class="text-xs text-gray-400 dark:text-gray-500 truncate mt-0.5">
                                         {{ activeExpeditionName || expeditionName }}
                                     </p>
                                 </div>
@@ -422,7 +425,7 @@ const handleLogout = async () => {
                                     type="button"
                                     @click="triggerAvatarPicker"
                                     :disabled="isUploadingAvatar"
-                                    class="px-2.5 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 text-[11px] font-semibold transition shrink-0 disabled:opacity-50"
+                                    class="px-2.5 py-1.5 rounded-lg bg-gray-100 dark:bg-[#242931] hover:bg-gray-200 dark:hover:bg-[#2E343D] text-gray-700 dark:text-gray-200 text-[11px] font-semibold transition shrink-0 disabled:opacity-50"
                                 >
                                     {{ isUploadingAvatar ? 'Mengunggah...' : 'Ganti Foto' }}
                                 </button>
@@ -431,7 +434,7 @@ const handleLogout = async () => {
                             <div
                                 v-if="avatarMsg"
                                 class="p-2 rounded-lg text-[11px] font-medium flex items-center gap-1.5"
-                                :class="avatarMsg.type === 'success' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-red-50 text-red-700 border border-red-200'"
+                                :class="avatarMsg.type === 'success' ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30' : 'bg-red-50 dark:bg-red-500/15 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-500/30'"
                             >
                                 <i :class="avatarMsg.type === 'success' ? 'ri-checkbox-circle-fill' : 'ri-error-warning-fill'"></i>
                                 <span>{{ avatarMsg.text }}</span>
@@ -439,56 +442,156 @@ const handleLogout = async () => {
                         </div>
 
                         <!-- Data Kontak & Tugas Aktif -->
-                        <div class="bg-white rounded-xl border border-gray-200 divide-y divide-gray-100 overflow-hidden text-xs">
+                        <div class="bg-white dark:bg-[#1A1D22] rounded-xl border border-gray-200 dark:border-[#2A3039] divide-y divide-gray-100 dark:divide-[#262B33] overflow-hidden text-xs">
                             <div class="px-4 py-3 flex items-center justify-between">
-                                <span class="text-gray-500">No. WhatsApp</span>
-                                <span class="font-semibold text-gray-900 font-mono">{{ driverPhone }}</span>
+                                <span class="text-gray-500 dark:text-gray-400">No. WhatsApp</span>
+                                <span class="font-semibold text-gray-900 dark:text-white font-mono">{{ driverPhone }}</span>
                             </div>
 
                             <div class="px-4 py-3 flex items-center justify-between">
-                                <span class="text-gray-500">Identitas (KTP & Wajah)</span>
+                                <span class="text-gray-500 dark:text-gray-400">Identitas (KTP & Wajah)</span>
                                 <span
                                     v-if="driverProfile?.kyc_status === 'VERIFIED'"
-                                    class="text-[11px] font-semibold text-emerald-700"
+                                    class="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400"
                                 >
                                     Terverifikasi
                                 </span>
                                 <span
                                     v-else-if="driverProfile?.kyc_status === 'REJECTED'"
-                                    class="text-[11px] font-semibold text-red-600"
+                                    class="text-[11px] font-semibold text-red-600 dark:text-red-400"
                                 >
                                     Ditolak
                                 </span>
                                 <span
                                     v-else
-                                    class="text-[11px] font-semibold text-amber-700"
+                                    class="text-[11px] font-semibold text-amber-700 dark:text-amber-400"
                                 >
                                     {{ driverProfile?.nik ? 'Menunggu Cek Gudang' : 'Belum Lengkap' }}
                                 </span>
                             </div>
 
                             <div class="px-4 py-3 flex items-center justify-between gap-3">
-                                <span class="text-gray-500 shrink-0">Armada Dipakai</span>
-                                <span class="font-semibold text-gray-900 text-right truncate max-w-[190px]">{{ vehicleName }}</span>
+                                <span class="text-gray-500 dark:text-gray-400 shrink-0">Armada Dipakai</span>
+                                <span class="font-semibold text-gray-900 dark:text-white text-right truncate max-w-[190px]">{{ vehicleName }}</span>
                             </div>
 
                             <div v-if="manifest?.id" class="px-4 py-3 flex items-center justify-between">
-                                <span class="text-gray-500">Tugas Aktif</span>
-                                <span class="font-bold font-mono text-gray-900">#{{ manifest.id }}</span>
+                                <span class="text-gray-500 dark:text-gray-400">Tugas Aktif</span>
+                                <span class="font-bold font-mono text-gray-900 dark:text-white">#{{ manifest.id }}</span>
+                            </div>
+                        </div>
+
+                        <!-- Sub Menu: History, Keuangan, Log, & Mitra -->
+                        <div class="bg-white dark:bg-[#1A1D22] rounded-xl border border-gray-200 dark:border-[#2A3039] divide-y divide-gray-100 dark:divide-[#262B33] overflow-hidden">
+                            <button
+                                type="button"
+                                @click="emit('open-history')"
+                                class="w-full px-4 py-3.5 hover:bg-gray-50 dark:hover:bg-white/[0.03] flex items-center justify-between gap-3 text-left transition active:scale-[0.99]"
+                            >
+                                <div class="flex items-center gap-3 min-w-0">
+                                    <div class="w-9 h-9 rounded-lg bg-sky-500/10 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+                                        <i class="ri-route-line text-base"></i>
+                                    </div>
+                                    <div class="min-w-0">
+                                        <h5 class="font-bold text-xs text-gray-900 dark:text-white">History Pengiriman</h5>
+                                        <p class="text-[11px] text-gray-500 dark:text-gray-400 truncate">Riwayat surat tugas &amp; daftar resi</p>
+                                    </div>
+                                </div>
+                                <i class="ri-arrow-right-s-line text-lg text-gray-400 shrink-0"></i>
+                            </button>
+
+                            <button
+                                type="button"
+                                @click="emit('open-finance')"
+                                class="w-full px-4 py-3.5 hover:bg-gray-50 dark:hover:bg-white/[0.03] flex items-center justify-between gap-3 text-left transition active:scale-[0.99]"
+                            >
+                                <div class="flex items-center gap-3 min-w-0">
+                                    <div class="w-9 h-9 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                                        <i class="ri-wallet-3-line text-base"></i>
+                                    </div>
+                                    <div class="min-w-0">
+                                        <h5 class="font-bold text-xs text-gray-900 dark:text-white">Keuangan (COD &amp; Setoran)</h5>
+                                        <p class="text-[11px] text-gray-500 dark:text-gray-400 truncate">Tagihan COD di tangan &amp; riwayat setor tunai</p>
+                                    </div>
+                                </div>
+                                <i class="ri-arrow-right-s-line text-lg text-gray-400 shrink-0"></i>
+                            </button>
+
+                            <button
+                                type="button"
+                                @click="emit('open-logs')"
+                                class="w-full px-4 py-3.5 hover:bg-gray-50 dark:hover:bg-white/[0.03] flex items-center justify-between gap-3 text-left transition active:scale-[0.99]"
+                            >
+                                <div class="flex items-center gap-3 min-w-0">
+                                    <div class="w-9 h-9 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                                        <i class="ri-history-line text-base"></i>
+                                    </div>
+                                    <div class="min-w-0">
+                                        <h5 class="font-bold text-xs text-gray-900 dark:text-white">Log Aktivitas</h5>
+                                        <p class="text-[11px] text-gray-500 dark:text-gray-400 truncate">Catatan kemitraan, tugas &amp; setoran COD</p>
+                                    </div>
+                                </div>
+                                <i class="ri-arrow-right-s-line text-lg text-gray-400 shrink-0"></i>
+                            </button>
+
+                            <button
+                                type="button"
+                                @click="emit('open-partnership')"
+                                class="w-full px-4 py-3.5 hover:bg-gray-50 dark:hover:bg-white/[0.03] flex items-center justify-between gap-3 text-left transition active:scale-[0.99]"
+                            >
+                                <div class="flex items-center gap-3 min-w-0">
+                                    <div class="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                                        <i class="ri-building-2-line text-base"></i>
+                                    </div>
+                                    <div class="min-w-0">
+                                        <h5 class="font-bold text-xs text-gray-900 dark:text-white">Ekspedisi Mitra</h5>
+                                        <p class="text-[11px] text-gray-500 dark:text-gray-400 truncate">
+                                            {{ partnerships.length > 0 ? `${partnerships.length} gudang terdaftar` : 'Scan QR / hubungkan ekspedisi' }}
+                                        </p>
+                                    </div>
+                                </div>
+                                <i class="ri-arrow-right-s-line text-lg text-gray-400 shrink-0"></i>
+                            </button>
+                        </div>
+
+                        <!-- Pengaturan Tampilan (Dark / Light / Auto) khusus di Detail Profil -->
+                        <div class="bg-white dark:bg-[#1A1D22] p-4 rounded-xl border border-gray-200 dark:border-[#2A3039] space-y-2.5">
+                            <div>
+                                <h5 class="font-bold text-xs text-gray-900 dark:text-white">Tampilan Aplikasi</h5>
+                                <p class="text-[11px] text-gray-500 dark:text-gray-400">Pilih mode otomatis, terang, atau gelap</p>
+                            </div>
+                            <div class="grid grid-cols-3 gap-1.5 bg-gray-100 dark:bg-[#121417] p-1 rounded-xl">
+                                <button
+                                    v-for="opt in [
+                                        { key: 'auto', label: 'Otomatis', icon: 'ri-contrast-2-line' },
+                                        { key: 'light', label: 'Terang', icon: 'ri-sun-line' },
+                                        { key: 'dark', label: 'Gelap', icon: 'ri-moon-line' },
+                                    ]"
+                                    :key="opt.key"
+                                    type="button"
+                                    @click="setThemeMode(opt.key)"
+                                    class="py-2 px-2 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1.5 transition"
+                                    :class="themeMode === opt.key
+                                        ? 'bg-white dark:bg-[#242931] text-gray-900 dark:text-white shadow-sm'
+                                        : 'text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200'"
+                                >
+                                    <i :class="opt.icon"></i>
+                                    <span>{{ opt.label }}</span>
+                                </button>
                             </div>
                         </div>
 
                         <!-- SEKSI ARMADA SAYA (MULTI-ARMADA) -->
-                        <div class="bg-white p-4 rounded-xl border border-gray-200 space-y-3">
+                        <div class="bg-white dark:bg-[#1A1D22] p-4 rounded-xl border border-gray-200 dark:border-[#2A3039] space-y-3">
                             <div class="flex items-center justify-between gap-2">
                                 <div>
-                                    <h5 class="font-bold text-xs text-gray-900">Daftar Armada</h5>
-                                    <p class="text-[11px] text-gray-500">Pilih armada yang sedang dibawa</p>
+                                    <h5 class="font-bold text-xs text-gray-900 dark:text-white">Daftar Armada</h5>
+                                    <p class="text-[11px] text-gray-500 dark:text-gray-400">Pilih armada yang sedang dibawa</p>
                                 </div>
                                 <button
                                     type="button"
                                     @click="showAddVehicleForm = !showAddVehicleForm"
-                                    class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-800 transition flex items-center gap-1"
+                                    class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-gray-100 dark:bg-[#242931] hover:bg-gray-200 dark:hover:bg-[#2E343D] text-gray-800 dark:text-gray-200 transition flex items-center gap-1"
                                 >
                                     <i :class="showAddVehicleForm ? 'ri-close-line' : 'ri-add-line'"></i>
                                     <span>{{ showAddVehicleForm ? 'Batal' : 'Tambah' }}</span>
@@ -498,7 +601,7 @@ const handleLogout = async () => {
                             <div
                                 v-if="vehicleMsg"
                                 class="p-2.5 rounded-lg text-xs font-medium flex items-center gap-2"
-                                :class="vehicleMsg.type === 'success' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-red-50 text-red-700 border border-red-200'"
+                                :class="vehicleMsg.type === 'success' ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30' : 'bg-red-50 dark:bg-red-500/15 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-500/30'"
                             >
                                 <i :class="vehicleMsg.type === 'success' ? 'ri-checkbox-circle-fill' : 'ri-error-warning-fill'"></i>
                                 <span>{{ vehicleMsg.text }}</span>
@@ -510,7 +613,7 @@ const handleLogout = async () => {
                                     v-model="newVehicleName"
                                     @keyup.enter="handleAddVehicle"
                                     placeholder="Misal: K 5678 CD - L300 Box"
-                                    class="flex-1 px-3 py-2 text-xs border border-gray-300 rounded-lg text-gray-900 focus:border-primary focus:ring-1 focus:ring-primary"
+                                    class="flex-1 px-3 py-2 text-xs border border-gray-300 dark:border-[#2E343D] bg-white dark:bg-[#121417] rounded-lg text-gray-900 dark:text-white focus:border-primary focus:ring-1 focus:ring-primary"
                                 />
                                 <button
                                     type="button"
@@ -523,21 +626,21 @@ const handleLogout = async () => {
                                 </button>
                             </div>
 
-                            <div v-if="vehicles.length > 0" class="divide-y divide-gray-100 border border-gray-200 rounded-lg overflow-hidden">
+                            <div v-if="vehicles.length > 0" class="divide-y divide-gray-100 dark:divide-[#262B33] border border-gray-200 dark:border-[#2A3039] rounded-lg overflow-hidden">
                                 <div
                                     v-for="v in vehicles"
                                     :key="v.id"
                                     class="px-3 py-2.5 flex items-center justify-between gap-2 text-xs"
-                                    :class="v.is_active ? 'bg-primary/5' : 'bg-white'"
+                                    :class="v.is_active ? 'bg-primary/5 dark:bg-primary/15' : 'bg-white dark:bg-[#1A1D22]'"
                                 >
                                     <div class="flex items-center gap-2 min-w-0">
                                         <i class="ri-truck-line shrink-0" :class="v.is_active ? 'text-primary' : 'text-gray-400'"></i>
-                                        <span class="font-semibold text-gray-800 truncate">{{ v.name }}</span>
+                                        <span class="font-semibold text-gray-800 dark:text-gray-100 truncate">{{ v.name }}</span>
                                     </div>
                                     <div class="flex items-center gap-1.5 shrink-0">
                                         <span
                                             v-if="v.is_active"
-                                            class="text-[11px] font-semibold text-emerald-700"
+                                            class="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400"
                                         >
                                             Dipakai
                                         </span>
@@ -546,7 +649,7 @@ const handleLogout = async () => {
                                             type="button"
                                             @click="handleActivateVehicle(v)"
                                             :disabled="activatingVehicleId === v.id"
-                                            class="text-[11px] font-semibold px-2.5 py-1 rounded-md bg-gray-100 hover:bg-primary hover:text-white text-gray-700 transition disabled:opacity-50"
+                                            class="text-[11px] font-semibold px-2.5 py-1 rounded-md bg-gray-100 dark:bg-[#242931] hover:bg-primary hover:text-white text-gray-700 dark:text-gray-200 transition disabled:opacity-50"
                                         >
                                             {{ activatingVehicleId === v.id ? '...' : 'Pakai' }}
                                         </button>
@@ -555,7 +658,7 @@ const handleLogout = async () => {
                                             type="button"
                                             @click="handleDeleteVehicle(v)"
                                             :disabled="deletingVehicleId === v.id"
-                                            class="w-6 h-6 rounded text-gray-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center transition disabled:opacity-50"
+                                            class="w-6 h-6 rounded text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-500/15 flex items-center justify-center transition disabled:opacity-50"
                                             title="Hapus Armada"
                                         >
                                             <i :class="deletingVehicleId === v.id ? 'ri-loader-4-line animate-spin' : 'ri-delete-bin-line'"></i>
@@ -566,26 +669,26 @@ const handleLogout = async () => {
                         </div>
 
                         <!-- Kunci Layar HP / Biometrik Section -->
-                        <div class="bg-white p-4 rounded-xl border border-gray-200 space-y-3">
+                        <div class="bg-white dark:bg-[#1A1D22] p-4 rounded-xl border border-gray-200 dark:border-[#2A3039] space-y-3">
                             <div class="flex items-center justify-between gap-2">
                                 <div>
-                                    <h5 class="font-bold text-xs text-gray-900">Kunci Layar HP (Sidik Jari / Wajah / PIN / Pola)</h5>
-                                    <p class="text-[11px] text-gray-500">Masuk cepat tanpa ketik ulang sandi</p>
+                                    <h5 class="font-bold text-xs text-gray-900 dark:text-white">Kunci Layar HP (Sidik Jari / Wajah / PIN / Pola)</h5>
+                                    <p class="text-[11px] text-gray-500 dark:text-gray-400">Masuk cepat tanpa ketik ulang sandi</p>
                                 </div>
 
                                 <span
                                     v-if="isBiometricSupported"
                                     class="text-[11px] font-semibold shrink-0"
-                                    :class="biometricRegisteredUser ? 'text-emerald-700' : 'text-gray-400'"
+                                    :class="biometricRegisteredUser ? 'text-emerald-700 dark:text-emerald-400' : 'text-gray-400'"
                                 >
                                     {{ biometricRegisteredUser ? 'Aktif' : 'Belum aktif' }}
                                 </span>
-                                <span v-else class="text-[11px] font-semibold text-amber-600 shrink-0">
+                                <span v-else class="text-[11px] font-semibold text-amber-600 dark:text-amber-400 shrink-0">
                                     Belum siap
                                 </span>
                             </div>
 
-                            <div v-if="biometricMsg" class="p-2.5 rounded-lg text-xs font-medium flex items-center gap-2" :class="biometricMsg.type === 'success' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-red-50 text-red-700 border border-red-200'">
+                            <div v-if="biometricMsg" class="p-2.5 rounded-lg text-xs font-medium flex items-center gap-2" :class="biometricMsg.type === 'success' ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30' : 'bg-red-50 dark:bg-red-500/15 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-500/30'">
                                 <i :class="biometricMsg.type === 'success' ? 'ri-checkbox-circle-fill' : 'ri-error-warning-fill'"></i>
                                 <span>{{ biometricMsg.text }}</span>
                             </div>
@@ -607,45 +710,25 @@ const handleLogout = async () => {
                                     v-else
                                     type="button"
                                     @click="handleRemoveBiometric"
-                                    class="w-full py-2 px-3 rounded-lg bg-gray-100 hover:bg-red-50 text-gray-700 hover:text-red-600 font-semibold text-xs flex items-center justify-center gap-1.5 transition"
+                                    class="w-full py-2 px-3 rounded-lg bg-gray-100 dark:bg-[#242931] hover:bg-red-50 dark:hover:bg-red-500/15 text-gray-700 dark:text-gray-200 hover:text-red-600 font-semibold text-xs flex items-center justify-center gap-1.5 transition"
                                 >
                                     <i class="ri-delete-bin-line"></i>
                                     <span>Lepas Kunci HP</span>
                                 </button>
                             </template>
-                            <p v-else class="text-[11px] text-gray-500 bg-gray-50 border border-gray-200 rounded-lg p-2.5 leading-snug">
+                            <p v-else class="text-[11px] text-gray-500 dark:text-gray-400 bg-gray-50 dark:bg-[#121417] border border-gray-200 dark:border-[#2A3039] rounded-lg p-2.5 leading-snug">
                                 Aktifkan PIN, Pola, atau Sidik Jari di Pengaturan Keamanan HP (atau buka lewat aplikasi mobile resmi / HTTPS) untuk mengaktifkan login kunci layar.
                             </p>
                         </div>
 
-                        <!-- Tombol Buka Modal Kemitraan Ekspedisi (Terpisah agar ringkas) -->
-                        <button
-                            type="button"
-                            @click="emit('open-partnership')"
-                            class="w-full bg-white hover:bg-gray-50 p-4 rounded-xl border border-gray-200 flex items-center justify-between gap-3 text-left transition active:scale-[0.99]"
-                        >
-                            <div class="flex items-center gap-3 min-w-0">
-                                <div class="w-9 h-9 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                                    <i class="ri-building-2-line text-base"></i>
-                                </div>
-                                <div class="min-w-0">
-                                    <h5 class="font-bold text-xs text-gray-900">Ekspedisi Mitra</h5>
-                                    <p class="text-[11px] text-gray-500 truncate">
-                                        {{ partnerships.length > 0 ? `${partnerships.length} gudang terdaftar` : 'Scan QR / hubungkan ekspedisi' }}
-                                    </p>
-                                </div>
-                            </div>
-                            <i class="ri-arrow-right-s-line text-lg text-gray-400 shrink-0"></i>
-                        </button>
-
                     </div>
 
                     <!-- Footer Action -->
-                    <div class="p-4 bg-white border-t border-gray-200 shrink-0 pb-6">
+                    <div class="p-4 bg-white dark:bg-[#1A1D22] border-t border-gray-200 dark:border-[#2A3039] shrink-0 pb-6">
                         <button
                             type="button"
                             @click="openLogoutConfirm"
-                            class="w-full py-3 px-4 rounded-xl bg-white hover:bg-red-50 text-red-600 font-semibold text-xs flex items-center justify-center gap-2 transition border border-red-200 active:scale-[0.99]"
+                            class="w-full py-3 px-4 rounded-xl bg-white dark:bg-[#242931] hover:bg-red-50 dark:hover:bg-red-500/15 text-red-600 dark:text-red-400 font-semibold text-xs flex items-center justify-center gap-2 transition border border-red-200 dark:border-red-500/30 active:scale-[0.99]"
                         >
                             <i class="ri-logout-box-r-line text-base"></i>
                             <span>Keluar Akun</span>
