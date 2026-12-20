@@ -506,6 +506,9 @@ const isScannerOpen = ref(false);
 
 const bukaModal = (item) => {
     podValidationError.value = '';
+    isScannerOpen.value = false;
+    manualBarcode.value = '';
+    koliMessage.value = { type: '', text: '' };
     selectedAntaran.value = item;
     isModalOpen.value = true;
     uploadedImage.value = item.fotoBase64 || null; // Ambil foto dari IndexedDB jika sudah pernah foto
@@ -516,7 +519,7 @@ const bukaModal = (item) => {
 };
 
 const bukaScanner = () => {
-    isScannerOpen.value = true;
+    isScannerOpen.value = !isScannerOpen.value;
 };
 
 const manualBarcode = ref('');
@@ -579,6 +582,19 @@ const onBarcodeScanned = (barcode) => {
         showKoliMessage('error', 'Barcode tidak cocok dengan resi atau koli ini!');
     }
 };
+
+const selectedScannedCount = computed(() => {
+    return selectedAntaran.value?.kolis?.filter(k => k.scanned).length || 0;
+});
+
+const selectedTotalKoli = computed(() => {
+    return selectedAntaran.value?.kolis?.length || selectedAntaran.value?.koli || 0;
+});
+
+const selectedKoliProgressPct = computed(() => {
+    if (!selectedTotalKoli.value) return 100;
+    return Math.min(100, Math.round((selectedScannedCount.value / selectedTotalKoli.value) * 100));
+});
 
 const semuaKoliTervalidasi = computed(() => {
     if (!selectedAntaran.value) return false;
@@ -873,6 +889,9 @@ useBackHandler(isQrZoomOpen, () => {
 });
 useBackHandler(isModalOpen, () => {
     isModalOpen.value = false;
+});
+useBackHandler(isScannerOpen, () => {
+    isScannerOpen.value = false;
 });
 useBackHandler(() => reassignModal.value.show, () => {
     reassignModal.value.show = false;
@@ -1424,254 +1443,432 @@ onUnmounted(() => {
             </template>
         </template>
 
-        <!-- Modal POD -->
-        <Transition name="fade">
-            <div v-if="isModalOpen" class="fixed inset-0 z-50 bg-[#f8f9fc] dark:bg-[#0F1115] flex flex-col max-w-md mx-auto shadow-2xl pt-[35px] pb-[40px]">
-                <!-- Header -->
-                <div class="px-3 py-2.5 bg-white dark:bg-[#1B1E24] border-b border-gray-100 dark:border-white/10 flex items-center gap-2.5 sticky top-0 z-20">
-                    <button @click="isModalOpen = false" class="w-7 h-7 flex items-center justify-center bg-gray-50 dark:bg-[#23272F] rounded text-gray-600 dark:text-gray-200 hover:bg-gray-100 active:scale-95 transition-all">
-                        <i class="ri-arrow-left-line text-lg"></i>
-                    </button>
-                    <div>
-                        <h3 class="font-black text-gray-800 dark:text-white text-sm leading-none">Detail Pengantaran</h3>
-                        <p class="text-[9px] font-bold text-primary tracking-widest uppercase mt-0.5">{{ selectedAntaran?.resi }}</p>
-                    </div>
-                </div>
-
-                <div class="flex-1 overflow-y-auto pb-20">
-                    <!-- Informasi Penerima & Aksi -->
-                    <div class="bg-white dark:bg-[#1B1E24] px-3 py-2.5 mb-1.5 border-b border-gray-100 dark:border-white/10">
-                        <div class="flex items-start gap-2.5">
-                            <div class="w-8 h-8 rounded bg-primary/10 flex items-center justify-center text-primary shrink-0">
-                                <i class="ri-user-location-fill text-lg"></i>
-                            </div>
+        <!-- Modal Detail Pengantaran & POD -->
+        <Teleport to="body">
+            <Transition
+                enter-active-class="transition duration-250 ease-out"
+                enter-from-class="translate-x-full opacity-90"
+                enter-to-class="translate-x-0 opacity-100"
+                leave-active-class="transition duration-200 ease-in"
+                leave-from-class="translate-x-0 opacity-100"
+                leave-to-class="translate-x-full opacity-90"
+            >
+                <div
+                    v-if="isModalOpen"
+                    class="fixed inset-0 z-[200] flex flex-col bg-[#F5F6F8] dark:bg-[#121417] text-gray-800 dark:text-gray-100 w-full h-full overflow-hidden"
+                >
+                    <!-- Header Fullscreen Native Mobile -->
+                    <header
+                        class="px-4 pb-3 bg-white dark:bg-[#1A1D22] border-b border-gray-200 dark:border-[#2A3039] text-gray-900 dark:text-white flex items-center justify-between gap-3 shrink-0"
+                        style="padding-top: calc(35px + 0.65rem);"
+                    >
+                        <div class="flex items-center gap-3 min-w-0">
+                            <button
+                                type="button"
+                                @click="isModalOpen = false"
+                                class="w-9 h-9 -ml-1 rounded-lg hover:bg-gray-100 dark:hover:bg-white/10 text-gray-700 dark:text-gray-200 flex items-center justify-center active:scale-95 transition shrink-0"
+                                aria-label="Kembali"
+                            >
+                                <i class="ri-arrow-left-line text-xl"></i>
+                            </button>
                             <div class="min-w-0">
-                                <h4 class="font-extrabold text-gray-800 dark:text-white text-xs leading-tight truncate">{{ selectedAntaran?.penerima }}</h4>
-                                <p class="text-[10px] text-gray-500 dark:text-gray-400 mt-0.5 font-medium leading-snug line-clamp-2">{{ selectedAntaran?.alamatLengkap || selectedAntaran?.alamat }}</p>
+                                <h3 class="font-bold text-base text-gray-900 dark:text-white leading-tight truncate">Detail Pengantaran</h3>
+                                <p class="text-[11px] font-mono font-semibold text-primary truncate">{{ selectedAntaran?.resi }}</p>
                             </div>
                         </div>
 
-                        <div class="mt-2.5 flex gap-2">
-                            <a 
-                                v-if="getWaLink(selectedAntaran)"
-                                :href="getWaLink(selectedAntaran)"
-                                target="_blank"
-                                class="flex-1 flex items-center justify-center gap-1 bg-green-50 hover:bg-green-100 text-green-700 font-bold py-2 rounded-lg border border-green-200 active:scale-95 transition-all text-xs"
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            <span
+                                v-if="selectedAntaran?.isCod"
+                                class="px-2 py-0.5 rounded-full bg-red-50 dark:bg-red-500/15 text-red-600 dark:text-red-300 border border-red-200/80 dark:border-red-500/30 text-[10px] font-bold"
                             >
-                                <i class="ri-whatsapp-line text-sm"></i> Hubungi WA
-                            </a>
-                            <a 
-                                :href="getMapsLink(selectedAntaran)"
-                                target="_blank"
-                                class="flex-1 flex items-center justify-center gap-1 bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold py-2 rounded-lg border border-blue-200 active:scale-95 transition-all text-xs"
+                                COD
+                            </span>
+                            <span
+                                v-else
+                                class="px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold"
                             >
-                                <i class="ri-direction-line text-sm"></i> Petunjuk Arah
-                            </a>
+                                Lunas
+                            </span>
                         </div>
-                    </div>
-                    
-                    <div class="p-3 space-y-3">
-                        <!-- Kotak Validasi Koli (Hybrid Checklist + Barcode) -->
-                        <div class="bg-white p-2.5 rounded-lg border border-gray-100 shadow-sm">
-                            <div class="flex items-center justify-between mb-2">
-                                <label class="block text-[10px] font-bold text-gray-700 uppercase tracking-wider">Validasi Koli ({{ selectedAntaran?.kolis?.filter(k => k.scanned).length || 0 }}/{{ selectedAntaran?.koli }})</label>
-                                <div class="flex items-center gap-1.5">
-                                    <input type="text" v-model="manualBarcode" @keyup.enter="submitManualBarcode" placeholder="3 digit..." class="w-16 text-[9px] font-bold border border-gray-200 rounded px-1.5 py-1 focus:ring-primary focus:border-primary bg-gray-50 outline-none uppercase transition-all">
-                                    <button @click="bukaScanner" class="text-[9px] font-bold bg-primary text-white px-2 py-1 rounded active:scale-95 transition-all flex items-center gap-0.5 shrink-0">
-                                        <i class="ri-barcode-box-line text-[10px]"></i> Scan
-                                    </button>
+                    </header>
+
+                    <!-- Scrollable Content -->
+                    <div class="p-4 pb-6 space-y-4 overflow-y-auto flex-1 bg-[#F5F6F8] dark:bg-[#121417]">
+                        <!-- Informasi Penerima & Navigasi -->
+                        <div class="bg-white dark:bg-[#1A1D22] p-4 rounded-xl border border-gray-200 dark:border-[#2A3039] space-y-3">
+                            <div class="flex items-start gap-3">
+                                <div class="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                                    <i class="ri-user-location-fill text-lg"></i>
+                                </div>
+                                <div class="min-w-0 flex-1">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <h4 class="font-bold text-sm text-gray-900 dark:text-white truncate">{{ selectedAntaran?.penerima }}</h4>
+                                        <span class="text-[11px] font-semibold text-gray-500 dark:text-gray-400 shrink-0">{{ selectedAntaran?.koli }} Koli</span>
+                                    </div>
+                                    <p class="text-xs text-gray-500 dark:text-gray-400 mt-1 leading-relaxed">
+                                        {{ selectedAntaran?.alamatLengkap || selectedAntaran?.alamat }}
+                                    </p>
+                                    <p v-if="selectedAntaran?.telepon" class="text-[11px] font-mono text-gray-400 dark:text-gray-500 mt-1">
+                                        {{ selectedAntaran.telepon }}
+                                    </p>
                                 </div>
                             </div>
-                            
-                            <!-- Scanner View (Inline) -->
-                            <div v-if="isScannerOpen" class="mb-3 h-[40vh] rounded-lg overflow-hidden relative shadow-sm border border-gray-200">
-                                <BarcodeScanner 
-                                    :showClose="false"
-                                    initialMode="koli"
-                                    :allowModeSwitch="false"
-                                    :clean-view="true"
-                                    @scan="onBarcodeScanned" 
-                                    @close="isScannerOpen = false" 
-                                />
-                                <button @click="isScannerOpen = false" class="absolute top-2 right-2 z-50 bg-black/50 text-white w-8 h-8 flex items-center justify-center rounded-full backdrop-blur">
-                                    <i class="ri-close-line text-lg"></i>
-                                </button>
+
+                            <div class="grid grid-cols-2 gap-2 pt-0.5">
+                                <a
+                                    v-if="getWaLink(selectedAntaran)"
+                                    :href="getWaLink(selectedAntaran)"
+                                    target="_blank"
+                                    class="py-2.5 px-3 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 font-semibold text-xs flex items-center justify-center gap-1.5 transition active:scale-[0.98]"
+                                >
+                                    <i class="ri-whatsapp-line text-sm"></i>
+                                    <span>Hubungi WA</span>
+                                </a>
+                                <a
+                                    :href="getMapsLink(selectedAntaran)"
+                                    target="_blank"
+                                    :class="getWaLink(selectedAntaran) ? '' : 'col-span-2'"
+                                    class="py-2.5 px-3 rounded-xl bg-blue-50 dark:bg-blue-500/15 hover:bg-blue-100 dark:hover:bg-blue-500/25 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-500/30 font-semibold text-xs flex items-center justify-center gap-1.5 transition active:scale-[0.98]"
+                                >
+                                    <i class="ri-navigation-fill text-sm"></i>
+                                    <span>Petunjuk Arah</span>
+                                </a>
                             </div>
-                            
+                        </div>
+
+                        <!-- Validasi Koli -->
+                        <div class="bg-white dark:bg-[#1A1D22] p-4 rounded-xl border border-gray-200 dark:border-[#2A3039] space-y-3">
+                            <div class="flex items-center justify-between gap-2">
+                                <div>
+                                    <h5 class="font-bold text-xs text-gray-900 dark:text-white">Validasi Koli</h5>
+                                    <p class="text-[11px] text-gray-500 dark:text-gray-400">Scan barcode atau ketuk daftar koli di bawah</p>
+                                </div>
+                                <span
+                                    class="px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0"
+                                    :class="semuaKoliTervalidasi
+                                        ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                        : 'bg-gray-100 dark:bg-[#242931] text-gray-700 dark:text-gray-200'"
+                                >
+                                    {{ selectedScannedCount }}/{{ selectedTotalKoli }} koli
+                                </span>
+                            </div>
+
+                            <!-- Progress Bar -->
+                            <div class="w-full h-1.5 bg-gray-100 dark:bg-[#242931] rounded-full overflow-hidden">
+                                <div
+                                    class="h-full transition-all duration-300 rounded-full"
+                                    :class="semuaKoliTervalidasi ? 'bg-emerald-500' : 'bg-primary'"
+                                    :style="{ width: selectedKoliProgressPct + '%' }"
+                                ></div>
+                            </div>
+
+                            <!-- Scanner Controls -->
+                            <div class="space-y-2">
+                                <button
+                                    type="button"
+                                    @click="bukaScanner"
+                                    class="w-full py-2.5 px-3 rounded-xl font-semibold text-xs flex items-center justify-center gap-1.5 transition active:scale-[0.99]"
+                                    :class="isScannerOpen
+                                        ? 'bg-gray-100 dark:bg-[#242931] text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-[#2E343D]'
+                                        : 'bg-gray-900 dark:bg-primary hover:bg-black dark:hover:bg-primaryDark text-white'"
+                                >
+                                    <i :class="isScannerOpen ? 'ri-camera-off-line' : 'ri-qr-scan-2-line'" class="text-sm"></i>
+                                    <span>{{ isScannerOpen ? 'Tutup Kamera Scanner' : 'Scan Barcode Koli' }}</span>
+                                </button>
+
+                                <!-- Scanner View (Inline) -->
+                                <div v-if="isScannerOpen" class="h-56 rounded-xl overflow-hidden relative bg-black border border-gray-200 dark:border-[#2A3039]">
+                                    <BarcodeScanner
+                                        :showClose="false"
+                                        initialMode="koli"
+                                        :allowModeSwitch="false"
+                                        :clean-view="true"
+                                        @scan="onBarcodeScanned"
+                                        @close="isScannerOpen = false"
+                                    />
+                                </div>
+
+                                <!-- Manual Barcode Input -->
+                                <form @submit.prevent="submitManualBarcode" class="flex gap-1.5">
+                                    <input
+                                        type="text"
+                                        v-model="manualBarcode"
+                                        placeholder="Ketik 3 digit akhir atau kode koli..."
+                                        class="flex-1 px-3 py-2 text-xs font-mono border border-gray-300 dark:border-[#2E343D] bg-white dark:bg-[#121417] rounded-xl text-gray-800 dark:text-white placeholder-gray-400 uppercase focus:border-primary focus:ring-1 focus:ring-primary outline-none"
+                                    />
+                                    <button
+                                        type="submit"
+                                        :disabled="!manualBarcode.trim()"
+                                        class="px-3.5 py-2 bg-primary hover:bg-primaryDark text-white text-xs font-semibold rounded-xl transition disabled:opacity-50"
+                                    >
+                                        Cek
+                                    </button>
+                                </form>
+                            </div>
+
                             <!-- Inline Notification -->
                             <Transition name="fade">
-                                <div v-if="koliMessage.text" class="mb-2 px-2 py-1.5 rounded flex items-center gap-1.5 text-[9px] font-bold transition-all" :class="koliMessage.type === 'error' ? 'bg-red-50 text-red-600 border border-red-100' : 'bg-green-50 text-green-600 border border-green-100'">
-                                    <i :class="koliMessage.type === 'error' ? 'ri-error-warning-fill' : 'ri-checkbox-circle-fill'"></i>
+                                <div
+                                    v-if="koliMessage.text"
+                                    class="p-2.5 rounded-xl text-xs font-medium flex items-center gap-2 border"
+                                    :class="koliMessage.type === 'error'
+                                        ? 'bg-red-50 dark:bg-red-500/15 text-red-700 dark:text-red-300 border-red-200 dark:border-red-500/30'
+                                        : 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'"
+                                >
+                                    <i :class="koliMessage.type === 'error' ? 'ri-error-warning-fill' : 'ri-checkbox-circle-fill'" class="text-sm shrink-0"></i>
                                     <span>{{ koliMessage.text }}</span>
                                 </div>
                             </Transition>
-                            
-                            <div class="space-y-1.5">
-                                <div v-for="k in selectedAntaran?.kolis" :key="k.id" @click="k.scanned = !k.scanned" class="flex items-center justify-between bg-gray-50/50 p-1.5 rounded border border-gray-100 transition-colors cursor-pointer hover:bg-gray-100 active:scale-[0.99]" :class="k.scanned ? 'border-primary/30 bg-primary/5' : ''" :title="k.scanned ? 'Klik untuk membatalkan verifikasi' : 'Klik untuk verifikasi manual koli ini'">
-                                    <div class="flex items-center gap-2">
-                                        <div class="w-6 h-6 rounded flex items-center justify-center shrink-0 transition-colors" :class="k.scanned ? 'bg-primary text-white' : 'bg-gray-200 text-gray-400'">
-                                            <i :class="k.scanned ? 'ri-check-line text-xs' : 'ri-box-3-line text-xs'"></i>
+
+                            <!-- Daftar Koli -->
+                            <div v-if="selectedAntaran?.kolis && selectedAntaran.kolis.length > 0" class="divide-y divide-gray-100 dark:divide-[#262B33] border border-gray-200 dark:border-[#2A3039] rounded-xl overflow-hidden">
+                                <div
+                                    v-for="k in selectedAntaran.kolis"
+                                    :key="k.id"
+                                    @click="k.scanned = !k.scanned"
+                                    class="px-3.5 py-3 flex items-center justify-between gap-3 cursor-pointer transition select-none"
+                                    :class="k.scanned
+                                        ? 'bg-emerald-50/70 dark:bg-emerald-500/10'
+                                        : 'bg-white dark:bg-[#1A1D22] hover:bg-gray-50 dark:hover:bg-[#23272F]'"
+                                    :title="k.scanned ? 'Klik untuk membatalkan verifikasi' : 'Klik untuk verifikasi manual koli ini'"
+                                >
+                                    <div class="flex items-center gap-2.5 min-w-0">
+                                        <div
+                                            class="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors"
+                                            :class="k.scanned
+                                                ? 'bg-emerald-600 text-white'
+                                                : 'bg-gray-100 dark:bg-[#242931] text-gray-400 dark:text-gray-500'"
+                                        >
+                                            <i :class="k.scanned ? 'ri-check-line text-sm' : 'ri-box-3-line text-sm'"></i>
                                         </div>
                                         <div class="min-w-0">
-                                            <p class="text-[10px] font-bold text-gray-800 truncate">{{ k.deskripsi || 'Paket' }}</p>
-                                            <p class="text-[8px] font-mono text-gray-500 mt-0.5 truncate">{{ k.barcode || 'Koli #' + k.id }}</p>
+                                            <p class="text-xs font-semibold text-gray-900 dark:text-white truncate">{{ k.deskripsi || 'Paket' }}</p>
+                                            <p class="text-[11px] font-mono text-gray-400 dark:text-gray-500 mt-0.5 truncate">{{ k.barcode || 'Koli #' + k.id }}</p>
                                         </div>
                                     </div>
-                                    <div v-if="k.scanned" class="text-primary text-[8px] font-bold px-1 py-0.5 rounded border border-primary/20 bg-white">TER-SCAN</div>
-                                    <div v-else class="text-gray-400 text-[8px] font-semibold px-1 py-0.5 rounded border border-gray-200 bg-white">TAP CEK</div>
+
+                                    <span
+                                        class="px-2 py-0.5 rounded-full text-[11px] font-semibold shrink-0"
+                                        :class="k.scanned
+                                            ? 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                                            : 'bg-gray-100 dark:bg-white/10 text-gray-500 dark:text-gray-400'"
+                                    >
+                                        {{ k.scanned ? 'Ter-scan' : 'Tap Cek' }}
+                                    </span>
                                 </div>
                             </div>
                         </div>
 
-                        <!-- Camera Upload Area -->
-                        <div class="bg-white p-2.5 rounded-lg border border-gray-100 shadow-sm">
-                            <label class="block text-[10px] font-bold text-gray-700 uppercase tracking-wider mb-1.5">Foto Bukti Terima <span class="text-red-500">*</span></label>
-                            <label class="relative w-full h-20 border border-dashed border-primary/30 rounded-lg flex flex-col items-center justify-center bg-primary/5 text-primary cursor-pointer hover:bg-primary/10 transition-colors overflow-hidden group">
-                                <input type="file" accept="image/*" capture="environment" class="hidden" @change="handleImageUpload">
-                                
-                                <template v-if="!uploadedImage">
-                                    <i class="ri-camera-fill text-xl mb-0.5"></i>
-                                    <span class="text-[9px] font-bold">Jepret Kamera</span>
-                                </template>
-                                
-                                <img v-else :src="uploadedImage" class="absolute inset-0 w-full h-full object-cover" />
-                                
-                                <div v-if="uploadedImage" class="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                                    <span class="text-white font-bold text-[9px] bg-black/50 px-2 py-0.5 rounded backdrop-blur-sm"><i class="ri-camera-switch-line mr-1"></i> Ganti</span>
+                        <!-- Foto Bukti Terima & Nama Penerima -->
+                        <div class="bg-white dark:bg-[#1A1D22] p-4 rounded-xl border border-gray-200 dark:border-[#2A3039] space-y-3.5">
+                            <div>
+                                <div class="flex items-center justify-between mb-1.5">
+                                    <label class="text-xs font-bold text-gray-900 dark:text-white">
+                                        Foto Bukti Terima (POD) <span class="text-red-500">*</span>
+                                    </label>
+                                    <span v-if="uploadedImage" class="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">Terlampir</span>
                                 </div>
-                            </label>
-                        </div>
-                        
-                        <!-- Input Nama Penerima -->
-                        <div class="bg-white p-2.5 rounded-lg border border-gray-100 shadow-sm">
-                            <label class="block text-[10px] font-bold text-gray-700 uppercase tracking-wider mb-1.5">Nama Penerima <span class="text-red-500">*</span></label>
-                            <div class="relative flex items-center">
-                                <i class="ri-user-smile-line text-gray-400 absolute left-2.5 text-sm"></i>
-                                <input type="text" v-model="namaPenerima" placeholder="Contoh: Budi (Keluarga)" class="w-full border border-gray-200 rounded pl-7 pr-2 py-1.5 bg-gray-50 focus:bg-white focus:border-primary outline-none transition-all font-medium text-xs text-gray-800">
+                                <label class="relative w-full h-32 border-2 border-dashed border-primary/35 dark:border-primary/40 rounded-xl flex flex-col items-center justify-center bg-primary/5 dark:bg-primary/10 text-primary cursor-pointer hover:bg-primary/10 transition-colors overflow-hidden group">
+                                    <input type="file" accept="image/*" capture="environment" class="hidden" @change="handleImageUpload">
+
+                                    <template v-if="!uploadedImage">
+                                        <i class="ri-camera-fill text-2xl mb-1"></i>
+                                        <span class="text-xs font-bold">Ambil Foto Bukti Terima</span>
+                                        <span class="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">Ketuk untuk membuka kamera</span>
+                                    </template>
+
+                                    <img v-else :src="uploadedImage" alt="Foto Bukti Terima" class="absolute inset-0 w-full h-full object-cover" />
+
+                                    <div v-if="uploadedImage" class="absolute bottom-2 right-2 bg-black/70 text-white text-[11px] font-semibold px-2.5 py-1 rounded-lg backdrop-blur-sm flex items-center gap-1">
+                                        <i class="ri-camera-switch-line"></i>
+                                        <span>Ganti Foto</span>
+                                    </div>
+                                </label>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-bold text-gray-900 dark:text-white mb-1.5">
+                                    Nama Penerima <span class="text-red-500">*</span>
+                                </label>
+                                <div class="relative flex items-center">
+                                    <i class="ri-user-smile-line text-gray-400 dark:text-gray-500 absolute left-3 text-sm"></i>
+                                    <input
+                                        type="text"
+                                        v-model="namaPenerima"
+                                        placeholder="Contoh: Budi (Keluarga)"
+                                        class="w-full border border-gray-300 dark:border-[#2E343D] rounded-xl pl-9 pr-3 py-2.5 bg-white dark:bg-[#121417] focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all font-medium text-xs text-gray-900 dark:text-white placeholder-gray-400"
+                                    />
+                                </div>
                             </div>
                         </div>
 
                         <!-- Info & Konfirmasi COD -->
-                        <div v-if="selectedAntaran?.isCod" class="bg-red-50/80 p-3 rounded-lg border border-red-200 relative overflow-hidden space-y-2.5">
-                            <div class="flex items-center justify-between">
+                        <div v-if="selectedAntaran?.isCod" class="bg-white dark:bg-[#1A1D22] p-4 rounded-xl border border-red-200 dark:border-red-500/30 space-y-3">
+                            <div class="p-3.5 rounded-xl bg-red-50 dark:bg-red-500/10 border border-red-200/80 dark:border-red-500/25 flex items-center justify-between gap-3">
                                 <div>
-                                    <p class="text-[9px] font-black text-red-600 tracking-widest uppercase">Tagihan COD Ditagih ke Penerima</p>
-                                    <p class="font-black text-red-700 text-xl leading-tight mt-0.5">{{ formatRupiah(selectedAntaran?.tagihanCod) }}</p>
+                                    <p class="text-[11px] font-bold text-red-600 dark:text-red-300 uppercase tracking-wider">Tagihan COD Penerima</p>
+                                    <p class="font-black font-mono text-red-700 dark:text-red-300 text-xl leading-tight mt-0.5">{{ formatRupiah(selectedAntaran?.tagihanCod) }}</p>
                                 </div>
-                                <i class="ri-money-dollar-circle-fill text-red-200 text-3xl"></i>
+                                <div class="w-10 h-10 rounded-xl bg-red-100 dark:bg-red-500/20 text-red-600 dark:text-red-300 flex items-center justify-center shrink-0">
+                                    <i class="ri-money-dollar-circle-fill text-2xl"></i>
+                                </div>
                             </div>
 
-                            <div class="space-y-1.5">
-                                <p class="text-[10px] font-bold text-gray-700 uppercase tracking-wider">Konfirmasi Pembayaran <span class="text-red-500">*</span></p>
+                            <div class="space-y-2">
+                                <p class="text-xs font-bold text-gray-900 dark:text-white">
+                                    Konfirmasi Pembayaran <span class="text-red-500">*</span>
+                                </p>
 
-                                <label class="flex items-start gap-2 p-2 rounded-lg border cursor-pointer transition-all bg-white" :class="paymentMethod === 'CASH_DRIVER' ? 'border-emerald-500 ring-1 ring-emerald-500' : 'border-gray-200'">
+                                <label
+                                    class="flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition-all bg-gray-50/70 dark:bg-[#121417]"
+                                    :class="paymentMethod === 'CASH_DRIVER' ? 'border-emerald-500 ring-1 ring-emerald-500 bg-emerald-50/40 dark:bg-emerald-500/10' : 'border-gray-200 dark:border-[#2A3039]'"
+                                >
                                     <input type="radio" v-model="paymentMethod" value="CASH_DRIVER" class="mt-0.5 text-emerald-600 focus:ring-emerald-500">
                                     <div class="min-w-0">
-                                        <p class="text-xs font-bold text-gray-800">Tunai ke Kurir</p>
-                                        <p class="text-[10px] text-gray-500">Uang diterima kurir, masuk daftar setoran ke Keuangan.</p>
+                                        <p class="text-xs font-bold text-gray-900 dark:text-white">Tunai ke Kurir</p>
+                                        <p class="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">Uang diterima kurir, masuk daftar setoran ke Keuangan.</p>
                                     </div>
                                 </label>
 
-                                <label class="flex items-start gap-2 p-2 rounded-lg border cursor-pointer transition-all bg-white" :class="paymentMethod === 'TRANSFER_BOSS' ? 'border-sky-500 ring-1 ring-sky-500' : 'border-gray-200'">
+                                <label
+                                    class="flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition-all bg-gray-50/70 dark:bg-[#121417]"
+                                    :class="paymentMethod === 'TRANSFER_BOSS' ? 'border-sky-500 ring-1 ring-sky-500 bg-sky-50/40 dark:bg-sky-500/10' : 'border-gray-200 dark:border-[#2A3039]'"
+                                >
                                     <input type="radio" v-model="paymentMethod" value="TRANSFER_BOSS" class="mt-0.5 text-sky-600 focus:ring-sky-500">
                                     <div class="min-w-0 flex-1">
-                                        <p class="text-xs font-bold text-gray-800">Transfer ke Rekening Bos / Ekspedisi</p>
-                                        <p class="text-[10px] text-gray-500">Menunggu verifikasi mutasi oleh bagian Keuangan.</p>
+                                        <p class="text-xs font-bold text-gray-900 dark:text-white">Transfer ke Rekening Bos / Ekspedisi</p>
+                                        <p class="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">Menunggu verifikasi mutasi oleh bagian Keuangan.</p>
                                     </div>
                                 </label>
 
-                                <div v-if="paymentMethod === 'TRANSFER_BOSS'" class="bg-white p-2 rounded-lg border border-sky-200">
-                                    <label class="block text-[10px] font-bold text-sky-800 mb-1">Foto Bukti Transfer <span class="text-red-500">*</span></label>
-                                    <label class="flex items-center justify-center gap-1.5 w-full py-2 px-3 rounded border border-dashed border-sky-300 bg-sky-50 text-sky-700 text-[11px] font-bold cursor-pointer">
-                                        <i class="ri-image-add-line"></i>
+                                <div v-if="paymentMethod === 'TRANSFER_BOSS'" class="bg-sky-50/60 dark:bg-sky-500/10 p-3 rounded-xl border border-sky-200 dark:border-sky-500/30 space-y-2">
+                                    <label class="block text-xs font-bold text-sky-800 dark:text-sky-300">Foto Bukti Transfer <span class="text-red-500">*</span></label>
+                                    <label class="flex items-center justify-center gap-1.5 w-full py-2.5 px-3 rounded-xl border border-dashed border-sky-300 dark:border-sky-500/40 bg-white dark:bg-[#121417] text-sky-700 dark:text-sky-300 text-xs font-semibold cursor-pointer">
+                                        <i class="ri-image-add-line text-sm"></i>
                                         <span>{{ paymentProofImage ? 'Bukti Transfer Terlampir (Ganti)' : 'Upload / Foto Bukti Transfer' }}</span>
                                         <input type="file" accept="image/*" capture="environment" class="hidden" @change="handlePaymentProofUpload">
                                     </label>
-                                    <img v-if="paymentProofImage" :src="paymentProofImage" class="mt-2 h-24 w-full object-cover rounded border border-sky-100" />
+                                    <img v-if="paymentProofImage" :src="paymentProofImage" alt="Bukti Transfer" class="h-28 w-full object-cover rounded-xl border border-sky-200 dark:border-sky-500/30" />
                                 </div>
 
-                                <label class="flex items-start gap-2 p-2 rounded-lg border cursor-pointer transition-all bg-white" :class="paymentMethod === 'TEMPO' ? 'border-amber-500 ring-1 ring-amber-500' : 'border-gray-200'">
+                                <label
+                                    class="flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition-all bg-gray-50/70 dark:bg-[#121417]"
+                                    :class="paymentMethod === 'TEMPO' ? 'border-amber-500 ring-1 ring-amber-500 bg-amber-50/40 dark:bg-amber-500/10' : 'border-gray-200 dark:border-[#2A3039]'"
+                                >
                                     <input type="radio" v-model="paymentMethod" value="TEMPO" class="mt-0.5 text-amber-600 focus:ring-amber-500">
                                     <div class="min-w-0 flex-1">
-                                        <p class="text-xs font-bold text-gray-800">Belum Bayar / Tempo</p>
-                                        <p class="text-[10px] text-gray-500">Atas izin pengirim/bos, tetap tercatat piutang di Keuangan.</p>
+                                        <p class="text-xs font-bold text-gray-900 dark:text-white">Belum Bayar / Tempo</p>
+                                        <p class="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">Atas izin pengirim/bos, tetap tercatat piutang di Keuangan.</p>
                                     </div>
                                 </label>
 
-                                <div v-if="paymentMethod === 'TEMPO'" class="bg-white p-2 rounded-lg border border-amber-200">
-                                    <label class="block text-[10px] font-bold text-amber-800 mb-1">Catatan / Alasan Tempo <span class="text-red-500">*</span></label>
-                                    <input type="text" v-model="paymentNote" placeholder="Contoh: Janji transfer besok atas izin bos" class="w-full text-xs border border-gray-200 rounded px-2 py-1.5 outline-none focus:border-amber-500">
+                                <div v-if="paymentMethod === 'TEMPO'" class="bg-amber-50/60 dark:bg-amber-500/10 p-3 rounded-xl border border-amber-200 dark:border-amber-500/30 space-y-1.5">
+                                    <label class="block text-xs font-bold text-amber-800 dark:text-amber-300">Catatan / Alasan Tempo <span class="text-red-500">*</span></label>
+                                    <input
+                                        type="text"
+                                        v-model="paymentNote"
+                                        placeholder="Contoh: Janji transfer besok atas izin bos"
+                                        class="w-full text-xs border border-amber-200 dark:border-[#2E343D] bg-white dark:bg-[#121417] text-gray-900 dark:text-white placeholder-gray-400 rounded-xl px-3 py-2 outline-none focus:border-amber-500"
+                                    />
                                 </div>
                             </div>
                         </div>
+
+                        <!-- Validation Error Banner -->
                         <div v-if="podValidationError" class="p-3 rounded-xl bg-red-50 dark:bg-red-500/15 border border-red-200 dark:border-red-500/30 text-red-700 dark:text-red-300 text-xs font-semibold flex items-center gap-2">
                             <i class="ri-error-warning-fill text-base shrink-0"></i>
                             <span>{{ podValidationError }}</span>
                         </div>
                     </div>
-                </div>
 
-                <div class="p-2.5 bg-white dark:bg-[#1B1E24] border-t border-gray-100 dark:border-white/10 fixed left-0 right-0 z-20 max-w-md mx-auto flex gap-2 shadow-[0_-2px_10px_rgba(0,0,0,0.02)]" style="bottom: 40px;">
-                    <button v-if="!semuaKoliTervalidasi" @click="bukaModalKendala" class="w-10 flex-none bg-red-50 text-red-600 border border-red-100 rounded font-bold active:scale-95 transition-all flex items-center justify-center">
-                        <i class="ri-error-warning-fill text-sm"></i>
-                    </button>
-                    <button v-if="semuaKoliTervalidasi" @click="selesaikanAntaran" class="flex-1 bg-primary text-white py-2 rounded font-bold shadow-sm active:scale-95 transition-all text-xs flex items-center justify-center gap-1">
-                        <i class="ri-check-double-line text-sm"></i> Selesaikan
-                    </button>
-                    <div v-else class="flex-1 bg-gray-100 text-gray-400 py-2 rounded font-bold text-[10px] flex items-center justify-center gap-1 cursor-not-allowed">
-                        <i class="ri-scan-2-line text-xs"></i> Scan Koli Dulu
+                    <!-- Footer Aksi -->
+                    <div
+                        class="px-4 py-3 bg-white dark:bg-[#1A1D22] border-t border-gray-200 dark:border-[#2A3039] shrink-0 flex items-center gap-2.5"
+                        style="padding-bottom: max(0.85rem, env(safe-area-inset-bottom));"
+                    >
+                        <button
+                            v-if="!semuaKoliTervalidasi"
+                            type="button"
+                            @click="bukaModalKendala"
+                            class="px-3.5 py-3 bg-red-50 dark:bg-red-500/15 hover:bg-red-100 dark:hover:bg-red-500/25 text-red-600 dark:text-red-300 border border-red-200 dark:border-red-500/30 rounded-xl font-bold text-xs active:scale-95 transition-all flex items-center justify-center gap-1.5 shrink-0"
+                            title="Lapor Kendala Koli"
+                        >
+                            <i class="ri-error-warning-fill text-sm"></i>
+                            <span>Kendala</span>
+                        </button>
+
+                        <button
+                            v-if="semuaKoliTervalidasi"
+                            type="button"
+                            @click="selesaikanAntaran"
+                            class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white py-3.5 rounded-xl font-bold shadow-sm active:scale-[0.98] transition-all text-sm flex items-center justify-center gap-2"
+                        >
+                            <i class="ri-checkbox-circle-fill text-base"></i>
+                            <span>Selesaikan Pengantaran</span>
+                        </button>
+
+                        <div
+                            v-else
+                            class="flex-1 bg-gray-100 dark:bg-[#242931] text-gray-400 dark:text-gray-500 py-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 cursor-not-allowed"
+                        >
+                            <i class="ri-scan-2-line text-sm"></i>
+                            <span>Scan Koli Dulu ({{ selectedScannedCount }}/{{ selectedTotalKoli }})</span>
+                        </div>
                     </div>
                 </div>
-            </div>
-        </Transition>
+            </Transition>
+        </Teleport>
 
         <!-- Modal Kendala (Lapor Masalah) -->
-        <Transition name="fade">
-            <div v-if="isKendalaModalOpen" class="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 pt-[35px] pb-[40px]">
-                <div class="bg-white w-full max-w-sm rounded-2xl shadow-2xl overflow-hidden flex flex-col transform transition-all">
-                    <!-- Modal Header -->
-                    <div class="bg-red-50 border-b border-red-100 p-4 flex items-center justify-between">
-                        <div class="flex items-center gap-2">
-                            <div class="w-8 h-8 rounded-full bg-red-100 text-red-600 flex items-center justify-center shrink-0">
-                                <i class="ri-error-warning-fill text-lg"></i>
+        <Teleport to="body">
+            <Transition name="fade">
+                <div v-if="isKendalaModalOpen" class="fixed inset-0 z-[240] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 pt-[35px] pb-[40px]">
+                    <div class="bg-white dark:bg-[#1A1D22] border border-gray-200 dark:border-[#2A3039] w-full max-w-sm rounded-2xl shadow-2xl overflow-hidden flex flex-col transform transition-all">
+                        <!-- Modal Header -->
+                        <div class="bg-red-50 dark:bg-red-500/10 border-b border-red-100 dark:border-red-500/20 p-4 flex items-center justify-between">
+                            <div class="flex items-center gap-2.5">
+                                <div class="w-8 h-8 rounded-xl bg-red-100 dark:bg-red-500/20 text-red-600 dark:text-red-300 flex items-center justify-center shrink-0">
+                                    <i class="ri-error-warning-fill text-lg"></i>
+                                </div>
+                                <h3 class="font-bold text-red-700 dark:text-red-300 text-sm">Lapor Kendala Koli</h3>
                             </div>
-                            <h3 class="font-black text-red-700 text-sm">Lapor Kendala Koli</h3>
+                            <button @click="isKendalaModalOpen = false" class="text-red-400 hover:text-red-600 dark:hover:text-red-200 transition-colors w-8 h-8 flex items-center justify-center rounded-lg hover:bg-red-100 dark:hover:bg-red-500/20">
+                                <i class="ri-close-line text-xl"></i>
+                            </button>
                         </div>
-                        <button @click="isKendalaModalOpen = false" class="text-red-400 hover:text-red-600 transition-colors w-6 h-6 flex items-center justify-center rounded-full hover:bg-red-100">
-                            <i class="ri-close-line text-xl"></i>
-                        </button>
-                    </div>
 
-                    <!-- Modal Body -->
-                    <div class="p-4 bg-gray-50/50">
-                        <p class="text-[10px] text-gray-600 font-medium mb-3 leading-relaxed">Ada koli yang belum terscan. Harap masukkan alasan jika koli kurang/hilang atau ada kendala lain di lapangan.</p>
-                        
-                        <div class="space-y-2">
-                            <label class="block text-[10px] font-bold text-gray-700 uppercase tracking-wider">Alasan Kendala <span class="text-red-500">*</span></label>
-                            <textarea 
-                                v-model="kendalaAlasan" 
-                                rows="3" 
-                                placeholder="Contoh: Barang tertinggal di gudang, atau rusak..." 
-                                class="w-full border border-gray-200 rounded-lg p-3 bg-white focus:bg-white focus:border-red-400 focus:ring-2 focus:ring-red-100 outline-none transition-all text-xs text-gray-800 resize-none shadow-inner"
-                            ></textarea>
+                        <!-- Modal Body -->
+                        <div class="p-4 bg-[#F5F6F8] dark:bg-[#121417] space-y-2.5">
+                            <p class="text-xs text-gray-600 dark:text-gray-300 leading-relaxed">Ada koli yang belum ter-scan. Harap masukkan alasan jika koli kurang/hilang atau ada kendala lain di lapangan.</p>
+
+                            <div class="space-y-1.5">
+                                <label class="block text-xs font-bold text-gray-800 dark:text-gray-200">Alasan Kendala <span class="text-red-500">*</span></label>
+                                <textarea
+                                    v-model="kendalaAlasan"
+                                    rows="3"
+                                    placeholder="Contoh: Barang tertinggal di gudang, atau rusak..."
+                                    class="w-full border border-gray-300 dark:border-[#2E343D] rounded-xl p-3 bg-white dark:bg-[#1A1D22] focus:border-red-400 focus:ring-1 focus:ring-red-400 outline-none transition-all text-xs text-gray-900 dark:text-white placeholder-gray-400 resize-none"
+                                ></textarea>
+                            </div>
                         </div>
-                    </div>
 
-                    <!-- Modal Footer -->
-                    <div class="p-3 border-t border-gray-100 bg-white flex gap-2">
-                        <button @click="isKendalaModalOpen = false" class="flex-1 py-2 rounded-lg font-bold text-gray-600 bg-gray-100 hover:bg-gray-200 active:scale-95 transition-all text-xs">Batal</button>
-                        <button 
-                            @click="kirimKendala" 
-                            :disabled="!kendalaAlasan.trim()"
-                            class="flex-1 py-2 rounded-lg font-bold text-white shadow-sm active:scale-95 transition-all text-xs flex items-center justify-center gap-1.5"
-                            :class="kendalaAlasan.trim() ? 'bg-red-600 hover:bg-red-700 shadow-red-600/30' : 'bg-red-300 cursor-not-allowed shadow-none'"
-                        >
-                            <i class="ri-send-plane-fill"></i> Kirim Laporan
-                        </button>
+                        <!-- Modal Footer -->
+                        <div class="p-3.5 border-t border-gray-200 dark:border-[#2A3039] bg-white dark:bg-[#1A1D22] flex gap-2">
+                            <button @click="isKendalaModalOpen = false" class="flex-1 py-2.5 rounded-xl font-bold text-gray-700 dark:text-gray-200 bg-gray-100 dark:bg-[#242931] hover:bg-gray-200 dark:hover:bg-[#2E343D] active:scale-95 transition-all text-xs">Batal</button>
+                            <button
+                                @click="kirimKendala"
+                                :disabled="!kendalaAlasan.trim()"
+                                class="flex-1 py-2.5 rounded-xl font-bold text-white shadow-sm active:scale-95 transition-all text-xs flex items-center justify-center gap-1.5"
+                                :class="kendalaAlasan.trim() ? 'bg-red-600 hover:bg-red-700 shadow-red-600/30' : 'bg-red-300 dark:bg-red-500/30 cursor-not-allowed shadow-none'"
+                            >
+                                <i class="ri-send-plane-fill"></i> Kirim Laporan
+                            </button>
+                        </div>
                     </div>
                 </div>
-            </div>
-        </Transition>
+            </Transition>
+        </Teleport>
 
     </div>
 
