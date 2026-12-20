@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, watch, onUnmounted } from 'vue';
 import { compressCanvasToAvatarFile } from '@/Utils/imageCompression';
+import { useBackHandler } from '@/Composables/useDriverBackHandler';
 
 const props = defineProps({
     show: {
@@ -18,6 +19,9 @@ const props = defineProps({
 });
 
 const emit = defineEmits(['close', 'confirm']);
+useBackHandler(() => props.show, () => {
+    if (!isProcessing.value && !props.isUploading) emit('close');
+});
 
 const VIEWPORT_SIZE = 264;
 const OUTPUT_SIZE = 400;

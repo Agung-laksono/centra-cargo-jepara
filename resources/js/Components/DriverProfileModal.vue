@@ -5,6 +5,7 @@ import axios from 'axios';
 import { useDriverPartnershipSync } from '@/Composables/useDriverPartnershipSync';
 import { useBiometricAuth } from '@/Composables/useBiometricAuth';
 import { useDriverTheme } from '@/Composables/useDriverTheme';
+import { useBackHandler } from '@/Composables/useDriverBackHandler';
 import DriverAvatar from '@/Components/DriverAvatar.vue';
 import DriverAvatarCropModal from '@/Components/DriverAvatarCropModal.vue';
 import { Capacitor } from '@capacitor/core';
@@ -28,6 +29,7 @@ const props = defineProps({
 const emit = defineEmits(['close', 'open-partnership', 'open-history', 'open-finance', 'open-logs']);
 
 const { themeMode, setThemeMode } = useDriverTheme();
+useBackHandler(() => props.show, () => emit('close'));
 
 const page = usePage();
 const currentUser = computed(() => page.props.auth?.user || null);
@@ -319,17 +321,37 @@ const handleActivateBiometric = async () => {
     }
 };
 
-const handleRemoveBiometric = async () => {
-    if (confirm('Lepas kunci layar dari HP ini? Anda tetap bisa masuk dengan sandi.')) {
+const showBiometricRemoveConfirm = ref(false);
+const isRemovingBiometric = ref(false);
+
+const handleRemoveBiometric = () => {
+    showBiometricRemoveConfirm.value = true;
+};
+
+const confirmRemoveBiometric = async () => {
+    if (isRemovingBiometric.value) return;
+    isRemovingBiometric.value = true;
+    try {
         await removeBiometricDevice();
+        showBiometricRemoveConfirm.value = false;
         biometricMsg.value = { type: 'success', text: 'Kunci layar dinonaktifkan.' };
         setTimeout(() => { biometricMsg.value = null; }, 3000);
+    } finally {
+        isRemovingBiometric.value = false;
     }
 };
+
+useBackHandler(showBiometricRemoveConfirm, () => {
+    if (!isRemovingBiometric.value) showBiometricRemoveConfirm.value = false;
+});
 
 // Logout Handler
 const isLoggingOut = ref(false);
 const showLogoutConfirm = ref(false);
+
+useBackHandler(showLogoutConfirm, () => {
+    if (!isLoggingOut.value) showLogoutConfirm.value = false;
+});
 
 const openLogoutConfirm = () => {
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
@@ -799,6 +821,53 @@ const handleLogout = async () => {
                         >
                             <i v-if="isLoggingOut" class="ri-loader-4-line animate-spin"></i>
                             <span>{{ isLoggingOut ? 'Keluar...' : 'Ya, Keluar' }}</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </Transition>
+
+        <!-- MODAL KONFIRMASI LEPAS KUNCI LAYAR -->
+        <Transition
+            enter-active-class="transition duration-200 ease-out"
+            enter-from-class="opacity-0"
+            enter-to-class="opacity-100"
+            leave-active-class="transition duration-150 ease-in"
+            leave-from-class="opacity-100"
+            leave-to-class="opacity-0"
+        >
+            <div
+                v-if="showBiometricRemoveConfirm"
+                class="fixed inset-0 z-[260] flex items-center justify-center p-5 bg-black/70 backdrop-blur-sm"
+                @click.self="!isRemovingBiometric && (showBiometricRemoveConfirm = false)"
+            >
+                <div class="bg-white dark:bg-[#1A1D22] w-full max-w-xs rounded-3xl p-6 shadow-2xl border border-gray-100 dark:border-[#2A3039] text-center space-y-4 animate-fadeIn">
+                    <div class="w-12 h-12 mx-auto rounded-2xl bg-amber-50 dark:bg-amber-500/15 border border-amber-100 dark:border-amber-500/25 text-amber-600 dark:text-amber-400 flex items-center justify-center text-2xl">
+                        <i class="ri-fingerprint-line"></i>
+                    </div>
+                    <div class="space-y-1.5">
+                        <h4 class="text-base font-black text-gray-900 dark:text-white">Lepas Kunci Layar HP?</h4>
+                        <p class="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
+                            Anda tetap bisa masuk kembali menggunakan nomor WhatsApp dan kata sandi.
+                        </p>
+                    </div>
+                    <div class="flex gap-2.5 pt-1">
+                        <button
+                            type="button"
+                            @click="showBiometricRemoveConfirm = false"
+                            :disabled="isRemovingBiometric"
+                            class="flex-1 py-2.5 px-3 rounded-xl bg-gray-100 dark:bg-[#242931] hover:bg-gray-200 dark:hover:bg-[#2E343D] text-gray-700 dark:text-gray-200 font-bold text-xs transition disabled:opacity-50"
+                        >
+                            Batal
+                        </button>
+                        <button
+                            type="button"
+                            @click="confirmRemoveBiometric"
+                            :disabled="isRemovingBiometric"
+                            class="flex-1 py-2.5 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs transition flex items-center justify-center gap-1.5 disabled:opacity-75"
+                        >
+                            <i v-if="isRemovingBiometric" class="ri-loader-4-line animate-spin"></i>
+                            <span>Ya, Lepas</span>
                         </button>
                     </div>
                 </div>

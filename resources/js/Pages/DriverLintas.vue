@@ -16,6 +16,7 @@ import DriverActivityLogModal from '@/Components/DriverActivityLogModal.vue';
 import DriverHistoryModal from '@/Components/DriverHistoryModal.vue';
 import DriverFinanceModal from '@/Components/DriverFinanceModal.vue';
 import { useDriverTheme } from '@/Composables/useDriverTheme';
+import { useDriverHardwareBack, useBackHandler } from '@/Composables/useDriverBackHandler';
 import { BarcodeScanner as NativeBarcodeScanner, BarcodeFormat } from '@capacitor-mlkit/barcode-scanning';
 import { Capacitor } from '@capacitor/core';
 
@@ -32,6 +33,18 @@ const isActivityLogModalOpen = ref(false);
 const standbyLogs = ref([]);
 const isLoadingStandbyLogs = ref(false);
 const { mountDriverTheme, unmountDriverTheme } = useDriverTheme();
+const { mountHardwareBack, unmountHardwareBack } = useDriverHardwareBack();
+const nativeToast = ref(null);
+const podValidationError = ref('');
+let nativeToastTimer = null;
+
+const showNativeToast = (text, type = 'info') => {
+    clearTimeout(nativeToastTimer);
+    nativeToast.value = { text, type };
+    nativeToastTimer = setTimeout(() => {
+        nativeToast.value = null;
+    }, 3800);
+};
 
 const fetchStandbyLogs = async () => {
     try {
@@ -103,7 +116,7 @@ const openManifestScanner = async () => {
             if (perm.camera !== 'granted') {
                 const req = await NativeBarcodeScanner.requestPermissions();
                 if (req.camera !== 'granted' && req.camera !== 'limited') {
-                    alert('Izin kamera ditolak. Harap izinkan akses kamera di pengaturan HP.');
+                    showNativeToast('Izin kamera ditolak. Harap izinkan akses kamera di pengaturan HP.', 'error');
                     return;
                 }
             }
@@ -380,7 +393,7 @@ const handleActivateBiometric = async () => {
     try {
         const user = page.props.auth?.user;
         if (!user) {
-            alert('Sesi supir belum terhubung.');
+            showNativeToast('Sesi supir belum terhubung.', 'error');
             return;
         }
         await registerBiometricDevice(user);
@@ -391,7 +404,7 @@ const handleActivateBiometric = async () => {
         }, 4500);
     } catch (e) {
         if (e.message && !e.message.includes('dibatalkan')) {
-            alert(e.message || 'Gagal mengaktifkan kunci layar.');
+            showNativeToast(e.message || 'Gagal mengaktifkan kunci layar.', 'error');
         }
     }
 };
@@ -492,6 +505,7 @@ const paymentProofImage = ref(null);
 const isScannerOpen = ref(false);
 
 const bukaModal = (item) => {
+    podValidationError.value = '';
     selectedAntaran.value = item;
     isModalOpen.value = true;
     uploadedImage.value = item.fotoBase64 || null; // Ambil foto dari IndexedDB jika sudah pernah foto
@@ -649,26 +663,27 @@ const kirimKendala = async () => {
 };
 
 const selesaikanAntaran = async () => {
+    podValidationError.value = '';
     if (selectedAntaran.value) {
         if (!uploadedImage.value && !selectedAntaran.value.fotoBase64) {
-            alert('Foto Bukti Terima (POD) wajib diambil terlebih dahulu!');
+            podValidationError.value = 'Foto Bukti Terima (POD) wajib diambil terlebih dahulu.';
             return;
         }
         if (!namaPenerima.value.trim()) {
-            alert('Nama Penerima barang wajib diisi terlebih dahulu!');
+            podValidationError.value = 'Nama Penerima barang wajib diisi terlebih dahulu.';
             return;
         }
         if (selectedAntaran.value.isCod) {
             if (!paymentMethod.value) {
-                alert('Pilih status pembayaran COD terlebih dahulu (Tunai, Transfer, atau Tempo).');
+                podValidationError.value = 'Pilih status pembayaran COD terlebih dahulu (Tunai, Transfer, atau Tempo).';
                 return;
             }
             if (paymentMethod.value === 'TRANSFER_BOSS' && !paymentProofImage.value && !selectedAntaran.value.paymentProofBase64) {
-                alert('Foto Bukti Transfer ke Bos wajib dilampirkan terlebih dahulu!');
+                podValidationError.value = 'Foto Bukti Transfer ke Bos wajib dilampirkan terlebih dahulu.';
                 return;
             }
             if (paymentMethod.value === 'TEMPO' && !paymentNote.value.trim()) {
-                alert('Tuliskan alasan atau catatan tempo pembayaran terlebih dahulu.');
+                podValidationError.value = 'Tuliskan alasan atau catatan tempo pembayaran terlebih dahulu.';
                 return;
             }
         }
@@ -689,7 +704,7 @@ const selesaikanAntaran = async () => {
                 : null,
         });
     }
-    alert("Berhasil! Data POD & konfirmasi pembayaran tersimpan aman (otomatis tersinkron saat ada sinyal).");
+    showNativeToast('POD & konfirmasi pembayaran tersimpan aman.', 'success');
     isModalOpen.value = false;
 };
 
@@ -844,8 +859,28 @@ watch(isPartnershipModalOpen, (isOpen, wasOpen) => {
     }
 });
 
+useBackHandler(isManifestScannerOpen, () => {
+    isManifestScannerOpen.value = false;
+});
+useBackHandler(showManualManifestInput, () => {
+    showManualManifestInput.value = false;
+});
+useBackHandler(isKendalaModalOpen, () => {
+    isKendalaModalOpen.value = false;
+});
+useBackHandler(isQrZoomOpen, () => {
+    isQrZoomOpen.value = false;
+});
+useBackHandler(isModalOpen, () => {
+    isModalOpen.value = false;
+});
+useBackHandler(() => reassignModal.value.show, () => {
+    reassignModal.value.show = false;
+});
+
 onMounted(() => {
     mountDriverTheme();
+    mountHardwareBack();
     setupDriverPageEcho();
     startSync({ onStatusChanged: handlePartnershipStatus });
     fetchStandbyLogs();
@@ -871,7 +906,9 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+    clearTimeout(nativeToastTimer);
     unmountDriverTheme();
+    unmountHardwareBack();
     stopSync();
     if (warehousePollTimer) {
         clearInterval(warehousePollTimer);
@@ -1125,7 +1162,7 @@ onUnmounted(() => {
             <template v-if="isWarehouseDrop">
                 <div class="px-4 -mt-4 relative z-40 space-y-3.5 pb-6">
                     <!-- Kartu Tujuan Gudang -->
-                    <div class="bg-white rounded-2xl shadow-lg border border-gray-100 p-4 space-y-3">
+                    <div class="bg-white dark:bg-[#1B1E24] rounded-2xl shadow-lg border border-gray-100 dark:border-white/10 p-4 space-y-3">
                         <div class="flex items-start justify-between gap-2.5">
                             <div class="flex items-start gap-2.5 min-w-0">
                                 <div class="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
@@ -1133,8 +1170,8 @@ onUnmounted(() => {
                                 </div>
                                 <div class="min-w-0">
                                     <span class="text-[10px] font-extrabold uppercase tracking-wider text-primary">Gudang Tujuan</span>
-                                    <h3 class="text-base font-black text-gray-900 leading-tight">{{ destinationWarehouse.name }}</h3>
-                                    <p class="text-xs text-gray-500 mt-0.5 leading-snug">
+                                    <h3 class="text-base font-black text-gray-900 dark:text-white leading-tight">{{ destinationWarehouse.name }}</h3>
+                                    <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5 leading-snug">
                                         {{ [destinationWarehouse.address, destinationWarehouse.city].filter(Boolean).join(', ') || destinationWarehouse.city || 'Gudang Ekspedisi' }}
                                     </p>
                                 </div>
@@ -1148,7 +1185,7 @@ onUnmounted(() => {
                             <a
                                 :href="getWarehouseMapsLink(destinationWarehouse)"
                                 target="_blank"
-                                class="flex-1 h-10 rounded-xl bg-gray-50 hover:bg-gray-100 text-gray-800 border border-gray-200 text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95"
+                                class="flex-1 h-10 rounded-xl bg-gray-50 dark:bg-[#23272F] hover:bg-gray-100 dark:hover:bg-[#2C313B] text-gray-800 dark:text-gray-200 border border-gray-200 dark:border-white/10 text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95"
                             >
                                 <i class="ri-navigation-fill text-primary text-sm"></i>
                                 <span>Rute ke Gudang</span>
@@ -1157,24 +1194,24 @@ onUnmounted(() => {
                                 v-if="getWarehouseWaLink(destinationWarehouse)"
                                 :href="getWarehouseWaLink(destinationWarehouse)"
                                 target="_blank"
-                                class="flex-1 h-10 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95"
+                                class="flex-1 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95"
                             >
-                                <i class="ri-whatsapp-line text-emerald-600 text-sm"></i>
+                                <i class="ri-whatsapp-line text-emerald-600 dark:text-emerald-400 text-sm"></i>
                                 <span>Hubungi Gudang</span>
                             </a>
                         </div>
                     </div>
 
                     <!-- Kartu QR Serah Terima Kedatangan di Gudang -->
-                    <div class="bg-white rounded-xl border border-gray-200 p-5 text-center space-y-3">
-                        <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 text-xs font-bold">
+                    <div class="bg-white dark:bg-[#1B1E24] rounded-xl border border-gray-200 dark:border-white/10 p-5 text-center space-y-3">
+                        <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 text-xs font-bold">
                             <span class="w-2 h-2 rounded-full bg-amber-500"></span>
                             <span>{{ warehouseScannedKolis }}/{{ warehouseTotalKolis }} Koli Diterima Gudang</span>
                         </div>
 
                         <div>
-                            <h4 class="text-sm font-black text-gray-900">QR Serah Terima di Gudang</h4>
-                            <p class="text-xs text-gray-500 mt-0.5">
+                            <h4 class="text-sm font-black text-gray-900 dark:text-white">QR Serah Terima di Gudang</h4>
+                            <p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
                                 Tunjukkan QR ini ke petugas {{ destinationWarehouse.name }} saat bongkar muatan.
                             </p>
                         </div>
@@ -1182,7 +1219,7 @@ onUnmounted(() => {
                         <button
                             type="button"
                             @click="isQrZoomOpen = true"
-                            class="mx-auto p-3 bg-gray-50 hover:bg-gray-100 rounded-2xl border border-gray-200 inline-flex flex-col items-center gap-2 transition active:scale-[0.98]"
+                            class="mx-auto p-3 bg-gray-50 dark:bg-[#23272F] hover:bg-gray-100 dark:hover:bg-[#2C313B] rounded-2xl border border-gray-200 dark:border-white/10 inline-flex flex-col items-center gap-2 transition active:scale-[0.98]"
                         >
                             <img
                                 v-if="warehouseDropQrUrl"
@@ -1195,34 +1232,34 @@ onUnmounted(() => {
                             </span>
                         </button>
 
-                        <p class="text-[11px] font-mono font-bold text-gray-400">
+                        <p class="text-[11px] font-mono font-bold text-gray-400 dark:text-gray-500">
                             Kode Surat Jalan: #{{ activeManifest.id }}
                         </p>
                     </div>
 
                     <!-- Ringkasan Isi Muatan Truk -->
                     <div class="space-y-2">
-                        <h3 class="font-extrabold text-gray-500 text-xs uppercase tracking-wider px-0.5">
+                        <h3 class="font-extrabold text-gray-500 dark:text-gray-400 text-xs uppercase tracking-wider px-0.5">
                             Daftar Muatan ({{ pengantaranData.length }} Resi)
                         </h3>
 
                         <div
                             v-for="(item, idx) in pengantaranData"
                             :key="item.id"
-                            class="bg-white rounded-2xl border border-gray-100 p-3.5 flex items-center justify-between gap-3"
+                            class="bg-white dark:bg-[#1B1E24] rounded-2xl border border-gray-100 dark:border-white/10 p-3.5 flex items-center justify-between gap-3"
                         >
                             <div class="flex items-center gap-2.5 min-w-0">
                                 <span class="w-7 h-7 rounded-xl bg-primary/10 text-primary text-xs font-black flex items-center justify-center shrink-0">
                                     {{ idx + 1 }}
                                 </span>
                                 <div class="min-w-0">
-                                    <p class="font-mono font-bold text-xs text-gray-900">{{ item.resi }}</p>
-                                    <p class="text-xs font-semibold text-gray-600 truncate">{{ item.penerima }} · {{ item.tujuan || item.titik }}</p>
+                                    <p class="font-mono font-bold text-xs text-gray-900 dark:text-white">{{ item.resi }}</p>
+                                    <p class="text-xs font-semibold text-gray-600 dark:text-gray-300 truncate">{{ item.penerima }} · {{ item.tujuan || item.titik }}</p>
                                 </div>
                             </div>
                             <span
                                 class="text-[11px] font-bold px-2.5 py-1 rounded-full shrink-0"
-                                :class="(item.kolis || []).every(k => k.physical_status === 'DI_GUDANG') ? 'bg-emerald-50 text-emerald-700' : 'bg-gray-100 text-gray-700'"
+                                :class="(item.kolis || []).every(k => k.physical_status === 'DI_GUDANG') ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-gray-100 dark:bg-white/10 text-gray-700 dark:text-gray-300'"
                             >
                                 {{ (item.kolis || []).filter(k => k.physical_status === 'DI_GUDANG').length }}/{{ item.koli }} Koli
                             </span>
@@ -1235,18 +1272,18 @@ onUnmounted(() => {
             <template v-else>
             <!-- Progress Summary Sticky -->
             <div class="relative z-40 transition-all duration-300" :class="[!isReordering ? 'sticky top-[35px]' : '', (isSticky && !isReordering) ? 'px-0 pt-0' : 'px-4 -mt-4']">
-                <div class="bg-white/95 shadow-lg flex justify-between items-center border border-gray-100 backdrop-blur-xl transition-all duration-300" :class="(isSticky && !isReordering) ? 'rounded-none py-2 px-3 shadow-sm' : 'rounded-2xl py-3 px-3'">
-                    <div class="flex-1 border-r border-gray-100 transition-all duration-300" :class="isSticky ? 'flex justify-center items-center gap-1.5' : 'text-center'">
-                        <p class="font-bold text-gray-400 uppercase tracking-widest transition-all duration-300 text-[9px] mb-0.5">Titik</p>
-                        <p class="font-black text-gray-800 transition-all duration-300" :class="isSticky ? 'text-sm' : 'text-lg'">{{ pengantaranData.length }}</p>
+                <div class="bg-white/95 dark:bg-[#1B1E24]/95 shadow-lg flex justify-between items-center border border-gray-100 dark:border-white/10 backdrop-blur-xl transition-all duration-300" :class="(isSticky && !isReordering) ? 'rounded-none py-2 px-3 shadow-sm' : 'rounded-2xl py-3 px-3'">
+                    <div class="flex-1 border-r border-gray-100 dark:border-white/10 transition-all duration-300" :class="isSticky ? 'flex justify-center items-center gap-1.5' : 'text-center'">
+                        <p class="font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest transition-all duration-300 text-[9px] mb-0.5">Titik</p>
+                        <p class="font-black text-gray-800 dark:text-white transition-all duration-300" :class="isSticky ? 'text-sm' : 'text-lg'">{{ pengantaranData.length }}</p>
                     </div>
-                    <div class="flex-1 border-r border-gray-100 transition-all duration-300" :class="isSticky ? 'flex justify-center items-center gap-1.5' : 'text-center'">
-                        <p class="font-bold text-gray-400 uppercase tracking-widest transition-all duration-300 text-[9px] mb-0.5">Koli</p>
-                        <p class="font-black text-gray-800 transition-all duration-300" :class="isSticky ? 'text-sm' : 'text-lg'">{{ pengantaranData.reduce((acc, curr) => acc + curr.koli, 0) }}</p>
+                    <div class="flex-1 border-r border-gray-100 dark:border-white/10 transition-all duration-300" :class="isSticky ? 'flex justify-center items-center gap-1.5' : 'text-center'">
+                        <p class="font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest transition-all duration-300 text-[9px] mb-0.5">Koli</p>
+                        <p class="font-black text-gray-800 dark:text-white transition-all duration-300" :class="isSticky ? 'text-sm' : 'text-lg'">{{ pengantaranData.reduce((acc, curr) => acc + curr.koli, 0) }}</p>
                     </div>
                     <div class="flex-1 transition-all duration-300" :class="isSticky ? 'flex justify-center items-center gap-1.5' : 'text-center'">
-                        <p class="font-bold text-gray-400 uppercase tracking-widest transition-all duration-300 text-[9px] mb-0.5">Selesai</p>
-                        <p class="font-black text-emerald-600 transition-all duration-300" :class="isSticky ? 'text-sm' : 'text-lg'">{{ pengantaranData.filter(i => i.selesai).length }} <span class="text-gray-300 transition-all duration-300 text-xs">/ {{ pengantaranData.length }}</span></p>
+                        <p class="font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest transition-all duration-300 text-[9px] mb-0.5">Selesai</p>
+                        <p class="font-black text-emerald-600 dark:text-emerald-400 transition-all duration-300" :class="isSticky ? 'text-sm' : 'text-lg'">{{ pengantaranData.filter(i => i.selesai).length }} <span class="text-gray-300 dark:text-gray-600 transition-all duration-300 text-xs">/ {{ pengantaranData.length }}</span></p>
                     </div>
                 </div>
             </div>
@@ -1255,13 +1292,13 @@ onUnmounted(() => {
         <div class="px-4 pt-4 pb-4 space-y-3.5">
             <div
                 class="flex items-center justify-between transition-all duration-300 z-30"
-                :class="isReordering ? 'sticky top-[35px] bg-[#f8f9fc]/95 backdrop-blur-xl py-3 px-4 -mx-4 shadow-sm border-b border-gray-200/60 rounded-b-xl mb-3' : 'px-0.5'"
+                :class="isReordering ? 'sticky top-[35px] bg-[#f8f9fc]/95 dark:bg-[#0F1115]/95 backdrop-blur-xl py-3 px-4 -mx-4 shadow-sm border-b border-gray-200/60 dark:border-white/10 rounded-b-xl mb-3' : 'px-0.5'"
             >
-                <h3 class="font-extrabold text-gray-500 text-xs uppercase tracking-wider">Daftar Pengantaran</h3>
+                <h3 class="font-extrabold text-gray-500 dark:text-gray-400 text-xs uppercase tracking-wider">Daftar Pengantaran</h3>
                 <button
                     @click="toggleReordering"
                     class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all"
-                    :class="isReordering ? 'bg-primary text-white shadow-sm' : 'bg-white text-gray-700 border border-gray-200 hover:bg-gray-50'"
+                    :class="isReordering ? 'bg-primary text-white shadow-sm' : 'bg-white dark:bg-[#1B1E24] text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-white/10 hover:bg-gray-50 dark:hover:bg-[#23272F]'"
                 >
                     <i :class="isReordering ? 'ri-check-line' : 'ri-list-settings-line'"></i>
                     <span>{{ isReordering ? 'Selesai Atur' : 'Atur Rute' }}</span>
@@ -1273,7 +1310,7 @@ onUnmounted(() => {
                 <div
                     v-for="(element, index) in pengantaranData"
                     :key="element.id"
-                    class="bg-white rounded-2xl shadow-sm border border-gray-100 transition-all duration-300"
+                    class="bg-white dark:bg-[#1B1E24] rounded-2xl shadow-sm border border-gray-100 dark:border-white/10 transition-all duration-300"
                     :class="[
                         element.selesai ? 'opacity-75' : '',
                         isReordering ? 'p-3' : 'p-4 space-y-3'
@@ -1282,23 +1319,23 @@ onUnmounted(() => {
                     <!-- Compact Mode saat Atur Rute -->
                     <div v-if="isReordering" class="flex justify-between items-center gap-2">
                         <div class="flex items-center gap-2.5 min-w-0">
-                            <span class="w-6 h-6 rounded-lg flex items-center justify-center text-[10px] font-black bg-gray-100 text-gray-600 shrink-0">
+                            <span class="w-6 h-6 rounded-lg flex items-center justify-center text-[10px] font-black bg-gray-100 dark:bg-white/10 text-gray-600 dark:text-gray-300 shrink-0">
                                 {{ index + 1 }}
                             </span>
                             <div class="min-w-0">
-                                <h4 class="font-extrabold text-gray-800 text-xs leading-tight truncate">{{ element.penerima }}</h4>
-                                <p class="text-[11px] text-gray-400 mt-0.5 truncate">{{ element.alamat }}</p>
+                                <h4 class="font-extrabold text-gray-800 dark:text-white text-xs leading-tight truncate">{{ element.penerima }}</h4>
+                                <p class="text-[11px] text-gray-400 dark:text-gray-500 mt-0.5 truncate">{{ element.alamat }}</p>
                             </div>
                         </div>
 
                         <div class="flex items-center gap-1 shrink-0">
-                            <div class="drag-handle touch-none p-1.5 text-gray-400 hover:text-primary cursor-grab active:cursor-grabbing bg-gray-50 rounded-lg">
+                            <div class="drag-handle touch-none p-1.5 text-gray-400 hover:text-primary cursor-grab active:cursor-grabbing bg-gray-50 dark:bg-[#23272F] rounded-lg">
                                 <i class="ri-draggable text-lg"></i>
                             </div>
-                            <button @click="moveUp(index)" :disabled="index === 0" class="w-8 h-8 flex items-center justify-center bg-gray-50 text-gray-500 rounded-lg disabled:opacity-30 active:scale-95 transition-all">
+                            <button @click="moveUp(index)" :disabled="index === 0" class="w-8 h-8 flex items-center justify-center bg-gray-50 dark:bg-[#23272F] text-gray-500 dark:text-gray-300 rounded-lg disabled:opacity-30 active:scale-95 transition-all">
                                 <i class="ri-arrow-up-s-line text-lg"></i>
                             </button>
-                            <button @click="moveDown(index)" :disabled="index === pengantaranData.length - 1" class="w-8 h-8 flex items-center justify-center bg-gray-50 text-gray-500 rounded-lg disabled:opacity-30 active:scale-95 transition-all">
+                            <button @click="moveDown(index)" :disabled="index === pengantaranData.length - 1" class="w-8 h-8 flex items-center justify-center bg-gray-50 dark:bg-[#23272F] text-gray-500 dark:text-gray-300 rounded-lg disabled:opacity-30 active:scale-95 transition-all">
                                 <i class="ri-arrow-down-s-line text-lg"></i>
                             </button>
                         </div>
@@ -1311,19 +1348,19 @@ onUnmounted(() => {
                             <div class="flex items-start gap-2.5 min-w-0">
                                 <span
                                     class="w-7 h-7 rounded-xl flex items-center justify-center text-xs font-black shrink-0 mt-0.5"
-                                    :class="element.selesai ? 'bg-emerald-50 text-emerald-600' : 'bg-primary/10 text-primary'"
+                                    :class="element.selesai ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'bg-primary/10 text-primary'"
                                 >
                                     <i v-if="element.selesai" class="ri-check-line"></i>
                                     <template v-else>{{ index + 1 }}</template>
                                 </span>
                                 <div class="min-w-0">
                                     <div class="flex items-center gap-1.5 flex-wrap">
-                                        <span class="text-[11px] font-mono font-bold text-gray-400">{{ element.resi }}</span>
-                                        <span v-if="element.isCod" class="text-[10px] font-black text-red-600 bg-red-50 px-1.5 py-0.5 rounded-md border border-red-200">COD</span>
-                                        <span v-if="element.selesai" class="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded-md">Selesai</span>
+                                        <span class="text-[11px] font-mono font-bold text-gray-400 dark:text-gray-500">{{ element.resi }}</span>
+                                        <span v-if="element.isCod" class="text-[10px] font-black text-red-600 dark:text-red-300 bg-red-50 dark:bg-red-500/15 px-1.5 py-0.5 rounded-md border border-red-200 dark:border-red-500/30">COD</span>
+                                        <span v-if="element.selesai" class="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-500/15 px-1.5 py-0.5 rounded-md">Selesai</span>
                                     </div>
-                                    <h4 class="font-extrabold text-gray-900 text-sm leading-snug mt-0.5">{{ element.penerima }}</h4>
-                                    <p class="text-xs text-gray-500 mt-1 flex items-start gap-1.5 leading-relaxed">
+                                    <h4 class="font-extrabold text-gray-900 dark:text-white text-sm leading-snug mt-0.5">{{ element.penerima }}</h4>
+                                    <p class="text-xs text-gray-500 dark:text-gray-400 mt-1 flex items-start gap-1.5 leading-relaxed">
                                         <i class="ri-map-pin-2-fill text-primary text-sm shrink-0 mt-0.5"></i>
                                         <span>{{ element.alamat }}</span>
                                     </p>
@@ -1332,17 +1369,17 @@ onUnmounted(() => {
                         </div>
 
                         <!-- Ringkasan Koli & Tagihan -->
-                        <div class="bg-gray-50/80 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs">
-                            <div class="flex items-center gap-1.5 font-bold text-gray-700 min-w-0">
+                        <div class="bg-gray-50/80 dark:bg-[#23272F] rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                            <div class="flex items-center gap-1.5 font-bold text-gray-700 dark:text-gray-200 min-w-0">
                                 <i class="ri-box-3-fill text-primary shrink-0"></i>
                                 <span>{{ element.koli }} Koli</span>
-                                <span v-if="element.deskripsi" class="text-gray-400 font-medium truncate">· {{ element.deskripsi }}</span>
+                                <span v-if="element.deskripsi" class="text-gray-400 dark:text-gray-500 font-medium truncate">· {{ element.deskripsi }}</span>
                             </div>
 
-                            <span v-if="element.isCod" class="font-black text-red-600 text-xs shrink-0">
+                            <span v-if="element.isCod" class="font-black text-red-600 dark:text-red-400 text-xs shrink-0">
                                 {{ formatRupiah(element.tagihanCod) }}
                             </span>
-                            <span v-else class="text-[11px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-lg shrink-0">
+                            <span v-else class="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/15 px-2 py-0.5 rounded-lg shrink-0">
                                 Lunas
                             </span>
                         </div>
@@ -1353,7 +1390,7 @@ onUnmounted(() => {
                                 :href="getMapsLink(element)"
                                 target="_blank"
                                 @click.stop
-                                class="w-10 h-10 rounded-xl bg-gray-50 hover:bg-gray-100 text-primary border border-gray-200 flex items-center justify-center shrink-0 transition active:scale-95"
+                                class="w-10 h-10 rounded-xl bg-gray-50 dark:bg-[#23272F] hover:bg-gray-100 dark:hover:bg-[#2C313B] text-primary border border-gray-200 dark:border-white/10 flex items-center justify-center shrink-0 transition active:scale-95"
                                 title="Buka Petunjuk Arah Google Maps"
                             >
                                 <i class="ri-navigation-fill text-base"></i>
@@ -1364,7 +1401,7 @@ onUnmounted(() => {
                                 :href="getWaLink(element)"
                                 target="_blank"
                                 @click.stop
-                                class="w-10 h-10 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-600 border border-emerald-200 flex items-center justify-center shrink-0 transition active:scale-95"
+                                class="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/30 flex items-center justify-center shrink-0 transition active:scale-95"
                                 title="Hubungi WhatsApp Penerima"
                             >
                                 <i class="ri-whatsapp-line text-base"></i>
@@ -1374,7 +1411,7 @@ onUnmounted(() => {
                                 @click="bukaModal(element)"
                                 :disabled="element.selesai"
                                 class="flex-1 h-10 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
-                                :class="element.selesai ? 'bg-gray-100 text-gray-400 border border-gray-200 cursor-not-allowed' : 'bg-primary hover:bg-primaryDark text-white shadow-sm shadow-primary/20'"
+                                :class="element.selesai ? 'bg-gray-100 dark:bg-white/5 text-gray-400 dark:text-gray-500 border border-gray-200 dark:border-white/10 cursor-not-allowed' : 'bg-primary hover:bg-primaryDark text-white shadow-sm shadow-primary/20'"
                             >
                                 <i :class="element.selesai ? 'ri-checkbox-circle-fill text-emerald-500' : 'ri-camera-lens-fill'" class="text-sm"></i>
                                 <span>{{ element.selesai ? 'Selesai Diantar' : 'Scan Bukti Antar' }}</span>
@@ -1389,28 +1426,28 @@ onUnmounted(() => {
 
         <!-- Modal POD -->
         <Transition name="fade">
-            <div v-if="isModalOpen" class="fixed inset-0 z-50 bg-[#f8f9fc] flex flex-col max-w-md mx-auto shadow-2xl pt-[35px] pb-[40px]">
+            <div v-if="isModalOpen" class="fixed inset-0 z-50 bg-[#f8f9fc] dark:bg-[#0F1115] flex flex-col max-w-md mx-auto shadow-2xl pt-[35px] pb-[40px]">
                 <!-- Header -->
-                <div class="px-3 py-2.5 bg-white border-b border-gray-100 flex items-center gap-2.5 sticky top-0 z-20">
-                    <button @click="isModalOpen = false" class="w-7 h-7 flex items-center justify-center bg-gray-50 rounded text-gray-600 hover:bg-gray-100 active:scale-95 transition-all">
+                <div class="px-3 py-2.5 bg-white dark:bg-[#1B1E24] border-b border-gray-100 dark:border-white/10 flex items-center gap-2.5 sticky top-0 z-20">
+                    <button @click="isModalOpen = false" class="w-7 h-7 flex items-center justify-center bg-gray-50 dark:bg-[#23272F] rounded text-gray-600 dark:text-gray-200 hover:bg-gray-100 active:scale-95 transition-all">
                         <i class="ri-arrow-left-line text-lg"></i>
                     </button>
                     <div>
-                        <h3 class="font-black text-gray-800 text-sm leading-none">Detail Pengantaran</h3>
+                        <h3 class="font-black text-gray-800 dark:text-white text-sm leading-none">Detail Pengantaran</h3>
                         <p class="text-[9px] font-bold text-primary tracking-widest uppercase mt-0.5">{{ selectedAntaran?.resi }}</p>
                     </div>
                 </div>
 
                 <div class="flex-1 overflow-y-auto pb-20">
                     <!-- Informasi Penerima & Aksi -->
-                    <div class="bg-white px-3 py-2.5 mb-1.5 border-b border-gray-100">
+                    <div class="bg-white dark:bg-[#1B1E24] px-3 py-2.5 mb-1.5 border-b border-gray-100 dark:border-white/10">
                         <div class="flex items-start gap-2.5">
                             <div class="w-8 h-8 rounded bg-primary/10 flex items-center justify-center text-primary shrink-0">
                                 <i class="ri-user-location-fill text-lg"></i>
                             </div>
                             <div class="min-w-0">
-                                <h4 class="font-extrabold text-gray-800 text-xs leading-tight truncate">{{ selectedAntaran?.penerima }}</h4>
-                                <p class="text-[10px] text-gray-500 mt-0.5 font-medium leading-snug line-clamp-2">{{ selectedAntaran?.alamatLengkap || selectedAntaran?.alamat }}</p>
+                                <h4 class="font-extrabold text-gray-800 dark:text-white text-xs leading-tight truncate">{{ selectedAntaran?.penerima }}</h4>
+                                <p class="text-[10px] text-gray-500 dark:text-gray-400 mt-0.5 font-medium leading-snug line-clamp-2">{{ selectedAntaran?.alamatLengkap || selectedAntaran?.alamat }}</p>
                             </div>
                         </div>
 
@@ -1567,10 +1604,14 @@ onUnmounted(() => {
                                 </div>
                             </div>
                         </div>
+                        <div v-if="podValidationError" class="p-3 rounded-xl bg-red-50 dark:bg-red-500/15 border border-red-200 dark:border-red-500/30 text-red-700 dark:text-red-300 text-xs font-semibold flex items-center gap-2">
+                            <i class="ri-error-warning-fill text-base shrink-0"></i>
+                            <span>{{ podValidationError }}</span>
+                        </div>
                     </div>
                 </div>
 
-                <div class="p-2.5 bg-white border-t border-gray-100 fixed left-0 right-0 z-20 max-w-md mx-auto flex gap-2 shadow-[0_-2px_10px_rgba(0,0,0,0.02)]" style="bottom: 40px;">
+                <div class="p-2.5 bg-white dark:bg-[#1B1E24] border-t border-gray-100 dark:border-white/10 fixed left-0 right-0 z-20 max-w-md mx-auto flex gap-2 shadow-[0_-2px_10px_rgba(0,0,0,0.02)]" style="bottom: 40px;">
                     <button v-if="!semuaKoliTervalidasi" @click="bukaModalKendala" class="w-10 flex-none bg-red-50 text-red-600 border border-red-100 rounded font-bold active:scale-95 transition-all flex items-center justify-center">
                         <i class="ri-error-warning-fill text-sm"></i>
                     </button>
@@ -1774,18 +1815,18 @@ onUnmounted(() => {
     <!-- Modal Input Kode Surat Jalan Manual -->
     <Teleport to="body">
         <div v-if="showManualManifestInput" class="fixed inset-0 z-[240] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" @click.self="showManualManifestInput = false">
-            <div class="bg-white w-full max-w-sm rounded-3xl p-5 shadow-2xl border border-gray-100">
+            <div class="bg-white dark:bg-[#1B1E24] w-full max-w-sm rounded-3xl p-5 shadow-2xl border border-gray-100 dark:border-white/10">
                 <div class="flex items-center justify-between mb-3">
                     <div class="flex items-center gap-2">
                         <div class="w-8 h-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center font-bold">
                             <i class="ri-keyboard-line"></i>
                         </div>
                         <div>
-                            <h4 class="font-extrabold text-sm text-gray-900">Masukkan Kode Surat Jalan</h4>
-                            <p class="text-[10px] text-gray-500">Contoh: SJ-001 atau 12</p>
+                            <h4 class="font-extrabold text-sm text-gray-900 dark:text-white">Masukkan Kode Surat Jalan</h4>
+                            <p class="text-[10px] text-gray-500 dark:text-gray-400">Contoh: SJ-001 atau 12</p>
                         </div>
                     </div>
-                    <button @click="showManualManifestInput = false" class="text-gray-400 hover:text-gray-600 p-1">
+                    <button @click="showManualManifestInput = false" class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 p-1">
                         <i class="ri-close-line text-lg"></i>
                     </button>
                 </div>
@@ -1795,12 +1836,12 @@ onUnmounted(() => {
                         v-model="manualManifestCode"
                         type="text"
                         placeholder="Ketik kode surat jalan..."
-                        class="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 text-sm font-mono focus:border-primary focus:ring-1 focus:ring-primary uppercase"
+                        class="w-full px-3.5 py-2.5 rounded-xl border border-gray-200 dark:border-white/15 bg-white dark:bg-[#121417] text-gray-900 dark:text-white text-sm font-mono focus:border-primary focus:ring-1 focus:ring-primary uppercase"
                         @keyup.enter="handleClaimManifest()"
                     />
                 </div>
 
-                <div v-if="claimManifestError" class="mt-2.5 p-2 rounded-lg bg-red-50 text-red-700 text-xs font-semibold flex items-center gap-1.5">
+                <div v-if="claimManifestError" class="mt-2.5 p-2 rounded-lg bg-red-50 dark:bg-red-500/15 text-red-700 dark:text-red-300 text-xs font-semibold flex items-center gap-1.5">
                     <i class="ri-error-warning-fill"></i>
                     <span>{{ claimManifestError }}</span>
                 </div>
@@ -1809,7 +1850,7 @@ onUnmounted(() => {
                     <button
                         type="button"
                         @click="showManualManifestInput = false"
-                        class="flex-1 py-2.5 rounded-xl border border-gray-200 text-xs font-bold text-gray-600 hover:bg-gray-50"
+                        class="flex-1 py-2.5 rounded-xl border border-gray-200 dark:border-white/15 text-xs font-bold text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5"
                     >
                         Batal
                     </button>
@@ -1830,28 +1871,28 @@ onUnmounted(() => {
     <!-- Modal Konfirmasi Ambil Alih Tugas (Reassignment) -->
     <Teleport to="body">
         <div v-if="reassignModal.show" class="fixed inset-0 z-[250] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 animate-fadeIn">
-            <div class="bg-white w-full max-w-sm rounded-3xl p-5 shadow-2xl border border-gray-100">
-                <div class="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center text-2xl mx-auto mb-3 shadow-inner">
+            <div class="bg-white dark:bg-[#1B1E24] w-full max-w-sm rounded-3xl p-5 shadow-2xl border border-gray-100 dark:border-white/10">
+                <div class="w-12 h-12 rounded-2xl bg-amber-100 dark:bg-amber-500/15 text-amber-700 dark:text-amber-400 flex items-center justify-center text-2xl mx-auto mb-3 shadow-inner">
                     <i class="ri-alert-fill"></i>
                 </div>
-                <h4 class="font-black text-center text-base text-gray-900 leading-tight">
+                <h4 class="font-black text-center text-base text-gray-900 dark:text-white leading-tight">
                     Konfirmasi Pengalihan Tugas
                 </h4>
-                <p class="text-xs text-gray-500 text-center mt-2 leading-relaxed">
+                <p class="text-xs text-gray-500 dark:text-gray-400 text-center mt-2 leading-relaxed">
                     Surat jalan ini sebelumnya telah dijadwalkan untuk:
                 </p>
-                <div class="mt-2.5 p-3 rounded-2xl bg-gray-50 border border-gray-200 text-center">
-                    <p class="text-xs font-black text-gray-900">{{ reassignModal.driverName }}</p>
-                    <p class="text-[11px] font-semibold text-gray-500 mt-0.5"><i class="ri-truck-line text-gray-400"></i> {{ reassignModal.vehicleName }}</p>
+                <div class="mt-2.5 p-3 rounded-2xl bg-gray-50 dark:bg-[#121417] border border-gray-200 dark:border-white/10 text-center">
+                    <p class="text-xs font-black text-gray-900 dark:text-white">{{ reassignModal.driverName }}</p>
+                    <p class="text-[11px] font-semibold text-gray-500 dark:text-gray-400 mt-0.5"><i class="ri-truck-line text-gray-400"></i> {{ reassignModal.vehicleName }}</p>
                 </div>
-                <p class="text-[11px] text-amber-800 bg-amber-50 p-2.5 rounded-xl border border-amber-200 mt-3 text-center leading-snug font-medium">
+                <p class="text-[11px] text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-500/15 p-2.5 rounded-xl border border-amber-200 dark:border-amber-500/30 mt-3 text-center leading-snug font-medium">
                     Apakah Anda supir pengganti resmi yang akan mengambil alih muatan ini?
                 </p>
                 <div class="mt-4 flex gap-2">
                     <button
                         type="button"
                         @click="reassignModal.show = false"
-                        class="flex-1 py-2.5 rounded-xl border border-gray-200 text-xs font-bold text-gray-600 hover:bg-gray-50 active:scale-95 transition cursor-pointer"
+                        class="flex-1 py-2.5 rounded-xl border border-gray-200 dark:border-white/15 text-xs font-bold text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5 active:scale-95 transition cursor-pointer"
                     >
                         Batal
                     </button>
@@ -1919,15 +1960,15 @@ onUnmounted(() => {
         leave-to-class="opacity-0 scale-95"
     >
         <div v-if="partnershipNotification" class="fixed inset-0 z-[9999] flex items-center justify-center p-5 bg-black/70 backdrop-blur-sm">
-            <div class="bg-white rounded-3xl p-6 max-w-sm w-full text-center shadow-2xl border border-gray-100 ring-1 ring-black/5">
+            <div class="bg-white dark:bg-[#1B1E24] rounded-3xl p-6 max-w-sm w-full text-center shadow-2xl border border-gray-100 dark:border-white/10">
                 <div 
                     class="w-16 h-16 rounded-2xl mx-auto flex items-center justify-center text-3xl mb-4 shadow-lg"
                     :class="partnershipNotification.status === 'ACTIVE' ? 'bg-emerald-500 text-white shadow-emerald-500/30' : (partnershipNotification.status === 'REJECTED' ? 'bg-rose-500 text-white shadow-rose-500/30' : 'bg-amber-500 text-white shadow-amber-500/30')"
                 >
                     <i :class="partnershipNotification.status === 'ACTIVE' ? 'ri-checkbox-circle-fill' : (partnershipNotification.status === 'REJECTED' ? 'ri-close-circle-fill' : 'ri-pause-circle-fill')"></i>
                 </div>
-                <h3 class="text-lg font-black text-gray-900 mb-1.5">{{ partnershipNotification.title }}</h3>
-                <p class="text-xs text-gray-600 leading-relaxed mb-6">{{ partnershipNotification.message }}</p>
+                <h3 class="text-lg font-black text-gray-900 dark:text-white mb-1.5">{{ partnershipNotification.title }}</h3>
+                <p class="text-xs text-gray-600 dark:text-gray-300 leading-relaxed mb-6">{{ partnershipNotification.message }}</p>
                 <button 
                     @click="partnershipNotification = null" 
                     type="button" 
@@ -1937,6 +1978,27 @@ onUnmounted(() => {
                     {{ partnershipNotification.status === 'ACTIVE' ? 'Siap Bekerja' : 'Tutup' }}
                 </button>
             </div>
+        </div>
+    </Transition>
+
+    <!-- Native Toast Notification -->
+    <Transition
+        enter-active-class="transition duration-250 ease-out"
+        enter-from-class="opacity-0 -translate-y-4"
+        enter-to-class="opacity-100 translate-y-0"
+        leave-active-class="transition duration-200 ease-in"
+        leave-from-class="opacity-100 translate-y-0"
+        leave-to-class="opacity-0 -translate-y-4"
+    >
+        <div
+            v-if="nativeToast"
+            class="fixed top-12 left-4 right-4 max-w-md mx-auto z-[9999] p-3.5 rounded-2xl shadow-xl flex items-center gap-2.5 border text-xs font-bold text-white"
+            :class="nativeToast.type === 'error'
+                ? 'bg-red-600 border-red-400'
+                : (nativeToast.type === 'success' ? 'bg-emerald-600 border-emerald-400' : 'bg-gray-900 border-white/15')"
+        >
+            <i :class="nativeToast.type === 'error' ? 'ri-error-warning-fill text-lg shrink-0' : (nativeToast.type === 'success' ? 'ri-checkbox-circle-fill text-lg shrink-0' : 'ri-information-fill text-lg shrink-0')"></i>
+            <span class="flex-1 leading-snug">{{ nativeToast.text }}</span>
         </div>
     </Transition>
 </template>

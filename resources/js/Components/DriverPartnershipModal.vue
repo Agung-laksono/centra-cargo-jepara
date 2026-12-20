@@ -2,6 +2,7 @@
 import { ref, watch } from 'vue';
 import axios from 'axios';
 import { useDriverPartnershipSync } from '@/Composables/useDriverPartnershipSync';
+import { useBackHandler } from '@/Composables/useDriverBackHandler';
 import BarcodeScanner from '@/Components/BarcodeScanner.vue';
 import { BarcodeScanner as NativeBarcodeScanner, BarcodeFormat } from '@capacitor-mlkit/barcode-scanning';
 import { Capacitor } from '@capacitor/core';
@@ -14,6 +15,7 @@ const props = defineProps({
 });
 
 const emit = defineEmits(['close']);
+useBackHandler(() => props.show, () => emit('close'));
 
 const {
     partnerships,
@@ -24,6 +26,9 @@ const {
 } = useDriverPartnershipSync();
 
 const isHandshakeScannerOpen = ref(false);
+useBackHandler(isHandshakeScannerOpen, () => {
+    isHandshakeScannerOpen.value = false;
+});
 const showManualInput = ref(false);
 const manualTokenInput = ref('');
 const isSubmittingHandshake = ref(false);
@@ -100,7 +105,7 @@ const openHandshakeScanner = async () => {
             if (perm.camera !== 'granted') {
                 const req = await NativeBarcodeScanner.requestPermissions();
                 if (req.camera !== 'granted' && req.camera !== 'limited') {
-                    alert('Izin kamera ditolak. Harap izinkan akses kamera di pengaturan HP.');
+                    handshakeMsg.value = { type: 'error', text: 'Izin kamera ditolak. Harap izinkan akses kamera di pengaturan HP.' };
                     return;
                 }
             }

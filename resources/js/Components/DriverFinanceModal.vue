@@ -1,6 +1,7 @@
 <script setup>
 import { ref, watch } from 'vue';
 import axios from 'axios';
+import { useBackHandler } from '@/Composables/useDriverBackHandler';
 
 const props = defineProps({
     show: {
@@ -10,6 +11,7 @@ const props = defineProps({
 });
 
 const emit = defineEmits(['close']);
+useBackHandler(() => props.show, () => emit('close'));
 
 const isLoading = ref(false);
 const activeTab = ref('unsettled'); // 'unsettled' | 'settled'

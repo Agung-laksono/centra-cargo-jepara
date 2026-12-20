@@ -2,6 +2,16 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Native mobile WebView feel: no blue tap flash, no browser pull-to-refresh */
+html, body {
+    overscroll-behavior-y: contain;
+    -webkit-tap-highlight-color: transparent;
+}
+
+button, a, input, select, textarea, label {
+    -webkit-tap-highlight-color: transparent;
+}
+
 /* Prevent long-press context menu and text selection in Capacitor App */
 body {
     -webkit-touch-callout: none;
