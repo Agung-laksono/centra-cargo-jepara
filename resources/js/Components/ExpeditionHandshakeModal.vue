@@ -1,12 +1,23 @@
 <script setup>
 import { ref, computed, watch, onBeforeUnmount } from 'vue';
-import { usePage } from '@inertiajs/vue3';
+import { router, usePage } from '@inertiajs/vue3';
 import axios from 'axios';
 import { useEcho } from '@/Composables/useEcho';
 
 const page = usePage();
-const { getEcho } = useEcho();
+const { getEcho, connectionState } = useEcho();
 let echoChannel = null;
+let boundEchoListeners = [];
+let pollTimer = null;
+let visibilityHandler = null;
+let focusHandler = null;
+let isPollingRequest = false;
+let feedbackTimer = null;
+const recentlyNotifiedKeys = new Map();
+let knownPendingRequestIds = new Set();
+let hasLoadedRequestsOnce = false;
+let knownPendingIndependentIds = new Set();
+let hasLoadedIndependentOnce = false;
 
 const props = defineProps({
     show: { type: Boolean, default: false },
@@ -41,41 +52,113 @@ const searchQuery = ref('');
 const updatingDriverId = ref(null);
 const previewPhoto = ref(null);
 
-const fetchQrData = async () => {
+const showTimedFeedback = (msg, durationMs = 5000) => {
+    clearTimeout(feedbackTimer);
+    feedbackMsg.value = msg;
+    if (durationMs > 0) {
+        feedbackTimer = setTimeout(() => {
+            if (feedbackMsg.value?.text === msg.text) {
+                feedbackMsg.value = null;
+            }
+        }, durationMs);
+    }
+};
+
+const markRecentlyNotified = (key) => {
+    recentlyNotifiedKeys.set(key, Date.now());
+};
+
+const wasRecentlyNotified = (key) => {
+    const ts = recentlyNotifiedKeys.get(key);
+    if (!ts) return false;
+    if (Date.now() - ts > 15000) {
+        recentlyNotifiedKeys.delete(key);
+        return false;
+    }
+    return true;
+};
+
+const syncAuthBadge = () => {
+    router.reload({
+        only: ['auth'],
+        preserveScroll: true,
+        preserveState: true,
+    });
+};
+
+const fetchQrData = async ({ silent = false } = {}) => {
     try {
-        isLoading.value = true;
+        if (!silent) {
+            isLoading.value = true;
+        }
         const res = await axios.get('/api/expedition/handshake-qr', {
             params: { expedition_id: props.expeditionId }
         });
         if (res.data && res.data.expedition) {
             expeditionData.value = res.data.expedition;
             if (res.data.stats) {
-                stats.value = res.data.stats;
+                stats.value = {
+                    ...stats.value,
+                    ...res.data.stats,
+                };
             }
         }
     } catch (e) {
         console.warn('Gagal memuat QR Kemitraan ekspedisi:', e);
     } finally {
-        isLoading.value = false;
+        if (!silent) {
+            isLoading.value = false;
+        }
     }
 };
 
-const fetchRequests = async () => {
+const fetchRequests = async ({ silent = false, detectNew = false } = {}) => {
     try {
-        isLoadingRequests.value = true;
+        if (!silent) {
+            isLoadingRequests.value = true;
+        }
         const res = await axios.get('/api/expedition/partner-requests', {
             params: { expedition_id: props.expeditionId }
         });
         if (res.data && res.data.requests) {
-            driverRequests.value = res.data.requests;
+            const nextList = res.data.requests;
+            const nextPending = nextList.filter((r) => r.status === 'PENDING');
+            const nextPendingIds = new Set(nextPending.map((r) => Number(r.id)));
+
+            if (detectNew && hasLoadedRequestsOnce) {
+                const newlyArrived = nextPending.filter(
+                    (r) => !knownPendingRequestIds.has(Number(r.id)) && !wasRecentlyNotified(`req:${r.id}`)
+                );
+                if (newlyArrived.length > 0) {
+                    const latest = newlyArrived[0];
+                    newlyArrived.forEach((r) => markRecentlyNotified(`req:${r.id}`));
+                    if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
+                    showTimedFeedback({
+                        type: 'success',
+                        text: newlyArrived.length === 1
+                            ? `🔔 Permohonan Kemitraan Baru dari ${latest.name || 'Supir'} (${latest.vehicle_name || 'Armada'})!`
+                            : `🔔 ${newlyArrived.length} Permohonan Kemitraan Baru masuk!`,
+                    }, 6000);
+                    syncAuthBadge();
+                }
+            }
+
+            knownPendingRequestIds = nextPendingIds;
+            hasLoadedRequestsOnce = true;
+            driverRequests.value = nextList;
             if (res.data.stats) {
-                stats.value = res.data.stats;
+                stats.value = {
+                    ...stats.value,
+                    ...res.data.stats,
+                };
             }
         }
     } catch (e) {
         console.warn('Gagal memuat daftar permohonan supir:', e);
     } finally {
-        isLoadingRequests.value = false;
+        if (!silent) {
+            isLoadingRequests.value = false;
+        }
     }
 };
 
@@ -87,13 +170,39 @@ const independentFilterStatus = ref('ALL'); // 'ALL', 'PENDING', 'VERIFIED', 'RE
 const independentSearchQuery = ref('');
 const updatingIndependentId = ref(null);
 
-const fetchIndependentDrivers = async () => {
+const fetchIndependentDrivers = async ({ silent = false, detectNew = false } = {}) => {
     if (!isSuperAdminMode.value) return;
     try {
-        isLoadingIndependent.value = true;
+        if (!silent) {
+            isLoadingIndependent.value = true;
+        }
         const res = await axios.get('/api/super-admin/independent-drivers');
         if (res.data?.drivers) {
-            independentDrivers.value = res.data.drivers;
+            const nextList = res.data.drivers;
+            const nextPending = nextList.filter((d) => d.kyc_status === 'PENDING');
+            const nextPendingIds = new Set(nextPending.map((d) => Number(d.id)));
+
+            if (detectNew && hasLoadedIndependentOnce) {
+                const newlyArrived = nextPending.filter(
+                    (d) => !knownPendingIndependentIds.has(Number(d.id)) && !wasRecentlyNotified(`ind:${d.id}`)
+                );
+                if (newlyArrived.length > 0) {
+                    const latest = newlyArrived[0];
+                    newlyArrived.forEach((d) => markRecentlyNotified(`ind:${d.id}`));
+                    if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
+                    showTimedFeedback({
+                        type: 'success',
+                        text: newlyArrived.length === 1
+                            ? `🔔 Pendaftar Supir Independen Baru: ${latest.name || 'Supir'} (${latest.vehicle_name || 'Armada'})!`
+                            : `🔔 ${newlyArrived.length} Pendaftar Supir Independen Baru!`,
+                    }, 6000);
+                    syncAuthBadge();
+                }
+            }
+
+            knownPendingIndependentIds = nextPendingIds;
+            hasLoadedIndependentOnce = true;
+            independentDrivers.value = nextList;
             if (res.data.stats) {
                 independentStats.value = res.data.stats;
             }
@@ -101,7 +210,9 @@ const fetchIndependentDrivers = async () => {
     } catch (e) {
         console.warn('Gagal memuat daftar supir independen:', e);
     } finally {
-        isLoadingIndependent.value = false;
+        if (!silent) {
+            isLoadingIndependent.value = false;
+        }
     }
 };
 
@@ -113,15 +224,15 @@ const handleUpdateIndependentStatus = async (driverId, newStatus) => {
         });
 
         if (res.data?.status === 'success') {
-            feedbackMsg.value = { type: 'success', text: res.data.message };
-            await fetchIndependentDrivers();
-            setTimeout(() => { feedbackMsg.value = null; }, 4000);
+            showTimedFeedback({ type: 'success', text: res.data.message }, 4000);
+            await fetchIndependentDrivers({ silent: true });
+            syncAuthBadge();
         }
     } catch (e) {
-        feedbackMsg.value = {
+        showTimedFeedback({
             type: 'error',
             text: e.response?.data?.message || 'Gagal memperbarui status verifikasi supir.',
-        };
+        }, 5000);
     } finally {
         updatingIndependentId.value = null;
     }
@@ -147,12 +258,53 @@ const filteredIndependentDrivers = computed(() => {
     return list;
 });
 
-const loadAllData = async () => {
+const loadAllData = async ({ silent = false } = {}) => {
     await Promise.all([
-        fetchQrData(),
-        fetchRequests(),
-        isSuperAdminMode.value ? fetchIndependentDrivers() : Promise.resolve(),
+        fetchQrData({ silent }),
+        fetchRequests({ silent }),
+        isSuperAdminMode.value ? fetchIndependentDrivers({ silent }) : Promise.resolve(),
     ]);
+};
+
+const refreshModalDataSilently = async (detectNew = true) => {
+    if (!props.show || isPollingRequest) return;
+    isPollingRequest = true;
+    try {
+        await Promise.all([
+            fetchRequests({ silent: true, detectNew }),
+            fetchQrData({ silent: true }),
+            isSuperAdminMode.value ? fetchIndependentDrivers({ silent: true, detectNew }) : Promise.resolve(),
+        ]);
+    } finally {
+        isPollingRequest = false;
+    }
+};
+
+const stopPolling = () => {
+    if (pollTimer) {
+        clearTimeout(pollTimer);
+        pollTimer = null;
+    }
+};
+
+const scheduleNextPoll = () => {
+    stopPolling();
+    if (!props.show) return;
+
+    const intervalMs = connectionState.value === 'connected' ? 12000 : 3000;
+    pollTimer = setTimeout(async () => {
+        if (!props.show) return;
+        if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+            await refreshModalDataSilently(true);
+        }
+        scheduleNextPoll();
+    }, intervalMs);
+};
+
+const bindEchoEvent = (eventName, handler) => {
+    if (!echoChannel) return;
+    echoChannel.listen(eventName, handler);
+    boundEchoListeners.push({ eventName, handler });
 };
 
 const setupEchoListener = () => {
@@ -164,55 +316,109 @@ const setupEchoListener = () => {
     echoChannel = echo.channel(channelName);
 
     const handleNewRequest = (e) => {
+        const targetExpeditionId = props.expeditionId || expeditionData.value?.id;
+        if (targetExpeditionId && e?.expeditionId && Number(e.expeditionId) !== Number(targetExpeditionId)) {
+            return;
+        }
+
+        if (e?.partnershipId) {
+            markRecentlyNotified(`req:${e.partnershipId}`);
+        }
         if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
 
-        feedbackMsg.value = {
+        showTimedFeedback({
             type: 'success',
             text: `🔔 Permohonan Kemitraan Baru dari ${e.driverName || 'Supir'} (${e.vehicleName || 'Armada'})!`
-        };
-
-        fetchRequests();
-        fetchQrData();
-        setTimeout(() => {
-            if (feedbackMsg.value?.text?.includes('Permohonan Kemitraan Baru')) {
-                feedbackMsg.value = null;
-            }
         }, 6000);
+
+        refreshModalDataSilently(false);
+        syncAuthBadge();
+    };
+
+    const handlePartnershipUpdated = (e) => {
+        const targetExpeditionId = props.expeditionId || expeditionData.value?.id;
+        if (targetExpeditionId && e?.expeditionId && Number(e.expeditionId) !== Number(targetExpeditionId)) {
+            return;
+        }
+        refreshModalDataSilently(false);
+        syncAuthBadge();
+    };
+
+    const handleDriverStatusChanged = () => {
+        refreshModalDataSilently(false);
+        syncAuthBadge();
     };
 
     const handleNewIndependentDriver = (e) => {
+        if (e?.driverId) {
+            markRecentlyNotified(`ind:${e.driverId}`);
+        }
         if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
 
-        feedbackMsg.value = {
+        showTimedFeedback({
             type: 'success',
             text: `🔔 Pendaftar Supir Independen Baru: ${e.driverName || 'Supir'} (${e.vehicleName || 'Armada'})!`
-        };
-
-        fetchIndependentDrivers();
-        setTimeout(() => {
-            if (feedbackMsg.value?.text?.includes('Supir Independen Baru')) {
-                feedbackMsg.value = null;
-            }
         }, 6000);
+
+        fetchIndependentDrivers({ silent: true, detectNew: false });
+        syncAuthBadge();
     };
 
-    echoChannel.listen('.partnership.requested', handleNewRequest);
-    echoChannel.listen('partnership.requested', handleNewRequest);
+    bindEchoEvent('.partnership.requested', handleNewRequest);
+    bindEchoEvent('partnership.requested', handleNewRequest);
+    bindEchoEvent('.partnership.status_updated', handlePartnershipUpdated);
+    bindEchoEvent('partnership.status_updated', handlePartnershipUpdated);
+    bindEchoEvent('.driver.kyc_updated', handleDriverStatusChanged);
+    bindEchoEvent('driver.kyc_updated', handleDriverStatusChanged);
+    bindEchoEvent('.driver.block_updated', handleDriverStatusChanged);
+    bindEchoEvent('driver.block_updated', handleDriverStatusChanged);
+
     if (isSuperAdminMode.value) {
-        echoChannel.listen('.independent_driver.registered', handleNewIndependentDriver);
-        echoChannel.listen('independent_driver.registered', handleNewIndependentDriver);
+        bindEchoEvent('.independent_driver.registered', handleNewIndependentDriver);
+        bindEchoEvent('independent_driver.registered', handleNewIndependentDriver);
     }
 };
 
 const cleanupEchoListener = () => {
     if (echoChannel) {
-        try {
-            echoChannel.stopListening('.partnership.requested');
-            echoChannel.stopListening('partnership.requested');
-            echoChannel.stopListening('.independent_driver.registered');
-            echoChannel.stopListening('independent_driver.registered');
-        } catch (err) {}
+        for (const { eventName, handler } of boundEchoListeners) {
+            try {
+                echoChannel.stopListening(eventName, handler);
+            } catch (err) {}
+        }
         echoChannel = null;
+    }
+    boundEchoListeners = [];
+};
+
+const attachForegroundListeners = () => {
+    detachForegroundListeners();
+    if (typeof document !== 'undefined') {
+        visibilityHandler = () => {
+            if (document.visibilityState === 'visible' && props.show) {
+                refreshModalDataSilently(true);
+            }
+        };
+        document.addEventListener('visibilitychange', visibilityHandler);
+    }
+    if (typeof window !== 'undefined') {
+        focusHandler = () => {
+            if (props.show) {
+                refreshModalDataSilently(true);
+            }
+        };
+        window.addEventListener('focus', focusHandler);
+    }
+};
+
+const detachForegroundListeners = () => {
+    if (typeof document !== 'undefined' && visibilityHandler) {
+        document.removeEventListener('visibilitychange', visibilityHandler);
+        visibilityHandler = null;
+    }
+    if (typeof window !== 'undefined' && focusHandler) {
+        window.removeEventListener('focus', focusHandler);
+        focusHandler = null;
     }
 };
 
@@ -220,20 +426,49 @@ watch(() => props.show, async (isOpen) => {
     if (isOpen) {
         showResetConfirm.value = false;
         feedbackMsg.value = null;
+        hasLoadedRequestsOnce = false;
+        knownPendingRequestIds = new Set();
+        hasLoadedIndependentOnce = false;
+        knownPendingIndependentIds = new Set();
         if (props.initialTab) {
             activeTab.value = props.initialTab;
         }
+        setupEchoListener();
+        attachForegroundListeners();
         await loadAllData();
         if (!props.initialTab && isSuperAdminMode.value && independentStats.value.pending_count > 0 && stats.value.pending_count === 0) {
             activeTab.value = 'independent';
         }
-        setupEchoListener();
+        scheduleNextPoll();
     } else {
+        stopPolling();
+        detachForegroundListeners();
         cleanupEchoListener();
     }
 });
 
+watch(() => props.expeditionId, async () => {
+    if (!props.show) return;
+    hasLoadedRequestsOnce = false;
+    knownPendingRequestIds = new Set();
+    setupEchoListener();
+    await loadAllData();
+    scheduleNextPoll();
+});
+
+watch(connectionState, (next, prev) => {
+    if (!props.show) return;
+    if (next === 'connected' && prev !== 'connected') {
+        setupEchoListener();
+        refreshModalDataSilently(true);
+    }
+    scheduleNextPoll();
+});
+
 onBeforeUnmount(() => {
+    clearTimeout(feedbackTimer);
+    stopPolling();
+    detachForegroundListeners();
     cleanupEchoListener();
 });
 
@@ -266,17 +501,16 @@ const handleResetQr = async () => {
         if (res.data.status === 'success') {
             expeditionData.value = res.data.expedition;
             showResetConfirm.value = false;
-            feedbackMsg.value = {
+            showTimedFeedback({
                 type: 'success',
                 text: res.data.message || 'Kode QR berhasil diganti! QR lama sudah tidak berlaku.'
-            };
-            setTimeout(() => { feedbackMsg.value = null; }, 5000);
+            }, 5000);
         }
     } catch (e) {
-        feedbackMsg.value = {
+        showTimedFeedback({
             type: 'error',
             text: e.response?.data?.message || 'Gagal mereset Kode QR.'
-        };
+        }, 5000);
     } finally {
         isResetting.value = false;
     }
@@ -290,16 +524,18 @@ const handleUpdateStatus = async (partnershipId, newStatus) => {
         });
 
         if (res.data.status === 'success') {
-            feedbackMsg.value = { type: 'success', text: res.data.message };
-            await fetchRequests();
-            await fetchQrData();
-            setTimeout(() => { feedbackMsg.value = null; }, 4000);
+            showTimedFeedback({ type: 'success', text: res.data.message }, 4000);
+            await Promise.all([
+                fetchRequests({ silent: true }),
+                fetchQrData({ silent: true }),
+            ]);
+            syncAuthBadge();
         }
     } catch (e) {
-        feedbackMsg.value = {
+        showTimedFeedback({
             type: 'error',
             text: e.response?.data?.message || 'Gagal memperbarui status supir.'
-        };
+        }, 5000);
     } finally {
         updatingDriverId.value = null;
     }

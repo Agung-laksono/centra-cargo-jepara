@@ -183,6 +183,11 @@ const addLiveToast = (toast) => {
     }, 7000);
 };
 
+const bindGlobalEchoEvent = (channel, eventName, handler) => {
+    channel.listen(eventName, handler);
+    globalEchoChannels.push({ channel, eventName, handler });
+};
+
 const setupGlobalEcho = () => {
     const echo = getEcho();
     if (!echo) return;
@@ -194,10 +199,9 @@ const setupGlobalEcho = () => {
     // 1. Ekspedisi & Kemitraan Channel
     const expChannelName = userExpeditionId ? `expedition.${userExpeditionId}` : 'expeditions';
     const expChannel = echo.channel(expChannelName);
-    globalEchoChannels.push(expChannel);
 
     const handlePartnershipRequest = (e) => {
-        router.reload({ only: ['auth'], preserveScroll: true });
+        router.reload({ only: ['auth'], preserveScroll: true, preserveState: true });
         addLiveToast({
             type: 'partnership',
             title: 'Permohonan Kemitraan Baru',
@@ -211,18 +215,18 @@ const setupGlobalEcho = () => {
     const refreshBadgeAuth = () => {
         router.reload({ only: ['auth'], preserveScroll: true, preserveState: true });
     };
-    expChannel.listen('.partnership.requested', handlePartnershipRequest);
-    expChannel.listen('partnership.requested', handlePartnershipRequest);
-    expChannel.listen('.partnership.status_updated', refreshBadgeAuth);
-    expChannel.listen('partnership.status_updated', refreshBadgeAuth);
-    expChannel.listen('.driver.kyc_updated', refreshBadgeAuth);
-    expChannel.listen('driver.kyc_updated', refreshBadgeAuth);
-    expChannel.listen('.driver.block_updated', refreshBadgeAuth);
-    expChannel.listen('driver.block_updated', refreshBadgeAuth);
+    bindGlobalEchoEvent(expChannel, '.partnership.requested', handlePartnershipRequest);
+    bindGlobalEchoEvent(expChannel, 'partnership.requested', handlePartnershipRequest);
+    bindGlobalEchoEvent(expChannel, '.partnership.status_updated', refreshBadgeAuth);
+    bindGlobalEchoEvent(expChannel, 'partnership.status_updated', refreshBadgeAuth);
+    bindGlobalEchoEvent(expChannel, '.driver.kyc_updated', refreshBadgeAuth);
+    bindGlobalEchoEvent(expChannel, 'driver.kyc_updated', refreshBadgeAuth);
+    bindGlobalEchoEvent(expChannel, '.driver.block_updated', refreshBadgeAuth);
+    bindGlobalEchoEvent(expChannel, 'driver.block_updated', refreshBadgeAuth);
 
     if (!userExpeditionId) {
         const handleIndependentDriverRegistered = (e) => {
-            router.reload({ only: ['auth'], preserveScroll: true });
+            router.reload({ only: ['auth'], preserveScroll: true, preserveState: true });
             addLiveToast({
                 type: 'partnership',
                 title: 'Verifikasi Supir Independen Baru',
@@ -233,13 +237,12 @@ const setupGlobalEcho = () => {
                 },
             });
         };
-        expChannel.listen('.independent_driver.registered', handleIndependentDriverRegistered);
-        expChannel.listen('independent_driver.registered', handleIndependentDriverRegistered);
+        bindGlobalEchoEvent(expChannel, '.independent_driver.registered', handleIndependentDriverRegistered);
+        bindGlobalEchoEvent(expChannel, 'independent_driver.registered', handleIndependentDriverRegistered);
     }
 
     // 2. Manifest Channel
     const manifestChannel = echo.channel('manifests');
-    globalEchoChannels.push(manifestChannel);
 
     const handleManifestHandshaked = (e) => {
         addLiveToast({
@@ -248,12 +251,11 @@ const setupGlobalEcho = () => {
             message: `Surat Jalan #${e.manifestId} (${e.manifestType === 'PICKUP' ? 'Jemput' : 'Antar'}) diterima oleh ${e.driverName || 'Supir'}.`,
         });
     };
-    manifestChannel.listen('.manifest.handshaked', handleManifestHandshaked);
-    manifestChannel.listen('manifest.handshaked', handleManifestHandshaked);
+    bindGlobalEchoEvent(manifestChannel, '.manifest.handshaked', handleManifestHandshaked);
+    bindGlobalEchoEvent(manifestChannel, 'manifest.handshaked', handleManifestHandshaked);
 
     // 3. Resi Baru Channel
     const shipmentChannel = echo.channel('shipments');
-    globalEchoChannels.push(shipmentChannel);
 
     const handleShipmentCreated = (e) => {
         addLiveToast({
@@ -262,27 +264,14 @@ const setupGlobalEcho = () => {
             message: `No: ${e.trackingNumber} · Tujuan: ${e.destinationCity || '-'} (${e.totalKoli || 1} Koli)`,
         });
     };
-    shipmentChannel.listen('.shipment.created', handleShipmentCreated);
-    shipmentChannel.listen('shipment.created', handleShipmentCreated);
+    bindGlobalEchoEvent(shipmentChannel, '.shipment.created', handleShipmentCreated);
+    bindGlobalEchoEvent(shipmentChannel, 'shipment.created', handleShipmentCreated);
 };
 
 const cleanupGlobalEcho = () => {
-    globalEchoChannels.forEach(ch => {
+    globalEchoChannels.forEach(({ channel, eventName, handler }) => {
         try {
-            ch.stopListening('.partnership.requested');
-            ch.stopListening('partnership.requested');
-            ch.stopListening('.partnership.status_updated');
-            ch.stopListening('partnership.status_updated');
-            ch.stopListening('.driver.kyc_updated');
-            ch.stopListening('driver.kyc_updated');
-            ch.stopListening('.driver.block_updated');
-            ch.stopListening('driver.block_updated');
-            ch.stopListening('.independent_driver.registered');
-            ch.stopListening('independent_driver.registered');
-            ch.stopListening('.manifest.handshaked');
-            ch.stopListening('manifest.handshaked');
-            ch.stopListening('.shipment.created');
-            ch.stopListening('shipment.created');
+            channel.stopListening(eventName, handler);
         } catch (e) {}
     });
     globalEchoChannels = [];

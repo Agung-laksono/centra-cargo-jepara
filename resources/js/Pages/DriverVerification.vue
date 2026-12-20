@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { Head, router, usePage } from '@inertiajs/vue3';
 import axios from 'axios';
 import AdminLayout from '@/Layouts/AdminLayout.vue';
@@ -11,8 +11,9 @@ const props = defineProps({
 });
 
 const page = usePage();
-const { getEcho } = useEcho();
+const { getEcho, connectionState } = useEcho();
 let echoChannel = null;
+let fallbackPollTimer = null;
 
 const statusFilter = ref('ALL'); // 'ALL', 'PENDING', 'ACTIVE', 'REJECTED', 'BLOCKED'
 const scopeFilter = ref('ALL'); // 'ALL', 'INDEPENDENT', 'PARTNER'
@@ -170,6 +171,27 @@ const triggerRealtimeReload = () => {
     }, 200);
 };
 
+const scheduleVerificationPoll = () => {
+    clearTimeout(fallbackPollTimer);
+    if (connectionState.value === 'connected') return;
+
+    fallbackPollTimer = setTimeout(() => {
+        if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+            router.reload({ preserveScroll: true, preserveState: true });
+        }
+        scheduleVerificationPoll();
+    }, 6000);
+};
+
+watch(connectionState, (next, prev) => {
+    if (next === 'connected' && prev !== 'connected') {
+        clearTimeout(fallbackPollTimer);
+        triggerRealtimeReload();
+    } else if (next !== 'connected') {
+        scheduleVerificationPoll();
+    }
+});
+
 onMounted(() => {
     const echo = getEcho();
     if (echo) {
@@ -199,26 +221,29 @@ onMounted(() => {
         };
         document.addEventListener('visibilitychange', visibilitySyncHandler);
     }
+
+    scheduleVerificationPoll();
 });
 
 onUnmounted(() => {
     clearTimeout(reloadTimer);
+    clearTimeout(fallbackPollTimer);
     if (typeof document !== 'undefined' && visibilitySyncHandler) {
         document.removeEventListener('visibilitychange', visibilitySyncHandler);
         visibilitySyncHandler = null;
     }
     if (echoChannel) {
         try {
-            echoChannel.stopListening('.partnership.requested');
-            echoChannel.stopListening('partnership.requested');
-            echoChannel.stopListening('.partnership.status_updated');
-            echoChannel.stopListening('partnership.status_updated');
-            echoChannel.stopListening('.driver.kyc_updated');
-            echoChannel.stopListening('driver.kyc_updated');
-            echoChannel.stopListening('.driver.block_updated');
-            echoChannel.stopListening('driver.block_updated');
-            echoChannel.stopListening('.independent_driver.registered');
-            echoChannel.stopListening('independent_driver.registered');
+            echoChannel.stopListening('.partnership.requested', triggerRealtimeReload);
+            echoChannel.stopListening('partnership.requested', triggerRealtimeReload);
+            echoChannel.stopListening('.partnership.status_updated', triggerRealtimeReload);
+            echoChannel.stopListening('partnership.status_updated', triggerRealtimeReload);
+            echoChannel.stopListening('.driver.kyc_updated', triggerRealtimeReload);
+            echoChannel.stopListening('driver.kyc_updated', triggerRealtimeReload);
+            echoChannel.stopListening('.driver.block_updated', triggerRealtimeReload);
+            echoChannel.stopListening('driver.block_updated', triggerRealtimeReload);
+            echoChannel.stopListening('.independent_driver.registered', triggerRealtimeReload);
+            echoChannel.stopListening('independent_driver.registered', triggerRealtimeReload);
         } catch (e) {}
         echoChannel = null;
     }
