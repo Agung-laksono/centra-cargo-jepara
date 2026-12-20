@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onUnmounted, nextTick } from 'vue';
+import { ref, computed, onUnmounted, nextTick } from 'vue';
 import { Head, Link, useForm } from '@inertiajs/vue3';
 import axios from 'axios';
 import InputError from '@/Components/InputError.vue';
@@ -341,9 +341,106 @@ const removeExtraVehicleField = (index) => {
 
 const showPassword = ref(false);
 
+const steps = [
+    { id: 1, label: 'Data Diri', title: 'Data Diri & Mitra', desc: 'Isi nama sesuai KTP dan nomor WhatsApp aktif.' },
+    { id: 2, label: 'Foto KTP', title: 'Identitas & Foto KTP', desc: 'Lengkapi NIK lalu ambil foto KTP dan selfie pegang KTP.' },
+    { id: 3, label: 'Armada', title: 'Armada & Tugas', desc: 'Pilih jenis tugas dan cantumkan armada Anda.' },
+    { id: 4, label: 'Sandi', title: 'Buat Kata Sandi', desc: 'Periksa ringkasan lalu buat kata sandi akun.' },
+];
+
+const currentStep = ref(1);
+const stepClientError = ref('');
+
+const currentStepMeta = computed(() => steps.find(s => s.id === currentStep.value) || steps[0]);
+
+const validateStep = (step) => {
+    stepClientError.value = '';
+    kycClientError.value = '';
+
+    if (step === 1) {
+        if (pairingLookupError.value) {
+            stepClientError.value = pairingLookupError.value;
+            return false;
+        }
+        if (!form.name.trim()) {
+            stepClientError.value = 'Nama lengkap sesuai KTP wajib diisi.';
+            return false;
+        }
+        if (!form.phone.trim()) {
+            stepClientError.value = 'No. WhatsApp / HP wajib diisi.';
+            return false;
+        }
+        if (pairingInput.value.trim() && !form.pairing_token) {
+            form.pairing_token = pairingInput.value.trim();
+        }
+        return true;
+    }
+
+    if (step === 2) {
+        if (!form.nik.trim()) {
+            stepClientError.value = 'NIK (KTP) / No. SIM wajib diisi.';
+            return false;
+        }
+        if (!form.ktp_photo || !form.selfie_photo) {
+            kycClientError.value = 'Harap ambil Foto KTP/SIM dan Selfie Pegang KTP menggunakan kamera sebelum melanjutkan.';
+            return false;
+        }
+        return true;
+    }
+
+    if (step === 3) {
+        if (!form.vehicle_name.trim()) {
+            stepClientError.value = 'Armada & plat nomor wajib diisi.';
+            return false;
+        }
+        return true;
+    }
+
+    return true;
+};
+
+const nextStep = () => {
+    if (!validateStep(currentStep.value)) return;
+    if (currentStep.value < steps.length) {
+        currentStep.value += 1;
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+};
+
+const prevStep = () => {
+    stepClientError.value = '';
+    kycClientError.value = '';
+    if (currentStep.value > 1) {
+        currentStep.value -= 1;
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+};
+
+const goToStep = (targetStep) => {
+    if (targetStep >= currentStep.value) return;
+    stepClientError.value = '';
+    kycClientError.value = '';
+    currentStep.value = targetStep;
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+};
+
 const submit = () => {
-    if (!form.ktp_photo || !form.selfie_photo) {
-        kycClientError.value = 'Harap ambil Foto KTP/SIM dan Selfie Pegang KTP menggunakan kamera sebelum mendaftar.';
+    stepClientError.value = '';
+
+    for (const s of [1, 2, 3]) {
+        if (!validateStep(s)) {
+            currentStep.value = s;
+            return;
+        }
+    }
+
+    if (!form.password || form.password.length < 6) {
+        stepClientError.value = 'Kata sandi / PIN minimal 6 karakter.';
+        return;
+    }
+
+    if (form.password !== form.password_confirmation) {
+        stepClientError.value = 'Konfirmasi kata sandi tidak cocok.';
         return;
     }
 
@@ -353,6 +450,18 @@ const submit = () => {
 
     form.post(route('register.driver.store'), {
         forceFormData: true,
+        onError: (errors) => {
+            if (errors.pairing_token || errors.name || errors.phone) {
+                currentStep.value = 1;
+            } else if (errors.nik || errors.ktp_photo || errors.selfie_photo) {
+                currentStep.value = 2;
+            } else if (errors.vehicle_name || errors.extra_vehicles || errors.role) {
+                currentStep.value = 3;
+            } else {
+                currentStep.value = 4;
+            }
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        },
         onFinish: () => form.reset('password', 'password_confirmation'),
     });
 };
@@ -368,22 +477,66 @@ const submit = () => {
             style="padding-top: calc(35px + 0.65rem);"
         >
             <Link
+                v-if="currentStep === 1"
                 :href="route('driver.login')"
                 class="w-9 h-9 -ml-1 rounded-lg hover:bg-gray-100 text-gray-800 flex items-center justify-center shrink-0"
                 aria-label="Kembali"
             >
                 <i class="ri-arrow-left-line text-xl"></i>
             </Link>
-            <div class="min-w-0">
+            <button
+                v-else
+                type="button"
+                @click="prevStep"
+                class="w-9 h-9 -ml-1 rounded-lg hover:bg-gray-100 text-gray-800 flex items-center justify-center shrink-0"
+                aria-label="Langkah sebelumnya"
+            >
+                <i class="ri-arrow-left-line text-xl"></i>
+            </button>
+            <div class="min-w-0 flex-1">
                 <h1 class="text-base font-bold text-gray-900 leading-tight">Daftar Supir Baru</h1>
                 <p v-if="matchedExpedition" class="text-[11px] text-emerald-700 font-medium truncate">Mitra {{ matchedExpedition.name }}</p>
                 <p v-else class="text-[11px] text-gray-500 truncate">Supir Independen / Mitra Ekspedisi</p>
             </div>
+            <span class="text-[11px] font-bold text-primary bg-primary/10 px-2.5 py-1 rounded-full shrink-0">
+                {{ currentStep }} / {{ steps.length }}
+            </span>
         </header>
 
-        <div class="w-full max-w-md mx-auto px-5 py-5 flex-1">
-            <form @submit.prevent="submit" class="space-y-4">
+        <div class="w-full max-w-md mx-auto px-5 py-5 flex-1 flex flex-col">
+            <!-- Progress Micro-Steps -->
+            <div class="mb-5 space-y-2.5">
+                <div class="grid grid-cols-4 gap-1.5">
+                    <button
+                        v-for="s in steps"
+                        :key="s.id"
+                        type="button"
+                        @click="goToStep(s.id)"
+                        :disabled="s.id >= currentStep"
+                        class="text-left space-y-1 group disabled:cursor-default"
+                    >
+                        <div
+                            class="h-1.5 rounded-full transition-all duration-300"
+                            :class="s.id <= currentStep ? 'bg-primary' : 'bg-gray-200'"
+                        ></div>
+                        <p
+                            class="text-[10px] font-semibold truncate"
+                            :class="s.id === currentStep ? 'text-primary font-bold' : (s.id < currentStep ? 'text-gray-700 group-hover:text-primary' : 'text-gray-400')"
+                        >
+                            {{ s.id }}. {{ s.label }}
+                        </p>
+                    </button>
+                </div>
 
+                <div>
+                    <h2 class="text-sm font-bold text-gray-900">{{ currentStepMeta.title }}</h2>
+                    <p class="text-xs text-gray-500">{{ currentStepMeta.desc }}</p>
+                </div>
+            </div>
+
+            <form @submit.prevent="submit" class="space-y-4 flex-1 flex flex-col justify-between">
+                <!-- STEP 1: Data Diri & Ekspedisi -->
+                <div v-show="currentStep === 1" class="space-y-4">
                     <!-- Tujuan Ekspedisi (Scan QR / Kode atau Independen) -->
                     <div class="p-3.5 rounded-xl border border-gray-200 bg-gray-50/70 space-y-2.5">
                         <div class="flex items-center justify-between gap-2">
@@ -416,7 +569,7 @@ const submit = () => {
                                 <input
                                     type="text"
                                     v-model="pairingInput"
-                                    @input="form.pairing_token = pairingInput.trim(); pairingLookupError = ''; form.clearErrors('pairing_token')"
+                                    @input="form.pairing_token = pairingInput.trim(); pairingLookupError = ''; stepClientError = ''; form.clearErrors('pairing_token')"
                                     @keyup.enter.prevent="lookupExpeditionCode()"
                                     placeholder="Kode ekspedisi (cth: EXP-XXXX)"
                                     class="flex-1 min-w-0 px-3 py-2 bg-white border border-gray-300 rounded-lg text-xs font-mono uppercase text-gray-900 placeholder-gray-400 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary"
@@ -455,7 +608,7 @@ const submit = () => {
                             id="name"
                             type="text"
                             v-model="form.name"
-                            required
+                            @input="stepClientError = ''; form.clearErrors('name')"
                             placeholder="Contoh: Bambang Sudiro"
                             class="w-full px-3.5 py-2.5 bg-white border border-gray-300 rounded-lg text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary"
                         />
@@ -469,47 +622,49 @@ const submit = () => {
                             id="phone"
                             type="tel"
                             v-model="form.phone"
-                            required
+                            @input="stepClientError = ''; form.clearErrors('phone')"
                             placeholder="08xxxxxxxxxx"
                             class="w-full px-3.5 py-2.5 bg-white border border-gray-300 rounded-lg text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary"
                         />
                         <InputError :message="form.errors.phone" />
                     </div>
+                </div>
 
-                    <!-- Verifikasi Identitas (NIK + Foto KTP + Selfie Wajah) -->
-                    <div class="space-y-3 pt-2 border-t border-gray-100">
+                <!-- STEP 2: Identitas & Foto KTP + Selfie -->
+                <div v-show="currentStep === 2" class="space-y-4">
+                    <div class="space-y-1.5">
+                        <label for="nik" class="block text-xs font-semibold text-gray-700">NIK (KTP) / No. SIM</label>
+                        <input
+                            id="nik"
+                            type="text"
+                            inputmode="numeric"
+                            v-model="form.nik"
+                            @input="stepClientError = ''; form.clearErrors('nik')"
+                            maxlength="32"
+                            placeholder="332001xxxxxxxxxx"
+                            class="w-full px-3.5 py-2.5 bg-white border border-gray-300 rounded-lg text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary font-mono"
+                        />
+                        <InputError :message="form.errors.nik" />
+                    </div>
+
+                    <div class="space-y-2">
                         <div class="flex items-center justify-between">
-                            <span class="text-xs font-bold text-gray-900">Identitas & Foto</span>
+                            <span class="text-xs font-semibold text-gray-700">Ambil Foto Verifikasi</span>
                             <span class="text-[11px] font-medium text-gray-500">Kamera langsung</span>
                         </div>
 
-                        <div class="space-y-1.5">
-                            <label for="nik" class="block text-xs font-semibold text-gray-700">NIK (KTP) / No. SIM</label>
-                            <input
-                                id="nik"
-                                type="text"
-                                inputmode="numeric"
-                                v-model="form.nik"
-                                required
-                                maxlength="32"
-                                placeholder="332001xxxxxxxxxx"
-                                class="w-full px-3.5 py-2.5 bg-white border border-gray-300 rounded-lg text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary font-mono"
-                            />
-                            <InputError :message="form.errors.nik" />
-                        </div>
-
-                        <div class="grid grid-cols-2 gap-2.5">
+                        <div class="grid grid-cols-2 gap-3">
                             <div class="space-y-1">
                                 <button
                                     type="button"
                                     @click="captureKycPhoto('ktp')"
                                     :disabled="isCapturing"
-                                    class="w-full aspect-[4/3] rounded-lg border overflow-hidden flex flex-col items-center justify-center gap-1 transition relative"
+                                    class="w-full aspect-[4/3] rounded-xl border overflow-hidden flex flex-col items-center justify-center gap-1 transition relative"
                                     :class="ktpPreviewUrl ? 'border-emerald-500 bg-gray-100' : 'border-dashed border-gray-300 bg-gray-50 hover:bg-gray-100'"
                                 >
                                     <img v-if="ktpPreviewUrl" :src="ktpPreviewUrl" alt="Foto KTP" class="w-full h-full object-cover" />
                                     <template v-else>
-                                        <i class="ri-bank-card-2-line text-xl text-gray-600"></i>
+                                        <i class="ri-bank-card-2-line text-2xl text-gray-600"></i>
                                         <span class="text-xs font-semibold text-gray-800">Foto KTP / SIM</span>
                                         <span class="text-[11px] text-gray-400">Ketuk kamera</span>
                                     </template>
@@ -525,12 +680,12 @@ const submit = () => {
                                     type="button"
                                     @click="captureKycPhoto('selfie')"
                                     :disabled="isCapturing"
-                                    class="w-full aspect-[4/3] rounded-lg border overflow-hidden flex flex-col items-center justify-center gap-1 transition relative"
+                                    class="w-full aspect-[4/3] rounded-xl border overflow-hidden flex flex-col items-center justify-center gap-1 transition relative"
                                     :class="selfiePreviewUrl ? 'border-emerald-500 bg-gray-100' : 'border-dashed border-gray-300 bg-gray-50 hover:bg-gray-100'"
                                 >
                                     <img v-if="selfiePreviewUrl" :src="selfiePreviewUrl" alt="Selfie Pegang KTP" class="w-full h-full object-cover" />
                                     <template v-else>
-                                        <i class="ri-user-smile-line text-xl text-gray-600"></i>
+                                        <i class="ri-user-smile-line text-2xl text-gray-600"></i>
                                         <span class="text-xs font-semibold text-gray-800">Selfie Pegang KTP</span>
                                         <span class="text-[11px] text-gray-400">Wajah & KTP terlihat</span>
                                     </template>
@@ -541,15 +696,45 @@ const submit = () => {
                                 <InputError :message="form.errors.selfie_photo" />
                             </div>
                         </div>
+                    </div>
 
-                        <p v-if="kycClientError" class="text-xs text-red-600 font-medium flex items-center gap-1.5">
-                            <i class="ri-error-warning-fill shrink-0"></i>
-                            <span>{{ kycClientError }}</span>
-                        </p>
+                    <p v-if="kycClientError" class="text-xs text-red-600 font-medium flex items-center gap-1.5">
+                        <i class="ri-error-warning-fill shrink-0"></i>
+                        <span>{{ kycClientError }}</span>
+                    </p>
+                </div>
+
+                <!-- STEP 3: Armada & Jenis Tugas -->
+                <div v-show="currentStep === 3" class="space-y-4">
+                    <!-- Pilihan Tugas -->
+                    <div class="space-y-1.5">
+                        <label class="block text-xs font-semibold text-gray-700">Jenis Tugas</label>
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <button
+                                type="button"
+                                @click="form.role = 'DRIVER_LINTAS'"
+                                class="p-3.5 rounded-xl border text-left transition"
+                                :class="form.role === 'DRIVER_LINTAS' ? 'bg-primary/5 border-primary text-gray-900' : 'bg-white border-gray-200 text-gray-600 hover:border-gray-300'"
+                            >
+                                <p class="text-xs font-bold text-gray-900">Supir Pengantaran</p>
+                                <p class="text-[11px] text-gray-500 mt-0.5 leading-snug">Antar ke gudang / konsumen</p>
+                            </button>
+
+                            <button
+                                type="button"
+                                @click="form.role = 'DRIVER_PICKUP'"
+                                class="p-3.5 rounded-xl border text-left transition"
+                                :class="form.role === 'DRIVER_PICKUP' ? 'bg-primary/5 border-primary text-gray-900' : 'bg-white border-gray-200 text-gray-600 hover:border-gray-300'"
+                            >
+                                <p class="text-xs font-bold text-gray-900">Supir Jemput</p>
+                                <p class="text-[11px] text-gray-500 mt-0.5 leading-snug">Jemput barang di toko</p>
+                            </button>
+                        </div>
+                        <InputError :message="form.errors.role" />
                     </div>
 
                     <!-- Jenis & Plat Nomor Truk -->
-                    <div class="space-y-2 pt-2 border-t border-gray-100">
+                    <div class="space-y-2">
                         <div class="flex items-center justify-between">
                             <label for="vehicle_name" class="block text-xs font-semibold text-gray-700">Armada & Plat Nomor</label>
                             <button
@@ -564,7 +749,7 @@ const submit = () => {
                             id="vehicle_name"
                             type="text"
                             v-model="form.vehicle_name"
-                            required
+                            @input="stepClientError = ''; form.clearErrors('vehicle_name')"
                             placeholder="Contoh: K 8921 CL - Canter Box"
                             class="w-full px-3.5 py-2.5 bg-white border border-gray-300 rounded-lg text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary"
                         />
@@ -586,35 +771,31 @@ const submit = () => {
                         </div>
                         <InputError :message="form.errors.vehicle_name" />
                     </div>
+                </div>
 
-                    <!-- Pilihan Tugas -->
-                    <div class="space-y-1.5">
-                        <label class="block text-xs font-semibold text-gray-700">Jenis Tugas</label>
-                        <div class="grid grid-cols-2 gap-2">
-                            <button
-                                type="button"
-                                @click="form.role = 'DRIVER_LINTAS'"
-                                class="p-3 rounded-lg border text-left transition"
-                                :class="form.role === 'DRIVER_LINTAS' ? 'bg-primary/5 border-primary text-gray-900' : 'bg-white border-gray-200 text-gray-600 hover:border-gray-300'"
-                            >
-                                <p class="text-xs font-bold text-gray-900">Supir Pengantaran</p>
-                                <p class="text-[11px] text-gray-500 mt-0.5 leading-snug">Antar ke gudang / konsumen</p>
-                            </button>
-
-                            <button
-                                type="button"
-                                @click="form.role = 'DRIVER_PICKUP'"
-                                class="p-3 rounded-lg border text-left transition"
-                                :class="form.role === 'DRIVER_PICKUP' ? 'bg-primary/5 border-primary text-gray-900' : 'bg-white border-gray-200 text-gray-600 hover:border-gray-300'"
-                            >
-                                <p class="text-xs font-bold text-gray-900">Supir Jemput</p>
-                                <p class="text-[11px] text-gray-500 mt-0.5 leading-snug">Jemput barang di toko</p>
-                            </button>
+                <!-- STEP 4: Kata Sandi & Ringkasan -->
+                <div v-show="currentStep === 4" class="space-y-4">
+                    <!-- Ringkasan Singkat -->
+                    <div class="p-3.5 rounded-xl border border-gray-200 bg-gray-50/80 space-y-2 text-xs">
+                        <p class="font-bold text-gray-900">Ringkasan Pendaftaran</p>
+                        <div class="grid grid-cols-2 gap-y-1.5 gap-x-2 text-[11px]">
+                            <span class="text-gray-500">Nama</span>
+                            <span class="font-semibold text-gray-900 truncate text-right">{{ form.name || '-' }}</span>
+                            <span class="text-gray-500">No. HP / WA</span>
+                            <span class="font-semibold text-gray-900 truncate text-right">{{ form.phone || '-' }}</span>
+                            <span class="text-gray-500">NIK / SIM</span>
+                            <span class="font-mono font-semibold text-gray-900 truncate text-right">{{ form.nik || '-' }}</span>
+                            <span class="text-gray-500">Dokumen</span>
+                            <span class="font-semibold text-emerald-700 text-right">KTP & Selfie Siap</span>
+                            <span class="text-gray-500">Armada</span>
+                            <span class="font-semibold text-gray-900 truncate text-right">{{ form.vehicle_name || '-' }}</span>
+                            <span class="text-gray-500">Tugas</span>
+                            <span class="font-semibold text-gray-900 text-right">{{ form.role === 'DRIVER_PICKUP' ? 'Supir Jemput' : 'Supir Pengantaran' }}</span>
                         </div>
                     </div>
 
                     <!-- Kata Sandi / PIN -->
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-gray-100">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div class="space-y-1.5">
                             <label for="password" class="block text-xs font-semibold text-gray-700">Kata Sandi / PIN</label>
                             <div class="relative">
@@ -622,7 +803,7 @@ const submit = () => {
                                     id="password"
                                     :type="showPassword ? 'text' : 'password'"
                                     v-model="form.password"
-                                    required
+                                    @input="stepClientError = ''; form.clearErrors('password')"
                                     placeholder="Minimal 6 karakter"
                                     class="w-full px-3.5 pr-9 py-2.5 bg-white border border-gray-300 rounded-lg text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary font-mono"
                                 />
@@ -643,35 +824,64 @@ const submit = () => {
                                 id="password_confirmation"
                                 :type="showPassword ? 'text' : 'password'"
                                 v-model="form.password_confirmation"
-                                required
+                                @input="stepClientError = ''"
                                 placeholder="Ketik ulang"
                                 class="w-full px-3.5 py-2.5 bg-white border border-gray-300 rounded-lg text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary font-mono"
                             />
                         </div>
                     </div>
-
-                    <!-- Tombol Submit -->
-                    <button
-                        type="submit"
-                        :disabled="form.processing"
-                        class="w-full py-3 px-4 rounded-xl bg-primary hover:bg-primaryDark text-white font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.99] transition disabled:opacity-50"
-                    >
-                        <i v-if="form.processing" class="ri-loader-4-line animate-spin"></i>
-                        <span>{{ form.processing ? 'Mendaftar...' : 'Daftar Sekarang' }}</span>
-                    </button>
-
-                </form>
-
-                <!-- Footer Tautan -->
-                <div class="pt-5 pb-6 text-center">
-                    <p class="text-sm text-gray-500">
-                        Sudah punya akun?
-                        <Link :href="route('driver.login')" class="text-primary font-bold ml-1">
-                            Masuk
-                        </Link>
-                    </p>
                 </div>
+
+                <!-- Error & Tombol Navigasi Micro-Step -->
+                <div class="pt-3 space-y-3">
+                    <p v-if="stepClientError" class="text-xs text-red-600 font-medium flex items-center gap-1.5">
+                        <i class="ri-error-warning-fill shrink-0"></i>
+                        <span>{{ stepClientError }}</span>
+                    </p>
+
+                    <div class="flex items-center gap-2.5">
+                        <button
+                            v-if="currentStep > 1"
+                            type="button"
+                            @click="prevStep"
+                            class="px-4 py-3 rounded-xl border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 font-bold text-sm transition shrink-0"
+                        >
+                            Kembali
+                        </button>
+
+                        <button
+                            v-if="currentStep < steps.length"
+                            type="button"
+                            @click="nextStep"
+                            class="flex-1 py-3 px-4 rounded-xl bg-primary hover:bg-primaryDark text-white font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.99] transition"
+                        >
+                            <span>Lanjut</span>
+                            <i class="ri-arrow-right-line text-base"></i>
+                        </button>
+
+                        <button
+                            v-else
+                            type="submit"
+                            :disabled="form.processing"
+                            class="flex-1 py-3 px-4 rounded-xl bg-primary hover:bg-primaryDark text-white font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.99] transition disabled:opacity-50"
+                        >
+                            <i v-if="form.processing" class="ri-loader-4-line animate-spin"></i>
+                            <span>{{ form.processing ? 'Mendaftar...' : 'Daftar Sekarang' }}</span>
+                        </button>
+                    </div>
+                </div>
+            </form>
+
+            <!-- Footer Tautan -->
+            <div class="pt-5 pb-6 text-center">
+                <p class="text-sm text-gray-500">
+                    Sudah punya akun?
+                    <Link :href="route('driver.login')" class="text-primary font-bold ml-1">
+                        Masuk
+                    </Link>
+                </p>
             </div>
+        </div>
 
         <!-- Panduan Posisi Sebelum Foto Pegang KTP -->
         <div
@@ -773,7 +983,7 @@ const submit = () => {
                     <!-- Bingkai Panduan KTP -->
                     <div
                         v-if="activeCameraType === 'ktp'"
-                        class="relative z-20 w-[88%] max-w-sm aspect-[1.586/1] rounded-2xl border-2 border-white/90 shadow-[0_0_0_9999px_rgba(0,0,0,0.6)] pointer-events-none flex flex-col justify-between p-3"
+                        class="relative z-20 w-[92%] max-w-md aspect-[1.586/1] rounded-2xl border-2 border-white/90 shadow-[0_0_0_9999px_rgba(0,0,0,0.6)] pointer-events-none flex flex-col justify-between p-3"
                     >
                         <!-- Sudut Bingkai -->
                         <span class="absolute -top-0.5 -left-0.5 w-6 h-6 border-t-4 border-l-4 border-emerald-400 rounded-tl-xl"></span>
@@ -794,20 +1004,20 @@ const submit = () => {
                         </div>
                     </div>
 
-                    <!-- Bingkai Panduan Ganda: Wajah + Pegang KTP -->
+                    <!-- Bingkai Panduan Ganda: Wajah + Pegang KTP (Proporsi jarak selfie normal) -->
                     <div
                         v-else
-                        class="relative z-20 w-full h-full flex flex-col items-center justify-center gap-3 pointer-events-none bg-black/20 px-4 py-3"
+                        class="relative z-20 w-full h-full flex flex-col items-center justify-center gap-2.5 sm:gap-3.5 pointer-events-none bg-black/20 px-3 py-2"
                     >
-                        <div class="w-36 h-44 sm:w-44 sm:h-52 rounded-full border-2 border-dashed border-emerald-400 bg-emerald-400/5 shadow-[0_0_0_1px_rgba(0,0,0,0.4)] flex items-end justify-center pb-2.5">
-                            <span class="px-2.5 py-0.5 rounded-full bg-black/75 border border-emerald-400/40 text-[10px] font-semibold text-emerald-300">Wajah di sini</span>
+                        <div class="h-[48%] max-h-[270px] min-h-[170px] aspect-[5/6] rounded-full border-[2.5px] border-dashed border-emerald-400 bg-emerald-400/5 shadow-[0_0_0_1px_rgba(0,0,0,0.45)] flex items-end justify-center pb-3">
+                            <span class="px-3 py-0.5 rounded-full bg-black/75 border border-emerald-400/40 text-[11px] font-semibold text-emerald-300">Wajah di sini</span>
                         </div>
-                        <div class="relative w-60 h-36 sm:w-64 sm:h-40 rounded-xl border-2 border-dashed border-amber-300 bg-amber-300/5 shadow-[0_0_0_1px_rgba(0,0,0,0.4)] flex items-end justify-center pb-2.5">
-                            <span class="absolute -top-0.5 -left-0.5 w-4 h-4 border-t-[3px] border-l-[3px] border-amber-300 rounded-tl-lg"></span>
-                            <span class="absolute -top-0.5 -right-0.5 w-4 h-4 border-t-[3px] border-r-[3px] border-amber-300 rounded-tr-lg"></span>
-                            <span class="absolute -bottom-0.5 -left-0.5 w-4 h-4 border-b-[3px] border-l-[3px] border-amber-300 rounded-bl-lg"></span>
-                            <span class="absolute -bottom-0.5 -right-0.5 w-4 h-4 border-b-[3px] border-r-[3px] border-amber-300 rounded-br-lg"></span>
-                            <span class="px-2.5 py-0.5 rounded-full bg-black/75 border border-amber-300/40 text-[10px] font-semibold text-amber-200">Pegang KTP di sini</span>
+                        <div class="relative w-[86%] max-w-[330px] max-h-[42%] aspect-[1.586/1] rounded-xl border-[2.5px] border-dashed border-amber-300 bg-amber-300/5 shadow-[0_0_0_1px_rgba(0,0,0,0.45)] flex items-end justify-center pb-2.5">
+                            <span class="absolute -top-0.5 -left-0.5 w-5 h-5 border-t-[3px] border-l-[3px] border-amber-300 rounded-tl-lg"></span>
+                            <span class="absolute -top-0.5 -right-0.5 w-5 h-5 border-t-[3px] border-r-[3px] border-amber-300 rounded-tr-lg"></span>
+                            <span class="absolute -bottom-0.5 -left-0.5 w-5 h-5 border-b-[3px] border-l-[3px] border-amber-300 rounded-bl-lg"></span>
+                            <span class="absolute -bottom-0.5 -right-0.5 w-5 h-5 border-b-[3px] border-r-[3px] border-amber-300 rounded-br-lg"></span>
+                            <span class="px-3 py-0.5 rounded-full bg-black/75 border border-amber-300/40 text-[11px] font-semibold text-amber-200">Pegang KTP di sini</span>
                         </div>
                     </div>
                 </template>
