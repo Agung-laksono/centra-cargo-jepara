@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Http\Controllers\DriverOnboardingController;
 use App\Models\Driver;
 use App\Models\DriverExpedition;
 use App\Models\Expedition;
@@ -104,10 +105,25 @@ class HandleInertiaRequests extends Middleware
         } catch (\Throwable) {
         }
 
+        $driverPhotoUrl = null;
+        try {
+            $authUser = $request->user();
+            if ($authUser && in_array($authUser->role, ['DRIVER_PICKUP', 'DRIVER_LINTAS'], true)) {
+                $driverRecord = DriverOnboardingController::findDriverForUser($authUser);
+                if ($driverRecord) {
+                    $driverPhotoUrl = DriverOnboardingController::resolvePublicPhotoUrl(
+                        $driverRecord->selfie_photo_path ?: $driverRecord->avatar_path
+                    );
+                }
+            }
+        } catch (\Throwable) {
+        }
+
         return [
             ...parent::share($request),
             'auth' => [
                 'user' => $request->user() ? $request->user()->load('expedition') : null,
+                'driver_photo_url' => $driverPhotoUrl,
                 'is_super_admin' => $request->user() ? ($request->user()->expedition_id === null) : false,
                 'pending_driver_verifications_count' => $pendingDriverVerificationsCount,
             ],

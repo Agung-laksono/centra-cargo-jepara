@@ -690,6 +690,12 @@ const onboardingState = computed(() => getDriverOnboardingState({
     partnerships: partnerships.value,
     user: page.props.auth?.user,
 }));
+const driverAvatarUrl = computed(() => {
+    return driverProfile.value?.selfie_photo_url
+        || page.props.auth?.driver_photo_url
+        || activeManifest.value?.driver_photo_url
+        || '';
+});
 const partnershipNotification = ref(null);
 const registrationFlashSuccess = ref(page.props.flash?.success || '');
 
@@ -840,7 +846,7 @@ onUnmounted(() => {
                         title="Profil Supir, Armada & Kunci Layar HP"
                     >
                         <DriverAvatar
-                            :src="driverProfile?.selfie_photo_url"
+                            :src="driverAvatarUrl"
                             :name="page.props.auth?.user?.name || activeManifest.driver_name"
                             variant="header"
                         />
@@ -968,7 +974,7 @@ onUnmounted(() => {
                         title="Profil Supir, Armada & Kunci Layar HP"
                     >
                         <DriverAvatar
-                            :src="driverProfile?.selfie_photo_url"
+                            :src="driverAvatarUrl"
                             :name="page.props.auth?.user?.name || activeManifest.driver_name"
                             variant="header"
                         />

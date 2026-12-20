@@ -107,6 +107,20 @@ class DriverLoginAndKycTest extends TestCase
         Storage::disk('public')->assertExists($driver->ktp_photo_path);
         Storage::disk('public')->assertExists($driver->selfie_photo_path);
 
+        $expectedPhotoUrl = '/storage/'.ltrim($driver->selfie_photo_path, '/');
+
+        $this->get('/supir/pickup')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('DriverPickup')
+                ->where('auth.driver_photo_url', $expectedPhotoUrl)
+                ->where('manifest.driver_photo_url', $expectedPhotoUrl)
+            );
+
+        $this->getJson('/api/driver/partnerships')
+            ->assertOk()
+            ->assertJsonPath('driver.selfie_photo_url', $expectedPhotoUrl);
+
         auth()->logout();
 
         $admin = User::factory()->create([

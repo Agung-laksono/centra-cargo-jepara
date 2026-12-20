@@ -83,6 +83,13 @@ const vehicleName = computed(() => {
     return active?.name || driverProfile.value?.vehicle_name || props.manifest?.vehicle_name || 'Armada Standar';
 });
 
+const driverAvatarUrl = computed(() => {
+    return driverProfile.value?.selfie_photo_url
+        || page.props.auth?.driver_photo_url
+        || props.manifest?.driver_photo_url
+        || '';
+});
+
 // Handshake & Kemitraan Ekspedisi (shared sync dengan halaman utama supir)
 const {
     partnerships,
@@ -390,7 +397,7 @@ const handleLogout = async () => {
                         <!-- Kartu Profil Utama -->
                         <div class="bg-white p-4 rounded-xl border border-gray-200 flex items-center gap-3.5">
                             <DriverAvatar
-                                :src="driverProfile?.selfie_photo_url"
+                                :src="driverAvatarUrl"
                                 :name="driverName"
                                 variant="modal"
                             />

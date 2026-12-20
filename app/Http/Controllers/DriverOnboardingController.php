@@ -300,7 +300,7 @@ class DriverOnboardingController extends Controller
                 'nik' => $driver->nik,
                 'kyc_status' => $driver->kyc_status,
                 'ktp_photo_url' => $this->publicPhotoUrl($driver->ktp_photo_path),
-                'selfie_photo_url' => $this->publicPhotoUrl($driver->selfie_photo_path),
+                'selfie_photo_url' => $this->publicPhotoUrl($driver->selfie_photo_path ?: $driver->avatar_path),
             ],
             'vehicles' => $driver->vehicles()->get(['id', 'name', 'is_active']),
             'partnerships' => $partnerships,
@@ -1478,10 +1478,20 @@ class DriverOnboardingController extends Controller
 
     protected function publicPhotoUrl(?string $path): ?string
     {
-        if (! $path) {
+        return self::resolvePublicPhotoUrl($path);
+    }
+
+    public static function resolvePublicPhotoUrl(?string $path): ?string
+    {
+        $clean = trim((string) $path);
+        if ($clean === '') {
             return null;
         }
 
-        return '/storage/'.ltrim($path, '/');
+        if (str_starts_with($clean, 'http://') || str_starts_with($clean, 'https://') || str_starts_with($clean, '/storage/')) {
+            return $clean;
+        }
+
+        return '/storage/'.ltrim($clean, '/');
     }
 }
