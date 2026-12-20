@@ -1,4 +1,4 @@
-import { ref } from 'vue';
+import { ref, watch } from 'vue';
 import axios from 'axios';
 import { router, usePage } from '@inertiajs/vue3';
 import { App as CapacitorApp } from '@capacitor/app';
@@ -16,6 +16,16 @@ let kycSnapshot = null;
 let blockSnapshot = null;
 let lastNotifiedKey = '';
 let lastNotifiedAt = 0;
+
+// Singleton coordinator state so modals & main page share one timer and one Echo subscription set
+let activeEchoChannels = [];
+let sharedPollTimer = null;
+let sharedVisibilityHandler = null;
+let sharedAppStateHandle = null;
+let sharedConnectionStopWatch = null;
+let openModalsCount = 0;
+let activeSyncCount = 0;
+let sharedPageStatusCallback = null;
 
 const STATUS_META = {
     ACTIVE: {
@@ -44,12 +54,18 @@ export function getDriverOnboardingState({ driverProfile, partnerships, user }) 
     const list = Array.isArray(partnerships) ? partnerships : [];
     const activePartnerships = list.filter((p) => p.status === 'ACTIVE');
     const pendingPartnerships = list.filter((p) => p.status === 'PENDING');
+    const inactivePartnerships = list.filter((p) => p.status === 'INACTIVE');
+    const rejectedPartnerships = list.filter((p) => p.status === 'REJECTED');
     const kycStatus = driverProfile?.kyc_status || null;
+    const effectiveExpeditionId = driverProfile
+        ? (driverProfile.expedition_id ?? null)
+        : (user?.expedition_id ?? null);
+
     const requiresKyc = Boolean(
-        driverProfile && (driverProfile.nik || driverProfile.ktp_photo_url || (!user?.expedition_id && activePartnerships.length === 0))
+        driverProfile && (driverProfile.nik || driverProfile.ktp_photo_url || (!effectiveExpeditionId && activePartnerships.length === 0))
     );
 
-    if (kycStatus === 'REJECTED') {
+    if (kycStatus === 'REJECTED' && activePartnerships.length === 0) {
         return {
             canScanManifest: false,
             tone: 'rejected',
@@ -59,7 +75,8 @@ export function getDriverOnboardingState({ driverProfile, partnerships, user }) 
         };
     }
 
-    if (requiresKyc && kycStatus === 'PENDING') {
+    // Jika supir sudah tergabung dalam sistem kemitraan, wajib punya minimal 1 mitra ACTIVE untuk bisa scan
+    if (list.length > 0 && activePartnerships.length === 0) {
         if (pendingPartnerships.length > 0) {
             const expName = pendingPartnerships[0].name || 'Ekspedisi';
             return {
@@ -71,6 +88,41 @@ export function getDriverOnboardingState({ driverProfile, partnerships, user }) 
             };
         }
 
+        if (inactivePartnerships.length > 0) {
+            const expName = inactivePartnerships[0].name || 'Ekspedisi';
+            return {
+                canScanManifest: false,
+                tone: 'inactive',
+                badgeText: 'Tidak ada mitra aktif',
+                title: 'Kemitraan Dinonaktifkan',
+                message: `Kemitraan Anda dengan ${expName} sedang dinonaktifkan. Hubungi admin gudang atau scan QR ekspedisi lain di menu Mitra.`,
+            };
+        }
+
+        if (rejectedPartnerships.length > 0) {
+            const expName = rejectedPartnerships[0].name || 'Ekspedisi';
+            return {
+                canScanManifest: false,
+                tone: 'rejected',
+                badgeText: 'Kemitraan ditolak',
+                title: 'Permohonan Kemitraan Ditolak',
+                message: `Permohonan kemitraan Anda di ${expName} ditolak. Scan ulang QR ekspedisi atau hubungi admin gudang.`,
+            };
+        }
+    }
+
+    // Saat profil belum selesai dimuat dan user tidak terikat ekspedisi, tahan tampilan scan agar tidak berkedip
+    if (!driverProfile && !user?.expedition_id) {
+        return {
+            canScanManifest: false,
+            tone: 'pending',
+            badgeText: 'Memeriksa status kemitraan...',
+            title: 'Memeriksa Status Akun',
+            message: 'Sedang menyinkronkan status kemitraan armada Anda...',
+        };
+    }
+
+    if (requiresKyc && kycStatus === 'PENDING') {
         return {
             canScanManifest: false,
             tone: 'pending',
@@ -80,24 +132,15 @@ export function getDriverOnboardingState({ driverProfile, partnerships, user }) 
         };
     }
 
-    if (kycStatus === 'VERIFIED' && !user?.expedition_id && activePartnerships.length === 0) {
-        if (pendingPartnerships.length > 0) {
-            const expName = pendingPartnerships[0].name || 'Ekspedisi';
-            return {
-                canScanManifest: false,
-                tone: 'pending',
-                badgeText: 'Menunggu persetujuan ekspedisi',
-                title: `Menunggu Persetujuan ${expName}`,
-                message: 'Identitas Anda sudah terverifikasi. Menunggu persetujuan kemitraan dari gudang ekspedisi.',
-            };
-        }
-
+    if (!effectiveExpeditionId && activePartnerships.length === 0) {
         return {
             canScanManifest: false,
             tone: 'needs_expedition',
             badgeText: 'Belum terhubung ke ekspedisi',
-            title: 'Identitas Terverifikasi — Hubungkan Ekspedisi',
-            message: 'Akun supir Anda sudah aktif! Buka Profil → Ekspedisi Mitra untuk scan QR gudang ekspedisi sebelum mengambil tugas.',
+            title: kycStatus === 'VERIFIED'
+                ? 'Identitas Terverifikasi — Hubungkan Ekspedisi'
+                : 'Belum Ada Ekspedisi Mitra',
+            message: 'Akun supir Anda belum memiliki mitra aktif. Buka menu Mitra untuk scan QR gudang ekspedisi sebelum mengambil tugas.',
         };
     }
 
@@ -160,13 +203,6 @@ export function useDriverPartnershipSync() {
     const page = usePage();
     const { getEcho, connectionState } = useEcho();
 
-    let echoChannels = [];
-    let pollTimer = null;
-    let visibilityHandler = null;
-    let appStateHandle = null;
-    let modalOpenFlag = false;
-    let pageStatusCallback = null;
-
     const fetchPartnerships = async ({ detectChanges = false, silent = false } = {}) => {
         const user = page.props.auth?.user;
         if (!user) return [];
@@ -200,8 +236,8 @@ export function useDriverPartnershipSync() {
                     };
                     markNotified(`kyc:${nextDriver.id}`, nextKyc);
                     latestStatusEvent.value = { ...eventPayload, _ts: Date.now() };
-                    if (pageStatusCallback) {
-                        pageStatusCallback(eventPayload);
+                    if (sharedPageStatusCallback) {
+                        sharedPageStatusCallback(eventPayload);
                     }
                 }
                 if (detectChanges && blockSnapshot !== null && blockSnapshot !== Boolean(nextDriver.is_blocked) && !wasRecentlyNotified(`blk:${nextDriver.id}`, String(Boolean(nextDriver.is_blocked)))) {
@@ -220,8 +256,8 @@ export function useDriverPartnershipSync() {
                     };
                     markNotified(`blk:${nextDriver.id}`, String(isBlk));
                     latestStatusEvent.value = { ...eventPayload, _ts: Date.now() };
-                    if (pageStatusCallback) {
-                        pageStatusCallback(eventPayload);
+                    if (sharedPageStatusCallback) {
+                        sharedPageStatusCallback(eventPayload);
                     }
                 }
                 kycSnapshot = nextKyc;
@@ -238,7 +274,8 @@ export function useDriverPartnershipSync() {
                     const prevStatus = statusSnapshot.get(key);
                     const currentStatus = item.status || 'ACTIVE';
 
-                    if (prevStatus && prevStatus !== currentStatus && !wasRecentlyNotified(key, currentStatus)) {
+                    if (((prevStatus && prevStatus !== currentStatus) || (!prevStatus && currentStatus === 'ACTIVE'))
+                        && !wasRecentlyNotified(key, currentStatus)) {
                         const expName = item.name || 'Ekspedisi';
                         const meta = getPartnershipStatusMeta(currentStatus);
                         const eventPayload = {
@@ -251,8 +288,8 @@ export function useDriverPartnershipSync() {
 
                         markNotified(key, currentStatus);
                         latestStatusEvent.value = { ...eventPayload, _ts: Date.now() };
-                        if (pageStatusCallback) {
-                            pageStatusCallback(eventPayload);
+                        if (sharedPageStatusCallback) {
+                            sharedPageStatusCallback(eventPayload);
                         }
                     }
                 }
@@ -271,6 +308,49 @@ export function useDriverPartnershipSync() {
         }
     };
 
+    const applyOptimisticPartnershipUpdate = (e) => {
+        const nextStatus = e?.status || 'PENDING';
+        const targetPartnershipId = e?.partnershipId ? Number(e.partnershipId) : null;
+        const targetExpeditionId = e?.expeditionId ? Number(e.expeditionId) : null;
+
+        let matched = false;
+        const updatedList = partnerships.value.map((item) => {
+            const matchesByPartnership = targetPartnershipId && Number(item.partnership_id) === targetPartnershipId;
+            const matchesByExpedition = targetExpeditionId && Number(item.id) === targetExpeditionId;
+            if (matchesByPartnership || matchesByExpedition) {
+                matched = true;
+                return {
+                    ...item,
+                    status: nextStatus,
+                    partnered_at: nextStatus === 'ACTIVE' ? (e?.partneredAt || item.partnered_at) : item.partnered_at,
+                };
+            }
+            return item;
+        });
+
+        if (!matched && targetExpeditionId) {
+            updatedList.push({
+                id: targetExpeditionId,
+                partnership_id: targetPartnershipId || targetExpeditionId,
+                name: e?.expeditionName || 'Ekspedisi',
+                status: nextStatus,
+                partnered_at: e?.partneredAt || null,
+            });
+        }
+
+        partnerships.value = updatedList;
+        syncSnapshotFromList(updatedList);
+
+        if (driverProfile.value) {
+            const nextActive = updatedList.find((p) => p.status === 'ACTIVE');
+            driverProfile.value = {
+                ...driverProfile.value,
+                kyc_status: nextStatus === 'ACTIVE' ? 'VERIFIED' : driverProfile.value.kyc_status,
+                expedition_id: nextActive ? nextActive.id : null,
+            };
+        }
+    };
+
     const handleIncomingEchoEvent = (e) => {
         const pId = e?.partnershipId || e?.expeditionId;
         const status = e?.status || 'PENDING';
@@ -279,14 +359,16 @@ export function useDriverPartnershipSync() {
         }
 
         markNotified(pId, status);
+        applyOptimisticPartnershipUpdate(e);
         latestStatusEvent.value = { ...e, _ts: Date.now() };
 
-        // Segarkan daftar lokal agar status di modal profil langsung ikut berubah
-        fetchPartnerships({ detectChanges: false, silent: true });
-
-        if (pageStatusCallback) {
-            pageStatusCallback(e);
+        if (sharedPageStatusCallback) {
+            sharedPageStatusCallback(e);
         }
+
+        // Segarkan daftar lengkap dari server di latar belakang
+        fetchPartnerships({ detectChanges: false, silent: true });
+        scheduleNextPoll();
     };
 
     const handleIncomingKycEchoEvent = (e) => {
@@ -298,6 +380,13 @@ export function useDriverPartnershipSync() {
 
         markNotified(`kyc:${dId}`, kycStatus);
         kycSnapshot = kycStatus;
+        if (driverProfile.value) {
+            driverProfile.value = {
+                ...driverProfile.value,
+                kyc_status: kycStatus,
+            };
+        }
+
         const mappedStatus = kycStatus === 'VERIFIED' ? 'ACTIVE' : kycStatus;
         const payload = {
             ...e,
@@ -310,11 +399,12 @@ export function useDriverPartnershipSync() {
         };
         latestStatusEvent.value = payload;
 
-        fetchPartnerships({ detectChanges: false, silent: true });
-
-        if (pageStatusCallback) {
-            pageStatusCallback(payload);
+        if (sharedPageStatusCallback) {
+            sharedPageStatusCallback(payload);
         }
+
+        fetchPartnerships({ detectChanges: false, silent: true });
+        scheduleNextPoll();
     };
 
     const handleIncomingBlockEchoEvent = (e) => {
@@ -344,15 +434,16 @@ export function useDriverPartnershipSync() {
         };
         latestStatusEvent.value = payload;
 
-        fetchPartnerships({ detectChanges: false, silent: true });
-
-        if (pageStatusCallback) {
-            pageStatusCallback(payload);
+        if (sharedPageStatusCallback) {
+            sharedPageStatusCallback(payload);
         }
+
+        fetchPartnerships({ detectChanges: false, silent: true });
+        scheduleNextPoll();
     };
 
     const cleanupEchoListeners = () => {
-        for (const entry of echoChannels) {
+        for (const entry of activeEchoChannels) {
             try {
                 entry.channel.stopListening('.partnership.status_updated', entry.handler);
                 entry.channel.stopListening('partnership.status_updated', entry.handler);
@@ -362,7 +453,7 @@ export function useDriverPartnershipSync() {
                 entry.channel.stopListening('driver.block_updated', handleIncomingBlockEchoEvent);
             } catch (err) {}
         }
-        echoChannels = [];
+        activeEchoChannels = [];
     };
 
     const setupEchoListeners = () => {
@@ -385,14 +476,18 @@ export function useDriverPartnershipSync() {
             ch.listen('driver.kyc_updated', handleIncomingKycEchoEvent);
             ch.listen('.driver.block_updated', handleIncomingBlockEchoEvent);
             ch.listen('driver.block_updated', handleIncomingBlockEchoEvent);
-            echoChannels.push({ channel: ch, handler: handleIncomingEchoEvent });
+            activeEchoChannels.push({ channel: ch, handler: handleIncomingEchoEvent });
         }
     };
 
     const scheduleNextPoll = () => {
-        if (pollTimer) {
-            clearTimeout(pollTimer);
-            pollTimer = null;
+        if (sharedPollTimer) {
+            clearTimeout(sharedPollTimer);
+            sharedPollTimer = null;
+        }
+
+        if (activeSyncCount <= 0 && openModalsCount <= 0) {
+            return;
         }
 
         const hasPending = partnerships.value.some((p) => p.status === 'PENDING')
@@ -402,13 +497,13 @@ export function useDriverPartnershipSync() {
 
         // Lebih cepat saat modal terbuka / masih menunggu persetujuan / Echo tidak terhubung
         let intervalMs = 20000;
-        if (modalOpenFlag || hasPending) {
-            intervalMs = 6000;
+        if (openModalsCount > 0 || hasPending) {
+            intervalMs = 5000;
         } else if (!echoConnected) {
-            intervalMs = 12000;
+            intervalMs = 8000;
         }
 
-        pollTimer = setTimeout(async () => {
+        sharedPollTimer = setTimeout(async () => {
             if (typeof document === 'undefined' || document.visibilityState === 'visible') {
                 await fetchPartnerships({ detectChanges: true, silent: true });
             }
@@ -417,32 +512,46 @@ export function useDriverPartnershipSync() {
     };
 
     const setModalOpen = (isOpen) => {
-        modalOpenFlag = Boolean(isOpen);
         if (isOpen) {
+            openModalsCount += 1;
             fetchPartnerships({ detectChanges: true, silent: false });
+        } else if (openModalsCount > 0) {
+            openModalsCount -= 1;
         }
         scheduleNextPoll();
     };
 
     const startSync = async ({ onStatusChanged } = {}) => {
-        pageStatusCallback = onStatusChanged || null;
+        activeSyncCount += 1;
+        if (onStatusChanged) {
+            sharedPageStatusCallback = onStatusChanged;
+        }
 
         await fetchPartnerships({ detectChanges: false, silent: true });
         setupEchoListeners();
         scheduleNextPoll();
 
-        if (typeof document !== 'undefined' && !visibilityHandler) {
-            visibilityHandler = () => {
+        if (!sharedConnectionStopWatch) {
+            sharedConnectionStopWatch = watch(connectionState, (next, prev) => {
+                if (next === 'connected' && prev !== 'connected') {
+                    fetchPartnerships({ detectChanges: true, silent: true });
+                }
+                scheduleNextPoll();
+            });
+        }
+
+        if (typeof document !== 'undefined' && !sharedVisibilityHandler) {
+            sharedVisibilityHandler = () => {
                 if (document.visibilityState === 'visible') {
                     fetchPartnerships({ detectChanges: true, silent: true });
                 }
             };
-            document.addEventListener('visibilitychange', visibilityHandler);
+            document.addEventListener('visibilitychange', sharedVisibilityHandler);
         }
 
         try {
-            if (!appStateHandle) {
-                appStateHandle = await CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+            if (!sharedAppStateHandle) {
+                sharedAppStateHandle = await CapacitorApp.addListener('appStateChange', ({ isActive }) => {
                     if (isActive) {
                         fetchPartnerships({ detectChanges: true, silent: true });
                     }
@@ -452,24 +561,36 @@ export function useDriverPartnershipSync() {
     };
 
     const stopSync = () => {
-        pageStatusCallback = null;
+        if (activeSyncCount > 0) {
+            activeSyncCount -= 1;
+        }
+        if (activeSyncCount > 0) {
+            return;
+        }
+
+        sharedPageStatusCallback = null;
         cleanupEchoListeners();
 
-        if (pollTimer) {
-            clearTimeout(pollTimer);
-            pollTimer = null;
+        if (sharedPollTimer) {
+            clearTimeout(sharedPollTimer);
+            sharedPollTimer = null;
         }
 
-        if (typeof document !== 'undefined' && visibilityHandler) {
-            document.removeEventListener('visibilitychange', visibilityHandler);
-            visibilityHandler = null;
+        if (sharedConnectionStopWatch) {
+            sharedConnectionStopWatch();
+            sharedConnectionStopWatch = null;
         }
 
-        if (appStateHandle && typeof appStateHandle.remove === 'function') {
+        if (typeof document !== 'undefined' && sharedVisibilityHandler) {
+            document.removeEventListener('visibilitychange', sharedVisibilityHandler);
+            sharedVisibilityHandler = null;
+        }
+
+        if (sharedAppStateHandle && typeof sharedAppStateHandle.remove === 'function') {
             try {
-                appStateHandle.remove();
+                sharedAppStateHandle.remove();
             } catch (e) {}
-            appStateHandle = null;
+            sharedAppStateHandle = null;
         }
     };
 
@@ -485,8 +606,29 @@ export function useDriverPartnershipSync() {
         }
     };
 
+    const syncAvatarLocal = (avatarUrl) => {
+        if (!avatarUrl) return;
+        const cacheBusted = `${avatarUrl}${avatarUrl.includes('?') ? '&' : '?'}v=${Date.now()}`;
+        if (driverProfile.value) {
+            driverProfile.value = {
+                ...driverProfile.value,
+                avatar_url: cacheBusted,
+                selfie_photo_url: cacheBusted,
+            };
+        } else {
+            driverProfile.value = {
+                avatar_url: cacheBusted,
+                selfie_photo_url: cacheBusted,
+            };
+        }
+    };
+
     const reloadDriverPageProps = () => {
-        router.reload({ preserveScroll: true });
+        router.reload({
+            only: ['auth', 'manifest'],
+            preserveScroll: true,
+            preserveState: true,
+        });
     };
 
     return {
@@ -497,6 +639,7 @@ export function useDriverPartnershipSync() {
         latestStatusEvent,
         fetchPartnerships,
         syncVehiclesLocal,
+        syncAvatarLocal,
         setModalOpen,
         startSync,
         stopSync,

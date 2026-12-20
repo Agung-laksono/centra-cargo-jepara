@@ -160,31 +160,63 @@ const submitToggleDriverBlock = async (drv, shouldBlock, reason = '') => {
     }
 };
 
+let reloadTimer = null;
+let visibilitySyncHandler = null;
+
+const triggerRealtimeReload = () => {
+    clearTimeout(reloadTimer);
+    reloadTimer = setTimeout(() => {
+        router.reload({ preserveScroll: true, preserveState: true });
+    }, 200);
+};
+
 onMounted(() => {
     const echo = getEcho();
-    if (!echo) return;
+    if (echo) {
+        const userExpId = page.props.auth?.user?.expedition_id;
+        const channelName = userExpId ? `expedition.${userExpId}` : 'expeditions';
+        echoChannel = echo.channel(channelName);
 
-    const userExpId = page.props.auth?.user?.expedition_id;
-    const channelName = userExpId ? `expedition.${userExpId}` : 'expeditions';
-    echoChannel = echo.channel(channelName);
+        echoChannel.listen('.partnership.requested', triggerRealtimeReload);
+        echoChannel.listen('partnership.requested', triggerRealtimeReload);
+        echoChannel.listen('.partnership.status_updated', triggerRealtimeReload);
+        echoChannel.listen('partnership.status_updated', triggerRealtimeReload);
+        echoChannel.listen('.driver.kyc_updated', triggerRealtimeReload);
+        echoChannel.listen('driver.kyc_updated', triggerRealtimeReload);
+        echoChannel.listen('.driver.block_updated', triggerRealtimeReload);
+        echoChannel.listen('driver.block_updated', triggerRealtimeReload);
+        if (props.isSuperAdmin) {
+            echoChannel.listen('.independent_driver.registered', triggerRealtimeReload);
+            echoChannel.listen('independent_driver.registered', triggerRealtimeReload);
+        }
+    }
 
-    const reloadDrivers = () => {
-        router.reload({ preserveScroll: true });
-    };
-
-    echoChannel.listen('.partnership.requested', reloadDrivers);
-    echoChannel.listen('partnership.requested', reloadDrivers);
-    if (props.isSuperAdmin) {
-        echoChannel.listen('.independent_driver.registered', reloadDrivers);
-        echoChannel.listen('independent_driver.registered', reloadDrivers);
+    if (typeof document !== 'undefined') {
+        visibilitySyncHandler = () => {
+            if (document.visibilityState === 'visible') {
+                triggerRealtimeReload();
+            }
+        };
+        document.addEventListener('visibilitychange', visibilitySyncHandler);
     }
 });
 
 onUnmounted(() => {
+    clearTimeout(reloadTimer);
+    if (typeof document !== 'undefined' && visibilitySyncHandler) {
+        document.removeEventListener('visibilitychange', visibilitySyncHandler);
+        visibilitySyncHandler = null;
+    }
     if (echoChannel) {
         try {
             echoChannel.stopListening('.partnership.requested');
             echoChannel.stopListening('partnership.requested');
+            echoChannel.stopListening('.partnership.status_updated');
+            echoChannel.stopListening('partnership.status_updated');
+            echoChannel.stopListening('.driver.kyc_updated');
+            echoChannel.stopListening('driver.kyc_updated');
+            echoChannel.stopListening('.driver.block_updated');
+            echoChannel.stopListening('driver.block_updated');
             echoChannel.stopListening('.independent_driver.registered');
             echoChannel.stopListening('independent_driver.registered');
         } catch (e) {}

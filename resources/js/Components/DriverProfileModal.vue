@@ -5,6 +5,9 @@ import axios from 'axios';
 import { useDriverPartnershipSync } from '@/Composables/useDriverPartnershipSync';
 import { useBiometricAuth } from '@/Composables/useBiometricAuth';
 import DriverAvatar from '@/Components/DriverAvatar.vue';
+import { compressAvatarImage } from '@/Utils/imageCompression';
+import { Capacitor } from '@capacitor/core';
+import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 
 const props = defineProps({
     show: {
@@ -81,7 +84,8 @@ const vehicleName = computed(() => {
 });
 
 const driverAvatarUrl = computed(() => {
-    return driverProfile.value?.selfie_photo_url
+    return driverProfile.value?.avatar_url
+        || driverProfile.value?.selfie_photo_url
         || page.props.auth?.driver_photo_url
         || props.manifest?.driver_photo_url
         || '';
@@ -93,8 +97,95 @@ const {
     vehicles,
     driverProfile,
     syncVehiclesLocal,
+    syncAvatarLocal,
     setModalOpen,
 } = useDriverPartnershipSync();
+
+// Unggah Foto Profil Ringan
+const avatarFileInput = ref(null);
+const isUploadingAvatar = ref(false);
+const avatarMsg = ref(null);
+
+const uploadCompressedAvatar = async (source) => {
+    if (isUploadingAvatar.value) return;
+
+    try {
+        isUploadingAvatar.value = true;
+        avatarMsg.value = null;
+
+        const { file, sizeBytes } = await compressAvatarImage(source, {
+            size: 400,
+            maxBytes: 65 * 1024,
+        });
+
+        const formData = new FormData();
+        formData.append('avatar', file);
+
+        const res = await axios.post('/api/driver/profile/avatar', formData, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+        });
+
+        if (res.data?.avatar_url) {
+            syncAvatarLocal(res.data.avatar_url);
+        }
+
+        const kb = Math.max(1, Math.round(sizeBytes / 1024));
+        avatarMsg.value = {
+            type: 'success',
+            text: `Foto profil diperbarui (${kb} KB).`,
+        };
+        router.reload({ only: ['auth', 'manifest'], preserveScroll: true, preserveState: true });
+        setTimeout(() => { avatarMsg.value = null; }, 4000);
+    } catch (err) {
+        avatarMsg.value = {
+            type: 'error',
+            text: err.response?.data?.message || err.message || 'Gagal mengunggah foto profil.',
+        };
+        setTimeout(() => { avatarMsg.value = null; }, 4500);
+    } finally {
+        isUploadingAvatar.value = false;
+        if (avatarFileInput.value) {
+            avatarFileInput.value.value = '';
+        }
+    }
+};
+
+const triggerAvatarPicker = async () => {
+    if (isUploadingAvatar.value) return;
+    avatarMsg.value = null;
+
+    if (Capacitor.isNativePlatform()) {
+        try {
+            const photo = await Camera.getPhoto({
+                quality: 75,
+                width: 640,
+                allowEditing: false,
+                resultType: CameraResultType.DataUrl,
+                source: CameraSource.Prompt,
+                promptLabelHeader: 'Foto Profil',
+                promptLabelPhoto: 'Pilih dari Galeri',
+                promptLabelPicture: 'Ambil Foto Kamera',
+            });
+            if (photo?.dataUrl) {
+                await uploadCompressedAvatar(photo.dataUrl);
+            }
+            return;
+        } catch (err) {
+            const msg = (err?.message || '').toLowerCase();
+            if (msg.includes('cancel') || msg.includes('dismiss')) {
+                return;
+            }
+        }
+    }
+
+    avatarFileInput.value?.click();
+};
+
+const onAvatarFileSelected = async (event) => {
+    const file = event.target?.files?.[0];
+    if (!file) return;
+    await uploadCompressedAvatar(file);
+};
 
 // Kelola Banyak Armada
 const showAddVehicleForm = ref(false);
@@ -278,29 +369,72 @@ const handleLogout = async () => {
                 <div class="p-4 pb-6 space-y-4 overflow-y-auto flex-1 bg-[#F5F6F8] text-gray-800">
                         
                         <!-- Kartu Profil Utama -->
-                        <div class="bg-white p-4 rounded-xl border border-gray-200 flex items-center gap-3.5">
-                            <DriverAvatar
-                                :src="driverAvatarUrl"
-                                :name="driverName"
-                                variant="modal"
-                            />
-                            <div class="flex-1 min-w-0">
-                                <h4 class="font-bold text-base text-gray-900 truncate leading-snug">{{ driverName }}</h4>
-                                <p class="text-xs text-gray-500 truncate">{{ roleLabel }}</p>
-
-                                <div v-if="isMultiExpedition" class="mt-1.5 flex flex-wrap gap-1">
+                        <div class="bg-white p-4 rounded-xl border border-gray-200 space-y-2.5">
+                            <div class="flex items-center gap-3.5">
+                                <button
+                                    type="button"
+                                    @click="triggerAvatarPicker"
+                                    :disabled="isUploadingAvatar"
+                                    class="relative group shrink-0 rounded-xl focus:outline-none disabled:opacity-70"
+                                    title="Ubah Foto Profil"
+                                >
+                                    <DriverAvatar
+                                        :src="driverAvatarUrl"
+                                        :name="driverName"
+                                        variant="modal"
+                                    />
                                     <span
-                                        v-for="p in activePartnerships"
-                                        :key="p.id"
-                                        class="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded bg-gray-100 text-gray-700"
+                                        class="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-gray-900 text-white border-2 border-white flex items-center justify-center text-[10px] shadow-sm"
                                     >
-                                        <span class="w-1.5 h-1.5 rounded-full shrink-0" :style="{ backgroundColor: p.theme_color || '#8B5A2B' }"></span>
-                                        <span class="truncate max-w-[110px]">{{ p.name }}</span>
+                                        <i v-if="isUploadingAvatar" class="ri-loader-4-line animate-spin"></i>
+                                        <i v-else class="ri-camera-line"></i>
                                     </span>
+                                </button>
+
+                                <input
+                                    ref="avatarFileInput"
+                                    type="file"
+                                    accept="image/*"
+                                    class="hidden"
+                                    @change="onAvatarFileSelected"
+                                />
+
+                                <div class="flex-1 min-w-0">
+                                    <h4 class="font-bold text-base text-gray-900 truncate leading-snug">{{ driverName }}</h4>
+                                    <p class="text-xs text-gray-500 truncate">{{ roleLabel }}</p>
+
+                                    <div v-if="isMultiExpedition" class="mt-1.5 flex flex-wrap gap-1">
+                                        <span
+                                            v-for="p in activePartnerships"
+                                            :key="p.id"
+                                            class="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded bg-gray-100 text-gray-700"
+                                        >
+                                            <span class="w-1.5 h-1.5 rounded-full shrink-0" :style="{ backgroundColor: p.theme_color || '#8B5A2B' }"></span>
+                                            <span class="truncate max-w-[110px]">{{ p.name }}</span>
+                                        </span>
+                                    </div>
+                                    <p v-else class="text-xs text-gray-400 truncate mt-0.5">
+                                        {{ activeExpeditionName || expeditionName }}
+                                    </p>
                                 </div>
-                                <p v-else class="text-xs text-gray-400 truncate mt-0.5">
-                                    {{ activeExpeditionName || expeditionName }}
-                                </p>
+
+                                <button
+                                    type="button"
+                                    @click="triggerAvatarPicker"
+                                    :disabled="isUploadingAvatar"
+                                    class="px-2.5 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 text-[11px] font-semibold transition shrink-0 disabled:opacity-50"
+                                >
+                                    {{ isUploadingAvatar ? 'Mengunggah...' : 'Ganti Foto' }}
+                                </button>
+                            </div>
+
+                            <div
+                                v-if="avatarMsg"
+                                class="p-2 rounded-lg text-[11px] font-medium flex items-center gap-1.5"
+                                :class="avatarMsg.type === 'success' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-red-50 text-red-700 border border-red-200'"
+                            >
+                                <i :class="avatarMsg.type === 'success' ? 'ri-checkbox-circle-fill' : 'ri-error-warning-fill'"></i>
+                                <span>{{ avatarMsg.text }}</span>
                             </div>
                         </div>
 

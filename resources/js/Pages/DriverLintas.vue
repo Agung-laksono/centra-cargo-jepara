@@ -694,7 +694,8 @@ const onboardingState = computed(() => getDriverOnboardingState({
     user: page.props.auth?.user,
 }));
 const driverAvatarUrl = computed(() => {
-    return driverProfile.value?.selfie_photo_url
+    return driverProfile.value?.avatar_url
+        || driverProfile.value?.selfie_photo_url
         || page.props.auth?.driver_photo_url
         || activeManifest.value?.driver_photo_url
         || '';
@@ -713,6 +714,13 @@ const driverBlockState = computed(() => {
         || { is_blocked: false, reason: '', blocked_at: '' };
 });
 const isDriverBlocked = computed(() => Boolean(driverBlockState.value?.is_blocked));
+
+watch(() => onboardingState.value.canScanManifest, (canScan) => {
+    if (!canScan) {
+        isManifestScannerOpen.value = false;
+        showManualManifestInput.value = false;
+    }
+});
 
 watch(isDriverBlocked, (blocked) => {
     if (blocked) {
@@ -754,7 +762,7 @@ const handlePartnershipStatus = (e) => {
 
     setTimeout(() => {
         reloadDriverPageProps();
-    }, 1500);
+    }, 300);
 };
 
 let warehousePollTimer = null;

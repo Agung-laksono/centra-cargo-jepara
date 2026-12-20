@@ -59,6 +59,7 @@ class DriverKycStatusUpdated implements ShouldBroadcastNow
     {
         $channels = [
             new Channel('driver.'.$this->driverId),
+            new Channel('expeditions'),
         ];
 
         if ($this->userId) {

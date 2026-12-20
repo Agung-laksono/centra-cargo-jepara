@@ -82,6 +82,7 @@ Route::middleware('auth')->group(function () {
 
     // Handshake Kemitraan Supir & Ekspedisi
     Route::get('/api/driver/partnerships', [DriverOnboardingController::class, 'getPartnerships'])->name('driver.partnerships');
+    Route::post('/api/driver/profile/avatar', [DriverOnboardingController::class, 'updateProfileAvatar'])->name('driver.profile.avatar');
     Route::post('/api/driver/handshake', [DriverOnboardingController::class, 'connectHandshake'])->name('driver.handshake');
     Route::post('/api/driver/claim-manifest', [DriverOnboardingController::class, 'claimManifest'])->name('driver.claim.manifest');
     Route::get('/api/driver/vehicles', [DriverOnboardingController::class, 'getVehicles'])->name('driver.vehicles.index');
@@ -258,7 +259,7 @@ Route::get('/supir/pickup', function (Request $request) {
                     'id' => null,
                     'status' => 'STANDBY',
                     'driver_name' => $user->name,
-                    'driver_photo_url' => DriverOnboardingController::resolvePublicPhotoUrl($driver?->selfie_photo_path ?: $driver?->avatar_path),
+                    'driver_photo_url' => DriverOnboardingController::resolvePublicPhotoUrl($driver?->avatar_path ?: $driver?->selfie_photo_path),
                     'vehicle_name' => $driver?->vehicle_name,
                     'expedition_name' => $user->expedition?->name,
                     'token' => null,
@@ -344,7 +345,7 @@ Route::get('/supir/pickup', function (Request $request) {
             'id' => $manifest->id,
             'status' => $manifest->status,
             'driver_name' => $manifest->driver->name ?? 'Supir',
-            'driver_photo_url' => DriverOnboardingController::resolvePublicPhotoUrl($manifest->driver?->selfie_photo_path ?: $manifest->driver?->avatar_path),
+            'driver_photo_url' => DriverOnboardingController::resolvePublicPhotoUrl($manifest->driver?->avatar_path ?: $manifest->driver?->selfie_photo_path),
             'driver_block' => [
                 'is_blocked' => (bool) ($manifest->driver?->is_blocked ?? false),
                 'reason' => $manifest->driver?->blocked_reason,
@@ -445,7 +446,7 @@ Route::get('/supir/lintas', function (Request $request) {
                     'id' => null,
                     'status' => 'STANDBY',
                     'driver_name' => $user->name,
-                    'driver_photo_url' => DriverOnboardingController::resolvePublicPhotoUrl($driver?->selfie_photo_path ?: $driver?->avatar_path),
+                    'driver_photo_url' => DriverOnboardingController::resolvePublicPhotoUrl($driver?->avatar_path ?: $driver?->selfie_photo_path),
                     'vehicle_name' => $driver?->vehicle_name,
                     'token' => null,
                     'destination_warehouse' => null,
@@ -525,7 +526,7 @@ Route::get('/supir/lintas', function (Request $request) {
             'id' => $manifest->id,
             'status' => $manifest->status,
             'driver_name' => $manifest->driver->name ?? 'Supir',
-            'driver_photo_url' => DriverOnboardingController::resolvePublicPhotoUrl($manifest->driver?->selfie_photo_path ?: $manifest->driver?->avatar_path),
+            'driver_photo_url' => DriverOnboardingController::resolvePublicPhotoUrl($manifest->driver?->avatar_path ?: $manifest->driver?->selfie_photo_path),
             'driver_block' => [
                 'is_blocked' => (bool) ($manifest->driver?->is_blocked ?? false),
                 'reason' => $manifest->driver?->blocked_reason,

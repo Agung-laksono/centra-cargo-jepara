@@ -208,8 +208,17 @@ const setupGlobalEcho = () => {
             },
         });
     };
+    const refreshBadgeAuth = () => {
+        router.reload({ only: ['auth'], preserveScroll: true, preserveState: true });
+    };
     expChannel.listen('.partnership.requested', handlePartnershipRequest);
     expChannel.listen('partnership.requested', handlePartnershipRequest);
+    expChannel.listen('.partnership.status_updated', refreshBadgeAuth);
+    expChannel.listen('partnership.status_updated', refreshBadgeAuth);
+    expChannel.listen('.driver.kyc_updated', refreshBadgeAuth);
+    expChannel.listen('driver.kyc_updated', refreshBadgeAuth);
+    expChannel.listen('.driver.block_updated', refreshBadgeAuth);
+    expChannel.listen('driver.block_updated', refreshBadgeAuth);
 
     if (!userExpeditionId) {
         const handleIndependentDriverRegistered = (e) => {
@@ -262,6 +271,12 @@ const cleanupGlobalEcho = () => {
         try {
             ch.stopListening('.partnership.requested');
             ch.stopListening('partnership.requested');
+            ch.stopListening('.partnership.status_updated');
+            ch.stopListening('partnership.status_updated');
+            ch.stopListening('.driver.kyc_updated');
+            ch.stopListening('driver.kyc_updated');
+            ch.stopListening('.driver.block_updated');
+            ch.stopListening('driver.block_updated');
             ch.stopListening('.independent_driver.registered');
             ch.stopListening('independent_driver.registered');
             ch.stopListening('.manifest.handshaked');

@@ -63,6 +63,7 @@ class PartnershipStatusUpdated implements ShouldBroadcastNow
     {
         $channels = [
             new Channel('driver-partnerships'),
+            new Channel('expeditions'),
         ];
 
         if ($this->driverId) {

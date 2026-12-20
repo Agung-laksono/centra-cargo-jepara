@@ -326,10 +326,12 @@ class DriverOnboardingController extends Controller
                 'vehicle_name' => $driver->vehicle_name,
                 'phone' => $driver->phone_number,
                 'nik' => $driver->nik,
+                'expedition_id' => $driver->expedition_id,
                 'kyc_status' => $driver->kyc_status,
                 'is_blocked' => (bool) $driver->is_blocked,
                 'blocked_reason' => $driver->blocked_reason,
                 'blocked_at' => $driver->blocked_at?->format('d/m/Y H:i'),
+                'avatar_url' => $this->publicPhotoUrl($driver->avatar_path ?: $driver->selfie_photo_path),
                 'ktp_photo_url' => $this->publicPhotoUrl($driver->ktp_photo_path),
                 'selfie_photo_url' => $this->publicPhotoUrl($driver->selfie_photo_path ?: $driver->avatar_path),
             ],
@@ -891,7 +893,11 @@ class DriverOnboardingController extends Controller
 
         if ($newStatus === 'ACTIVE') {
             $partnership->partnered_at = now();
+        }
 
+        $partnership->save();
+
+        if ($newStatus === 'ACTIVE') {
             // Set default expedition supir jika belum punya
             if ($partnership->user && ! $partnership->user->expedition_id) {
                 $partnership->user->update(['expedition_id' => $partnership->expedition_id]);
@@ -903,11 +909,31 @@ class DriverOnboardingController extends Controller
                 }
                 $partnership->driver->update($driverUpdates);
             }
-        } elseif ($newStatus === 'REJECTED' && $partnership->driver && $partnership->driver->kyc_status === 'PENDING') {
-            $partnership->driver->update(['kyc_status' => 'REJECTED']);
-        }
+        } else {
+            if ($newStatus === 'REJECTED' && $partnership->driver && $partnership->driver->kyc_status === 'PENDING') {
+                $partnership->driver->update(['kyc_status' => 'REJECTED']);
+            }
 
-        $partnership->save();
+            // Sinkronkan expedition_id aktif supir: arahkan ke mitra aktif lain jika masih ada, atau kosongkan
+            $fallbackPartnership = DriverExpedition::where('driver_id', $partnership->driver_id)
+                ->where('status', 'ACTIVE')
+                ->orderByDesc('partnered_at')
+                ->first();
+            $fallbackExpeditionId = $fallbackPartnership?->expedition_id;
+
+            if ($partnership->user && (
+                (int) $partnership->user->expedition_id === (int) $partnership->expedition_id
+                || $fallbackExpeditionId === null
+            )) {
+                $partnership->user->update(['expedition_id' => $fallbackExpeditionId]);
+            }
+            if ($partnership->driver && (
+                (int) $partnership->driver->expedition_id === (int) $partnership->expedition_id
+                || $fallbackExpeditionId === null
+            )) {
+                $partnership->driver->update(['expedition_id' => $fallbackExpeditionId]);
+            }
+        }
 
         try {
             broadcast(new PartnershipStatusUpdated($partnership));
@@ -1426,6 +1452,131 @@ class DriverOnboardingController extends Controller
             'vehicle_name' => $driver->fresh()->vehicle_name,
             'vehicles' => $driver->vehicles()->get(['id', 'name', 'is_active']),
         ]);
+    }
+
+    /**
+     * Unggah & perbarui foto profil supir dengan optimasi ukuran ringan.
+     */
+    public function updateProfileAvatar(Request $request)
+    {
+        $request->validate([
+            'avatar' => 'required|image|mimes:jpeg,png,jpg,webp|max:5120',
+        ], [
+            'avatar.required' => 'Pilih foto profil terlebih dahulu.',
+            'avatar.image' => 'Berkas harus berupa gambar.',
+            'avatar.mimes' => 'Format gambar harus JPG, PNG, atau WebP.',
+            'avatar.max' => 'Ukuran gambar maksimal 5 MB.',
+        ]);
+
+        $user = Auth::user();
+        if (! $user) {
+            return response()->json(['status' => 'error', 'message' => 'Sesi tidak sah.'], 401);
+        }
+
+        $driver = $this->resolveOrCreateDriver($user);
+        if ($driver->isBlocked()) {
+            return $this->blockedDriverResponse($driver);
+        }
+
+        $uploadedFile = $request->file('avatar');
+        $storedPath = $this->storeCompressedAvatar($uploadedFile, $driver->id);
+
+        if ($driver->avatar_path && $driver->avatar_path !== $storedPath) {
+            Storage::disk('public')->delete($driver->avatar_path);
+        }
+
+        $driver->update(['avatar_path' => $storedPath]);
+        $avatarUrl = $this->publicPhotoUrl($storedPath);
+        $user->update(['avatar_url' => $avatarUrl]);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Foto profil berhasil diperbarui.',
+            'avatar_url' => $avatarUrl,
+        ]);
+    }
+
+    /**
+     * Kompres dan simpan avatar berukuran ringan (maks 400x400 WebP/JPEG) di disk public.
+     */
+    protected function storeCompressedAvatar(\Illuminate\Http\UploadedFile $file, int $driverId): string
+    {
+        $raw = @file_get_contents($file->getRealPath());
+        if ($raw === false || ! function_exists('imagecreatefromstring')) {
+            return $file->store('avatars', 'public');
+        }
+
+        $src = @imagecreatefromstring($raw);
+        if (! $src) {
+            return $file->store('avatars', 'public');
+        }
+
+        // Perbaiki orientasi EXIF bila foto berasal dari kamera HP (JPEG)
+        if (function_exists('exif_read_data')) {
+            try {
+                $exif = @exif_read_data($file->getRealPath());
+                $orientation = (int) ($exif['Orientation'] ?? 1);
+                if ($orientation === 3) {
+                    $src = imagerotate($src, 180, 0) ?: $src;
+                } elseif ($orientation === 6) {
+                    $src = imagerotate($src, -90, 0) ?: $src;
+                } elseif ($orientation === 8) {
+                    $src = imagerotate($src, 90, 0) ?: $src;
+                }
+            } catch (\Throwable) {
+            }
+        }
+
+        $srcW = imagesx($src);
+        $srcH = imagesy($src);
+        if ($srcW <= 0 || $srcH <= 0) {
+            imagedestroy($src);
+
+            return $file->store('avatars', 'public');
+        }
+
+        // Crop persegi di tengah dan perkecil ke maksimal 400x400 agar ringan
+        $cropSize = min($srcW, $srcH);
+        $srcX = (int) floor(($srcW - $cropSize) / 2);
+        $srcY = (int) floor(($srcH - $cropSize) / 2);
+        $targetSize = min($cropSize, 400);
+
+        $dst = imagecreatetruecolor($targetSize, $targetSize);
+        imagealphablending($dst, false);
+        imagesavealpha($dst, true);
+        $transparent = imagecolorallocatealpha($dst, 255, 255, 255, 127);
+        imagefilledrectangle($dst, 0, 0, $targetSize, $targetSize, $transparent);
+        imagecopyresampled($dst, $src, 0, 0, $srcX, $srcY, $targetSize, $targetSize, $cropSize, $cropSize);
+
+        ob_start();
+        $ext = 'jpg';
+        if (function_exists('imagewebp')) {
+            $ok = imagewebp($dst, null, 75);
+            if ($ok) {
+                $ext = 'webp';
+            }
+        }
+        if ($ext === 'jpg') {
+            $whiteBg = imagecreatetruecolor($targetSize, $targetSize);
+            $white = imagecolorallocate($whiteBg, 255, 255, 255);
+            imagefilledrectangle($whiteBg, 0, 0, $targetSize, $targetSize, $white);
+            imagecopy($whiteBg, $dst, 0, 0, 0, 0, $targetSize, $targetSize);
+            imagejpeg($whiteBg, null, 75);
+            imagedestroy($whiteBg);
+        }
+        $encoded = ob_get_clean();
+
+        imagedestroy($src);
+        imagedestroy($dst);
+
+        if (! $encoded) {
+            return $file->store('avatars', 'public');
+        }
+
+        $path = 'avatars/driver-'.$driverId.'-'.Str::random(10).'.'.$ext;
+        Storage::disk('public')->put($path, $encoded);
+
+        return $path;
     }
 
     protected function resolveOrCreateDriver(User $user): Driver

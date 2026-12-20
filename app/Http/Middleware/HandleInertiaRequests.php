@@ -117,7 +117,7 @@ class HandleInertiaRequests extends Middleware
                 $driverRecord = DriverOnboardingController::findDriverForUser($authUser);
                 if ($driverRecord) {
                     $driverPhotoUrl = DriverOnboardingController::resolvePublicPhotoUrl(
-                        $driverRecord->selfie_photo_path ?: $driverRecord->avatar_path
+                        $driverRecord->avatar_path ?: $driverRecord->selfie_photo_path
                     );
                     $driverBlock = [
                         'is_blocked' => (bool) $driverRecord->is_blocked,

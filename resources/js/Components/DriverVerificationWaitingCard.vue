@@ -16,7 +16,7 @@ const emit = defineEmits(['open-profile']);
             <span
                 class="absolute inset-2 rounded-full animate-ping opacity-20"
                 :class="{
-                    'bg-amber-400': onboardingState.tone === 'pending',
+                    'bg-amber-400': onboardingState.tone === 'pending' || onboardingState.tone === 'inactive',
                     'bg-red-400': onboardingState.tone === 'rejected',
                     'bg-blue-400': onboardingState.tone === 'needs_expedition',
                 }"
@@ -25,7 +25,7 @@ const emit = defineEmits(['open-profile']);
             <span
                 class="absolute inset-4 rounded-full border"
                 :class="{
-                    'border-amber-400/25 bg-amber-500/10': onboardingState.tone === 'pending',
+                    'border-amber-400/25 bg-amber-500/10': onboardingState.tone === 'pending' || onboardingState.tone === 'inactive',
                     'border-red-400/25 bg-red-500/10': onboardingState.tone === 'rejected',
                     'border-blue-400/25 bg-blue-500/10': onboardingState.tone === 'needs_expedition',
                 }"
@@ -100,16 +100,21 @@ const emit = defineEmits(['open-profile']);
             <p class="text-sm font-bold text-white">
                 {{ onboardingState.title }}
             </p>
+            <p v-if="onboardingState.message" class="text-xs text-gray-400 leading-relaxed px-2">
+                {{ onboardingState.message }}
+            </p>
             <button
                 type="button"
                 @click="emit('open-profile')"
                 class="px-4 py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition active:scale-[0.98]"
                 :class="onboardingState.tone === 'rejected'
                     ? 'bg-red-600 hover:bg-red-500 text-white'
-                    : 'bg-blue-600 hover:bg-blue-500 text-white'"
+                    : (onboardingState.tone === 'inactive'
+                        ? 'bg-amber-600 hover:bg-amber-500 text-white'
+                        : 'bg-blue-600 hover:bg-blue-500 text-white')"
             >
                 <i class="ri-qr-scan-2-line text-sm"></i>
-                <span>{{ onboardingState.tone === 'needs_expedition' ? 'Scan QR Ekspedisi Mitra' : 'Buka Profil' }}</span>
+                <span>{{ onboardingState.tone === 'needs_expedition' || onboardingState.tone === 'inactive' ? 'Scan QR Ekspedisi Mitra' : 'Buka Profil' }}</span>
             </button>
         </template>
     </div>
