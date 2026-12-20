@@ -502,10 +502,12 @@ const namaPenerima = ref('');
 const paymentMethod = ref('CASH_DRIVER');
 const paymentNote = ref('');
 const paymentProofImage = ref(null);
+const isKoliValidatorOpen = ref(false);
 const isScannerOpen = ref(false);
 
 const bukaModal = (item) => {
     podValidationError.value = '';
+    isKoliValidatorOpen.value = false;
     isScannerOpen.value = false;
     manualBarcode.value = '';
     koliMessage.value = { type: '', text: '' };
@@ -517,6 +519,24 @@ const bukaModal = (item) => {
     paymentNote.value = item.paymentNote || '';
     paymentProofImage.value = item.paymentProofBase64 || null;
 };
+
+const openKoliValidator = () => {
+    koliMessage.value = { type: '', text: '' };
+    manualBarcode.value = '';
+    isKoliValidatorOpen.value = true;
+    isScannerOpen.value = !semuaKoliTervalidasi.value;
+};
+
+const closeKoliValidator = () => {
+    isScannerOpen.value = false;
+    isKoliValidatorOpen.value = false;
+};
+
+watch(isModalOpen, (open) => {
+    if (!open) {
+        closeKoliValidator();
+    }
+});
 
 const bukaScanner = () => {
     isScannerOpen.value = !isScannerOpen.value;
@@ -534,6 +554,25 @@ const showKoliMessage = (type, text) => {
     }, 3000);
 };
 
+const handleMatchedKoli = (koli) => {
+    if (koli.scanned) {
+        if (navigator.vibrate) navigator.vibrate([40, 40]);
+        showKoliMessage('error', `Koli ${koli.barcode || '#' + koli.id} sudah ter-scan sebelumnya.`);
+        return;
+    }
+
+    koli.scanned = true;
+    playDriverBeep(true);
+    if (navigator.vibrate) navigator.vibrate(100);
+
+    if (semuaKoliTervalidasi.value) {
+        isScannerOpen.value = false;
+        showKoliMessage('success', 'Semua koli berhasil divalidasi!');
+    } else {
+        showKoliMessage('success', `Koli cocok! (${selectedScannedCount.value}/${selectedTotalKoli.value})`);
+    }
+};
+
 const submitManualBarcode = () => {
     let input = manualBarcode.value.trim().toUpperCase();
     if (!input) return;
@@ -548,17 +587,16 @@ const submitManualBarcode = () => {
         });
 
         if (koli) {
-            koli.scanned = true;
             manualBarcode.value = ''; // clear on success
-            showKoliMessage('success', 'Koli berhasil divalidasi!');
+            handleMatchedKoli(koli);
         } else {
+            playDriverBeep(false);
             showKoliMessage('error', 'Kode salah atau tidak ditemukan di resi ini.');
         }
     }
 };
 
 const onBarcodeScanned = (barcode) => {
-    isScannerOpen.value = false;
     if (selectedAntaran.value && selectedAntaran.value.kolis) {
         const cleanCode = (barcode || '').trim().toUpperCase();
         
@@ -568,17 +606,18 @@ const onBarcodeScanned = (barcode) => {
             return b === cleanCode || b.endsWith('-' + cleanCode);
         });
         if (koli) {
-            koli.scanned = true;
-            showKoliMessage('success', 'Barcode cocok! Koli divalidasi.');
+            handleMatchedKoli(koli);
             return;
         }
 
         // 2. Jika yang discan adalah nomor resi (Bukan Koli)
         if (cleanCode === selectedAntaran.value.resi.toUpperCase() || cleanCode.includes(selectedAntaran.value.resi.toUpperCase())) {
-            showKoliMessage('error', '⚠️ Ini Nomor Resi! Wajib scan Barcode Garis Koli fisik.');
+            playDriverBeep(false);
+            showKoliMessage('error', 'Ini Nomor Resi! Wajib scan Barcode Garis Koli fisik.');
             return;
         }
 
+        playDriverBeep(false);
         showKoliMessage('error', 'Barcode tidak cocok dengan resi atau koli ini!');
     }
 };
@@ -889,6 +928,9 @@ useBackHandler(isQrZoomOpen, () => {
 });
 useBackHandler(isModalOpen, () => {
     isModalOpen.value = false;
+});
+useBackHandler(isKoliValidatorOpen, () => {
+    closeKoliValidator();
 });
 useBackHandler(isScannerOpen, () => {
     isScannerOpen.value = false;
@@ -1477,18 +1519,9 @@ onUnmounted(() => {
                             </div>
                         </div>
 
-                        <div class="flex items-center gap-1.5 shrink-0">
-                            <span
-                                v-if="selectedAntaran?.isCod"
-                                class="px-2 py-0.5 rounded-full bg-red-50 dark:bg-red-500/15 text-red-600 dark:text-red-300 border border-red-200/80 dark:border-red-500/30 text-[10px] font-bold"
-                            >
+                        <div v-if="selectedAntaran?.isCod" class="flex items-center gap-1.5 shrink-0">
+                            <span class="px-2 py-0.5 rounded-full bg-red-50 dark:bg-red-500/15 text-red-600 dark:text-red-300 border border-red-200/80 dark:border-red-500/30 text-[10px] font-bold">
                                 COD
-                            </span>
-                            <span
-                                v-else
-                                class="px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold"
-                            >
-                                Lunas
                             </span>
                         </div>
                     </header>
@@ -1502,15 +1535,9 @@ onUnmounted(() => {
                                     <i class="ri-user-location-fill text-lg"></i>
                                 </div>
                                 <div class="min-w-0 flex-1">
-                                    <div class="flex items-center justify-between gap-2">
-                                        <h4 class="font-bold text-sm text-gray-900 dark:text-white truncate">{{ selectedAntaran?.penerima }}</h4>
-                                        <span class="text-[11px] font-semibold text-gray-500 dark:text-gray-400 shrink-0">{{ selectedAntaran?.koli }} Koli</span>
-                                    </div>
+                                    <h4 class="font-bold text-sm text-gray-900 dark:text-white truncate">{{ selectedAntaran?.penerima }}</h4>
                                     <p class="text-xs text-gray-500 dark:text-gray-400 mt-1 leading-relaxed">
                                         {{ selectedAntaran?.alamatLengkap || selectedAntaran?.alamat }}
-                                    </p>
-                                    <p v-if="selectedAntaran?.telepon" class="text-[11px] font-mono text-gray-400 dark:text-gray-500 mt-1">
-                                        {{ selectedAntaran.telepon }}
                                     </p>
                                 </div>
                             </div>
@@ -1537,128 +1564,43 @@ onUnmounted(() => {
                             </div>
                         </div>
 
-                        <!-- Validasi Koli -->
-                        <div class="bg-white dark:bg-[#1A1D22] p-4 rounded-xl border border-gray-200 dark:border-[#2A3039] space-y-3">
-                            <div class="flex items-center justify-between gap-2">
-                                <div>
-                                    <h5 class="font-bold text-xs text-gray-900 dark:text-white">Validasi Koli</h5>
-                                    <p class="text-[11px] text-gray-500 dark:text-gray-400">Scan barcode atau ketuk daftar koli di bawah</p>
-                                </div>
-                                <span
-                                    class="px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0"
+                        <!-- Validasi Koli (Trigger ke Sub-Modal Scanner Fullscreen) -->
+                        <button
+                            type="button"
+                            @click="openKoliValidator"
+                            class="w-full bg-white dark:bg-[#1A1D22] hover:bg-gray-50 dark:hover:bg-[#23272F] p-4 rounded-xl border transition text-left flex items-center justify-between gap-3 active:scale-[0.99]"
+                            :class="semuaKoliTervalidasi
+                                ? 'border-emerald-200 dark:border-emerald-500/30'
+                                : 'border-gray-200 dark:border-[#2A3039]'"
+                        >
+                            <div class="flex items-center gap-3 min-w-0">
+                                <div
+                                    class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
                                     :class="semuaKoliTervalidasi
-                                        ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                                        : 'bg-gray-100 dark:bg-[#242931] text-gray-700 dark:text-gray-200'"
+                                        ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                        : 'bg-primary/10 text-primary'"
                                 >
-                                    {{ selectedScannedCount }}/{{ selectedTotalKoli }} koli
-                                </span>
-                            </div>
-
-                            <!-- Progress Bar -->
-                            <div class="w-full h-1.5 bg-gray-100 dark:bg-[#242931] rounded-full overflow-hidden">
-                                <div
-                                    class="h-full transition-all duration-300 rounded-full"
-                                    :class="semuaKoliTervalidasi ? 'bg-emerald-500' : 'bg-primary'"
-                                    :style="{ width: selectedKoliProgressPct + '%' }"
-                                ></div>
-                            </div>
-
-                            <!-- Scanner Controls -->
-                            <div class="space-y-2">
-                                <button
-                                    type="button"
-                                    @click="bukaScanner"
-                                    class="w-full py-2.5 px-3 rounded-xl font-semibold text-xs flex items-center justify-center gap-1.5 transition active:scale-[0.99]"
-                                    :class="isScannerOpen
-                                        ? 'bg-gray-100 dark:bg-[#242931] text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-[#2E343D]'
-                                        : 'bg-gray-900 dark:bg-primary hover:bg-black dark:hover:bg-primaryDark text-white'"
-                                >
-                                    <i :class="isScannerOpen ? 'ri-camera-off-line' : 'ri-qr-scan-2-line'" class="text-sm"></i>
-                                    <span>{{ isScannerOpen ? 'Tutup Kamera Scanner' : 'Scan Barcode Koli' }}</span>
-                                </button>
-
-                                <!-- Scanner View (Inline) -->
-                                <div v-if="isScannerOpen" class="h-56 rounded-xl overflow-hidden relative bg-black border border-gray-200 dark:border-[#2A3039]">
-                                    <BarcodeScanner
-                                        :showClose="false"
-                                        initialMode="koli"
-                                        :allowModeSwitch="false"
-                                        :clean-view="true"
-                                        @scan="onBarcodeScanned"
-                                        @close="isScannerOpen = false"
-                                    />
+                                    <i :class="semuaKoliTervalidasi ? 'ri-checkbox-circle-fill' : 'ri-qr-scan-2-line'" class="text-lg"></i>
                                 </div>
-
-                                <!-- Manual Barcode Input -->
-                                <form @submit.prevent="submitManualBarcode" class="flex gap-1.5">
-                                    <input
-                                        type="text"
-                                        v-model="manualBarcode"
-                                        placeholder="Ketik 3 digit akhir atau kode koli..."
-                                        class="flex-1 px-3 py-2 text-xs font-mono border border-gray-300 dark:border-[#2E343D] bg-white dark:bg-[#121417] rounded-xl text-gray-800 dark:text-white placeholder-gray-400 uppercase focus:border-primary focus:ring-1 focus:ring-primary outline-none"
-                                    />
-                                    <button
-                                        type="submit"
-                                        :disabled="!manualBarcode.trim()"
-                                        class="px-3.5 py-2 bg-primary hover:bg-primaryDark text-white text-xs font-semibold rounded-xl transition disabled:opacity-50"
-                                    >
-                                        Cek
-                                    </button>
-                                </form>
-                            </div>
-
-                            <!-- Inline Notification -->
-                            <Transition name="fade">
-                                <div
-                                    v-if="koliMessage.text"
-                                    class="p-2.5 rounded-xl text-xs font-medium flex items-center gap-2 border"
-                                    :class="koliMessage.type === 'error'
-                                        ? 'bg-red-50 dark:bg-red-500/15 text-red-700 dark:text-red-300 border-red-200 dark:border-red-500/30'
-                                        : 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'"
-                                >
-                                    <i :class="koliMessage.type === 'error' ? 'ri-error-warning-fill' : 'ri-checkbox-circle-fill'" class="text-sm shrink-0"></i>
-                                    <span>{{ koliMessage.text }}</span>
-                                </div>
-                            </Transition>
-
-                            <!-- Daftar Koli -->
-                            <div v-if="selectedAntaran?.kolis && selectedAntaran.kolis.length > 0" class="divide-y divide-gray-100 dark:divide-[#262B33] border border-gray-200 dark:border-[#2A3039] rounded-xl overflow-hidden">
-                                <div
-                                    v-for="k in selectedAntaran.kolis"
-                                    :key="k.id"
-                                    @click="k.scanned = !k.scanned"
-                                    class="px-3.5 py-3 flex items-center justify-between gap-3 cursor-pointer transition select-none"
-                                    :class="k.scanned
-                                        ? 'bg-emerald-50/70 dark:bg-emerald-500/10'
-                                        : 'bg-white dark:bg-[#1A1D22] hover:bg-gray-50 dark:hover:bg-[#23272F]'"
-                                    :title="k.scanned ? 'Klik untuk membatalkan verifikasi' : 'Klik untuk verifikasi manual koli ini'"
-                                >
-                                    <div class="flex items-center gap-2.5 min-w-0">
-                                        <div
-                                            class="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors"
-                                            :class="k.scanned
-                                                ? 'bg-emerald-600 text-white'
-                                                : 'bg-gray-100 dark:bg-[#242931] text-gray-400 dark:text-gray-500'"
+                                <div class="min-w-0">
+                                    <div class="flex items-center gap-2">
+                                        <h5 class="font-bold text-xs text-gray-900 dark:text-white">Validasi Koli</h5>
+                                        <span
+                                            class="px-2 py-0.5 rounded-full text-[10px] font-bold"
+                                            :class="semuaKoliTervalidasi
+                                                ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                                : 'bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300'"
                                         >
-                                            <i :class="k.scanned ? 'ri-check-line text-sm' : 'ri-box-3-line text-sm'"></i>
-                                        </div>
-                                        <div class="min-w-0">
-                                            <p class="text-xs font-semibold text-gray-900 dark:text-white truncate">{{ k.deskripsi || 'Paket' }}</p>
-                                            <p class="text-[11px] font-mono text-gray-400 dark:text-gray-500 mt-0.5 truncate">{{ k.barcode || 'Koli #' + k.id }}</p>
-                                        </div>
+                                            {{ selectedScannedCount }}/{{ selectedTotalKoli }} koli
+                                        </span>
                                     </div>
-
-                                    <span
-                                        class="px-2 py-0.5 rounded-full text-[11px] font-semibold shrink-0"
-                                        :class="k.scanned
-                                            ? 'bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
-                                            : 'bg-gray-100 dark:bg-white/10 text-gray-500 dark:text-gray-400'"
-                                    >
-                                        {{ k.scanned ? 'Ter-scan' : 'Tap Cek' }}
-                                    </span>
+                                    <p class="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5 truncate">
+                                        {{ semuaKoliTervalidasi ? 'Semua koli tervalidasi · Ketuk untuk lihat daftar' : 'Ketuk untuk scan barcode & cek daftar koli' }}
+                                    </p>
                                 </div>
                             </div>
-                        </div>
+                            <i class="ri-arrow-right-s-line text-lg text-gray-400 shrink-0"></i>
+                        </button>
 
                         <!-- Foto Bukti Terima & Nama Penerima -->
                         <div class="bg-white dark:bg-[#1A1D22] p-4 rounded-xl border border-gray-200 dark:border-[#2A3039] space-y-3.5">
@@ -1669,13 +1611,15 @@ onUnmounted(() => {
                                     </label>
                                     <span v-if="uploadedImage" class="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">Terlampir</span>
                                 </div>
-                                <label class="relative w-full h-32 border-2 border-dashed border-primary/35 dark:border-primary/40 rounded-xl flex flex-col items-center justify-center bg-primary/5 dark:bg-primary/10 text-primary cursor-pointer hover:bg-primary/10 transition-colors overflow-hidden group">
+                                <label
+                                    class="relative w-full border-2 border-dashed border-primary/35 dark:border-primary/40 rounded-xl flex flex-col items-center justify-center bg-primary/5 dark:bg-primary/10 text-primary cursor-pointer hover:bg-primary/10 transition-all overflow-hidden group"
+                                    :class="uploadedImage ? 'h-36' : 'h-24'"
+                                >
                                     <input type="file" accept="image/*" capture="environment" class="hidden" @change="handleImageUpload">
 
                                     <template v-if="!uploadedImage">
-                                        <i class="ri-camera-fill text-2xl mb-1"></i>
+                                        <i class="ri-camera-fill text-xl mb-1"></i>
                                         <span class="text-xs font-bold">Ambil Foto Bukti Terima</span>
-                                        <span class="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">Ketuk untuk membuka kamera</span>
                                     </template>
 
                                     <img v-else :src="uploadedImage" alt="Foto Bukti Terima" class="absolute inset-0 w-full h-full object-cover" />
@@ -1707,7 +1651,7 @@ onUnmounted(() => {
                         <div v-if="selectedAntaran?.isCod" class="bg-white dark:bg-[#1A1D22] p-4 rounded-xl border border-red-200 dark:border-red-500/30 space-y-3">
                             <div class="p-3.5 rounded-xl bg-red-50 dark:bg-red-500/10 border border-red-200/80 dark:border-red-500/25 flex items-center justify-between gap-3">
                                 <div>
-                                    <p class="text-[11px] font-bold text-red-600 dark:text-red-300 uppercase tracking-wider">Tagihan COD Penerima</p>
+                                    <p class="text-[11px] font-bold text-red-600 dark:text-red-300 uppercase tracking-wider">Tagihan COD</p>
                                     <p class="font-black font-mono text-red-700 dark:text-red-300 text-xl leading-tight mt-0.5">{{ formatRupiah(selectedAntaran?.tagihanCod) }}</p>
                                 </div>
                                 <div class="w-10 h-10 rounded-xl bg-red-100 dark:bg-red-500/20 text-red-600 dark:text-red-300 flex items-center justify-center shrink-0">
@@ -1717,7 +1661,7 @@ onUnmounted(() => {
 
                             <div class="space-y-2">
                                 <p class="text-xs font-bold text-gray-900 dark:text-white">
-                                    Konfirmasi Pembayaran <span class="text-red-500">*</span>
+                                    Metode Pembayaran <span class="text-red-500">*</span>
                                 </p>
 
                                 <label
@@ -1727,7 +1671,7 @@ onUnmounted(() => {
                                     <input type="radio" v-model="paymentMethod" value="CASH_DRIVER" class="mt-0.5 text-emerald-600 focus:ring-emerald-500">
                                     <div class="min-w-0">
                                         <p class="text-xs font-bold text-gray-900 dark:text-white">Tunai ke Kurir</p>
-                                        <p class="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">Uang diterima kurir, masuk daftar setoran ke Keuangan.</p>
+                                        <p v-if="paymentMethod === 'CASH_DRIVER'" class="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">Uang diterima kurir, masuk daftar setoran ke Keuangan.</p>
                                     </div>
                                 </label>
 
@@ -1738,7 +1682,7 @@ onUnmounted(() => {
                                     <input type="radio" v-model="paymentMethod" value="TRANSFER_BOSS" class="mt-0.5 text-sky-600 focus:ring-sky-500">
                                     <div class="min-w-0 flex-1">
                                         <p class="text-xs font-bold text-gray-900 dark:text-white">Transfer ke Rekening Bos / Ekspedisi</p>
-                                        <p class="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">Menunggu verifikasi mutasi oleh bagian Keuangan.</p>
+                                        <p v-if="paymentMethod === 'TRANSFER_BOSS'" class="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">Menunggu verifikasi mutasi oleh bagian Keuangan.</p>
                                     </div>
                                 </label>
 
@@ -1759,7 +1703,7 @@ onUnmounted(() => {
                                     <input type="radio" v-model="paymentMethod" value="TEMPO" class="mt-0.5 text-amber-600 focus:ring-amber-500">
                                     <div class="min-w-0 flex-1">
                                         <p class="text-xs font-bold text-gray-900 dark:text-white">Belum Bayar / Tempo</p>
-                                        <p class="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">Atas izin pengirim/bos, tetap tercatat piutang di Keuangan.</p>
+                                        <p v-if="paymentMethod === 'TEMPO'" class="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">Atas izin pengirim/bos, tetap tercatat piutang di Keuangan.</p>
                                     </div>
                                 </label>
 
@@ -1785,14 +1729,13 @@ onUnmounted(() => {
                     <!-- Footer Aksi -->
                     <div
                         class="px-4 py-3 bg-white dark:bg-[#1A1D22] border-t border-gray-200 dark:border-[#2A3039] shrink-0 flex items-center gap-2.5"
-                        style="padding-bottom: max(0.85rem, env(safe-area-inset-bottom));"
+                        style="padding-bottom: max(0.95rem, env(safe-area-inset-bottom));"
                     >
                         <button
-                            v-if="!semuaKoliTervalidasi"
                             type="button"
                             @click="bukaModalKendala"
                             class="px-3.5 py-3 bg-red-50 dark:bg-red-500/15 hover:bg-red-100 dark:hover:bg-red-500/25 text-red-600 dark:text-red-300 border border-red-200 dark:border-red-500/30 rounded-xl font-bold text-xs active:scale-95 transition-all flex items-center justify-center gap-1.5 shrink-0"
-                            title="Lapor Kendala Koli"
+                            title="Lapor Kendala Pengantaran"
                         >
                             <i class="ri-error-warning-fill text-sm"></i>
                             <span>Kendala</span>
@@ -1808,13 +1751,246 @@ onUnmounted(() => {
                             <span>Selesaikan Pengantaran</span>
                         </button>
 
-                        <div
+                        <button
                             v-else
-                            class="flex-1 bg-gray-100 dark:bg-[#242931] text-gray-400 dark:text-gray-500 py-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 cursor-not-allowed"
+                            type="button"
+                            @click="openKoliValidator"
+                            class="flex-1 bg-gray-900 dark:bg-primary hover:bg-black dark:hover:bg-primaryDark text-white py-3.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all"
                         >
-                            <i class="ri-scan-2-line text-sm"></i>
+                            <i class="ri-qr-scan-2-line text-sm"></i>
                             <span>Scan Koli Dulu ({{ selectedScannedCount }}/{{ selectedTotalKoli }})</span>
+                        </button>
+                    </div>
+                </div>
+            </Transition>
+        </Teleport>
+
+        <!-- Sub-Modal Fullscreen Validasi Koli (Scanner di Atas + Daftar Koli di Bawah seperti Halaman Muat) -->
+        <Teleport to="body">
+            <Transition
+                enter-active-class="transition duration-250 ease-out"
+                enter-from-class="translate-x-full opacity-90"
+                enter-to-class="translate-x-0 opacity-100"
+                leave-active-class="transition duration-200 ease-in"
+                leave-from-class="translate-x-0 opacity-100"
+                leave-to-class="translate-x-full opacity-90"
+            >
+                <div
+                    v-if="isKoliValidatorOpen"
+                    class="fixed inset-0 z-[220] flex flex-col bg-[#F5F6F8] dark:bg-[#121417] text-gray-800 dark:text-gray-100 w-full h-full overflow-hidden"
+                >
+                    <!-- Header -->
+                    <header
+                        class="px-4 pb-3 bg-white dark:bg-[#1A1D22] border-b border-gray-200 dark:border-[#2A3039] text-gray-900 dark:text-white flex items-center justify-between gap-3 shrink-0"
+                        style="padding-top: calc(35px + 0.65rem);"
+                    >
+                        <div class="flex items-center gap-3 min-w-0">
+                            <button
+                                type="button"
+                                @click="closeKoliValidator"
+                                class="w-9 h-9 -ml-1 rounded-lg hover:bg-gray-100 dark:hover:bg-white/10 text-gray-700 dark:text-gray-200 flex items-center justify-center active:scale-95 transition shrink-0"
+                                aria-label="Kembali"
+                            >
+                                <i class="ri-arrow-left-line text-xl"></i>
+                            </button>
+                            <div class="min-w-0">
+                                <h3 class="font-bold text-base text-gray-900 dark:text-white leading-tight truncate">Validasi Koli</h3>
+                                <p class="text-[11px] font-mono font-semibold text-primary truncate">{{ selectedAntaran?.resi }}</p>
+                            </div>
                         </div>
+
+                        <span
+                            class="px-2.5 py-1 rounded-full text-xs font-bold shrink-0"
+                            :class="semuaKoliTervalidasi
+                                ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                : 'bg-gray-100 dark:bg-[#242931] text-gray-700 dark:text-gray-200'"
+                        >
+                            {{ selectedScannedCount }}/{{ selectedTotalKoli }} koli
+                        </span>
+                    </header>
+
+                    <!-- Area Scanner Atas (Sama seperti Halaman Muat Mode Scanner Aktif) -->
+                    <div class="bg-white dark:bg-[#1A1D22] shrink-0">
+                        <!-- 1. Live Camera Preview (Ketika Scanner Aktif) -->
+                        <div v-if="isScannerOpen" class="w-full h-[215px] bg-black relative">
+                            <BarcodeScanner
+                                :cleanView="true"
+                                :showClose="true"
+                                initialMode="koli"
+                                :allowModeSwitch="false"
+                                @close="isScannerOpen = false"
+                                @scan="onBarcodeScanned"
+                            >
+                                <template #below-frame>
+                                    <form @submit.prevent="submitManualBarcode" class="flex items-center gap-1.5 w-full">
+                                        <div class="relative flex-1">
+                                            <i class="ri-barcode-line absolute left-2.5 top-1/2 -translate-y-1/2 text-white/70 text-xs"></i>
+                                            <input
+                                                type="text"
+                                                v-model="manualBarcode"
+                                                placeholder="Ketik kode / 3 digit akhir..."
+                                                class="w-full pl-7 pr-2 py-1 bg-black/75 hover:bg-black/90 focus:bg-black backdrop-blur-md border border-white/30 rounded-xl text-xs font-mono font-bold text-white placeholder-white/50 focus:ring-1 focus:ring-primary focus:border-primary outline-none transition-all uppercase h-[32px] shadow-lg"
+                                            />
+                                        </div>
+                                        <Transition name="fade">
+                                            <button
+                                                v-if="manualBarcode && manualBarcode.trim().length > 0"
+                                                type="submit"
+                                                class="px-3 bg-primary hover:bg-primaryDark text-white text-xs font-bold rounded-xl transition-all active:scale-95 shrink-0 h-[32px] flex items-center justify-center shadow-lg"
+                                            >
+                                                Cek
+                                            </button>
+                                        </Transition>
+                                    </form>
+                                </template>
+                            </BarcodeScanner>
+                        </div>
+
+                        <!-- 2. Control & Status Bar -->
+                        <div
+                            :class="isScannerOpen
+                                ? 'px-4 py-2 bg-white dark:bg-[#1A1D22] border-b border-gray-200 dark:border-[#2A3039] flex items-center justify-between'
+                                : 'p-3 bg-white dark:bg-[#1A1D22] border-b border-gray-200 dark:border-[#2A3039]'"
+                        >
+                            <!-- 2A. Saat Kamera Aktif -->
+                            <template v-if="isScannerOpen">
+                                <div class="flex items-center gap-2 text-xs">
+                                    <span class="font-semibold text-gray-500 dark:text-gray-400">Tervalidasi:</span>
+                                    <span class="bg-primary/10 text-primary text-xs font-black px-2.5 py-0.5 rounded-full font-mono">
+                                        {{ selectedScannedCount }}/{{ selectedTotalKoli }} Koli
+                                    </span>
+                                </div>
+                                <span class="text-[11px] text-emerald-700 dark:text-emerald-300 font-bold bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 px-2.5 py-0.5 rounded-full flex items-center gap-1.5">
+                                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                                    Scan Aktif
+                                </span>
+                            </template>
+
+                            <!-- 2B. Saat Kamera Ditutup: Bar Ramping [Input Barcode] + [Cek / Buka Kamera] -->
+                            <form v-else @submit.prevent="submitManualBarcode" class="flex items-center gap-2">
+                                <div class="relative flex-1">
+                                    <i class="ri-barcode-line absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs"></i>
+                                    <input
+                                        type="text"
+                                        v-model="manualBarcode"
+                                        placeholder="Ketik 3 digit akhir atau kode koli..."
+                                        class="w-full pl-8 pr-3 py-2 bg-gray-50 dark:bg-[#121417] border border-gray-300 dark:border-[#2E343D] rounded-xl text-xs font-mono font-bold text-gray-900 dark:text-white placeholder:font-sans placeholder-gray-400 focus:ring-1 focus:ring-primary focus:border-primary outline-none transition-all uppercase"
+                                    />
+                                </div>
+                                <button
+                                    v-if="manualBarcode && manualBarcode.trim().length > 0"
+                                    type="submit"
+                                    class="px-3.5 py-2 bg-primary hover:bg-primaryDark text-white text-xs font-bold rounded-xl transition active:scale-95 shrink-0"
+                                >
+                                    Cek
+                                </button>
+                                <button
+                                    v-else
+                                    type="button"
+                                    @click="isScannerOpen = true"
+                                    class="px-3.5 py-2 rounded-xl bg-gray-900 dark:bg-primary hover:bg-black dark:hover:bg-primaryDark text-white text-xs font-bold flex items-center gap-1.5 transition active:scale-95 shrink-0"
+                                >
+                                    <i class="ri-qr-scan-2-line text-sm"></i>
+                                    <span>Kamera</span>
+                                </button>
+                            </form>
+                        </div>
+
+                        <!-- Progress Bar Ramping 2.5px -->
+                        <div class="w-full bg-gray-100 dark:bg-[#242931] h-[2.5px] overflow-hidden">
+                            <div
+                                class="h-full transition-all duration-300"
+                                :class="semuaKoliTervalidasi ? 'bg-emerald-500' : 'bg-gradient-to-r from-primary to-emerald-500'"
+                                :style="{ width: selectedKoliProgressPct + '%' }"
+                            ></div>
+                        </div>
+
+                        <!-- Feedback Toast Scan -->
+                        <Transition name="fade">
+                            <div
+                                v-if="koliMessage.text"
+                                class="mx-4 mt-2.5 mb-2 p-2.5 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 border"
+                                :class="koliMessage.type === 'error'
+                                    ? 'bg-red-50 dark:bg-red-500/15 text-red-700 dark:text-red-300 border-red-200 dark:border-red-500/30'
+                                    : 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'"
+                            >
+                                <div class="flex items-center gap-2 min-w-0">
+                                    <i :class="koliMessage.type === 'error' ? 'ri-error-warning-fill' : 'ri-checkbox-circle-fill'" class="text-sm shrink-0"></i>
+                                    <span class="truncate">{{ koliMessage.text }}</span>
+                                </div>
+                                <button type="button" @click="koliMessage = { type: '', text: '' }" class="opacity-60 hover:opacity-100 shrink-0">
+                                    <i class="ri-close-line"></i>
+                                </button>
+                            </div>
+                        </Transition>
+                    </div>
+
+                    <!-- Daftar Koli Scrollable di Bawah -->
+                    <div class="p-4 pb-6 space-y-2.5 overflow-y-auto flex-1 bg-[#F5F6F8] dark:bg-[#121417]">
+                        <div class="flex items-center justify-between px-0.5">
+                            <p class="text-[11px] font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Daftar Koli</p>
+                            <span class="text-[11px] text-gray-400 dark:text-gray-500">Ketuk baris untuk cek manual</span>
+                        </div>
+
+                        <div
+                            v-if="selectedAntaran?.kolis && selectedAntaran.kolis.length > 0"
+                            class="bg-white dark:bg-[#1A1D22] divide-y divide-gray-100 dark:divide-[#262B33] border border-gray-200 dark:border-[#2A3039] rounded-xl overflow-hidden"
+                        >
+                            <div
+                                v-for="k in selectedAntaran.kolis"
+                                :key="k.id"
+                                @click="k.scanned = !k.scanned"
+                                class="px-4 py-3 flex items-center justify-between gap-3 cursor-pointer transition select-none"
+                                :class="k.scanned
+                                    ? 'bg-emerald-50/70 dark:bg-emerald-500/10'
+                                    : 'bg-white dark:bg-[#1A1D22] hover:bg-gray-50 dark:hover:bg-[#23272F]'"
+                            >
+                                <div class="flex items-center gap-3 min-w-0">
+                                    <div
+                                        class="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors"
+                                        :class="k.scanned
+                                            ? 'bg-emerald-600 text-white'
+                                            : 'bg-gray-100 dark:bg-[#242931] text-gray-400 dark:text-gray-500'"
+                                    >
+                                        <i :class="k.scanned ? 'ri-check-line text-sm' : 'ri-box-3-line text-sm'"></i>
+                                    </div>
+                                    <div class="min-w-0">
+                                        <p class="text-xs font-semibold text-gray-900 dark:text-white truncate">{{ k.deskripsi || 'Paket' }}</p>
+                                        <p class="text-[11px] font-mono text-gray-400 dark:text-gray-500 mt-0.5 truncate">{{ k.barcode || 'Koli #' + k.id }}</p>
+                                    </div>
+                                </div>
+
+                                <span
+                                    v-if="k.scanned"
+                                    class="px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold shrink-0"
+                                >
+                                    Ter-scan
+                                </span>
+                            </div>
+                        </div>
+
+                        <div v-else class="text-center py-8 bg-white dark:bg-[#1A1D22] rounded-xl border border-dashed border-gray-200 dark:border-[#2A3039] px-4">
+                            <i class="ri-inbox-line text-2xl text-gray-400 block mb-1"></i>
+                            <p class="text-xs font-semibold text-gray-600 dark:text-gray-300">Tidak ada daftar barcode individual</p>
+                        </div>
+                    </div>
+
+                    <!-- Footer -->
+                    <div
+                        class="px-4 py-3 bg-white dark:bg-[#1A1D22] border-t border-gray-200 dark:border-[#2A3039] shrink-0"
+                        style="padding-bottom: max(0.95rem, env(safe-area-inset-bottom));"
+                    >
+                        <button
+                            type="button"
+                            @click="closeKoliValidator"
+                            class="w-full py-3.5 rounded-xl font-bold text-sm text-white flex items-center justify-center gap-2 transition active:scale-[0.98]"
+                            :class="semuaKoliTervalidasi
+                                ? 'bg-emerald-600 hover:bg-emerald-700 shadow-sm'
+                                : 'bg-gray-900 dark:bg-primary hover:bg-black dark:hover:bg-primaryDark'"
+                        >
+                            <i :class="semuaKoliTervalidasi ? 'ri-checkbox-circle-fill' : 'ri-arrow-left-line'"></i>
+                            <span>{{ semuaKoliTervalidasi ? 'Selesai Validasi Koli' : `Kembali (${selectedScannedCount}/${selectedTotalKoli} Koli)` }}</span>
+                        </button>
                     </div>
                 </div>
             </Transition>
@@ -1823,8 +1999,8 @@ onUnmounted(() => {
         <!-- Modal Kendala (Lapor Masalah) -->
         <Teleport to="body">
             <Transition name="fade">
-                <div v-if="isKendalaModalOpen" class="fixed inset-0 z-[240] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 pt-[35px] pb-[40px]">
-                    <div class="bg-white dark:bg-[#1A1D22] border border-gray-200 dark:border-[#2A3039] w-full max-w-sm rounded-2xl shadow-2xl overflow-hidden flex flex-col transform transition-all">
+                <div v-if="isKendalaModalOpen" class="fixed inset-0 z-[250] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 pt-[35px] pb-[40px]">
+                    <div class="bg-white dark:bg-[#1A1D22] border border-gray-200 dark:border-[#2A3039] w-full max-w-sm rounded-3xl shadow-2xl overflow-hidden flex flex-col transform transition-all">
                         <!-- Modal Header -->
                         <div class="bg-red-50 dark:bg-red-500/10 border-b border-red-100 dark:border-red-500/20 p-4 flex items-center justify-between">
                             <div class="flex items-center gap-2.5">
