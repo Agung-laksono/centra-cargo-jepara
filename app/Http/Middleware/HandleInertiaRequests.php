@@ -104,12 +104,10 @@ class HandleInertiaRequests extends Middleware
                         ->count();
                 }
             }
-            if ($authUser && ! in_array($authUser->role, ['DRIVER_PICKUP', 'DRIVER_LINTAS'], true)) {
-                $reassignQuery = ManifestReassignRequest::where('status', 'PENDING');
-                if ($authUser->expedition_id !== null) {
-                    $reassignQuery->where('expedition_id', $authUser->expedition_id);
-                }
-                $pendingManifestReassignCount = $reassignQuery->count();
+            if ($authUser && $authUser->expedition_id !== null && ! in_array($authUser->role, ['DRIVER_PICKUP', 'DRIVER_LINTAS'], true)) {
+                $pendingManifestReassignCount = ManifestReassignRequest::where('status', 'PENDING')
+                    ->where('expedition_id', $authUser->expedition_id)
+                    ->count();
             }
         } catch (\Throwable) {
         }

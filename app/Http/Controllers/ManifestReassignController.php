@@ -142,11 +142,13 @@ class ManifestReassignController extends Controller
     public function index(Request $request): JsonResponse
     {
         $user = Auth::user();
-        if (! $user || in_array($user->role, ['DRIVER_PICKUP', 'DRIVER_LINTAS'], true)) {
-            return response()->json(['status' => 'error', 'message' => 'Akses ditolak.'], 403);
+        if (! $this->canManageExpeditionReassign($user)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Hanya admin atau staf ekspedisi pemilik surat jalan yang berwenang mengakses pengalihan tugas.',
+            ], 403);
         }
 
-        $isSuperAdmin = $user->expedition_id === null;
         $statusFilter = strtoupper((string) $request->query('status', 'ALL'));
         $typeFilter = strtoupper((string) $request->query('manifest_type', 'ALL'));
 
@@ -156,13 +158,7 @@ class ManifestReassignController extends Controller
             'fromDriver' => fn ($q) => $q->withoutGlobalScope('expedition'),
             'toDriver' => fn ($q) => $q->withoutGlobalScope('expedition'),
             'reviewer',
-        ]);
-
-        if (! $isSuperAdmin) {
-            $baseQuery->where('expedition_id', $user->expedition_id);
-        } elseif ($request->filled('expedition_id')) {
-            $baseQuery->where('expedition_id', $request->integer('expedition_id'));
-        }
+        ])->where('expedition_id', $user->expedition_id);
 
         if (in_array($typeFilter, ['PICKUP', 'DELIVERY'], true)) {
             $baseQuery->where('manifest_type', $typeFilter);
@@ -197,8 +193,11 @@ class ManifestReassignController extends Controller
         ]);
 
         $user = Auth::user();
-        if (! $user || in_array($user->role, ['DRIVER_PICKUP', 'DRIVER_LINTAS'], true)) {
-            return response()->json(['status' => 'error', 'message' => 'Akses ditolak.'], 403);
+        if (! $this->canManageExpeditionReassign($user)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Hanya admin atau staf ekspedisi pemilik surat jalan yang berwenang memproses pengalihan tugas.',
+            ], 403);
         }
 
         $targetStatus = $request->input('status');
@@ -211,7 +210,7 @@ class ManifestReassignController extends Controller
                     return ['error' => response()->json(['status' => 'error', 'message' => 'Permintaan pengalihan tidak ditemukan.'], 404)];
                 }
 
-                if ($user->expedition_id !== null && (int) $reassignReq->expedition_id !== (int) $user->expedition_id) {
+                if ((int) $reassignReq->expedition_id !== (int) $user->expedition_id) {
                     return ['error' => response()->json(['status' => 'error', 'message' => 'Anda tidak berwenang mengelola permintaan ekspedisi lain.'], 403)];
                 }
 
@@ -382,6 +381,13 @@ class ManifestReassignController extends Controller
             'message' => "Permintaan pengalihan Surat Jalan #{$manifest->id} berhasil {$actionLabel}.",
             'request' => $this->formatRequestItem($updatedReq),
         ]);
+    }
+
+    private function canManageExpeditionReassign(?\App\Models\User $user): bool
+    {
+        return $user !== null
+            && $user->expedition_id !== null
+            && ! in_array($user->role, ['DRIVER_PICKUP', 'DRIVER_LINTAS'], true);
     }
 
     /**

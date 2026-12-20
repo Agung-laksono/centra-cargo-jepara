@@ -41,7 +41,7 @@ const isFinanceModalOpen = ref(false);
 const isActivityLogModalOpen = ref(false);
 const standbyLogs = ref([]);
 const isLoadingStandbyLogs = ref(false);
-const { mountDriverTheme, unmountDriverTheme } = useDriverTheme();
+const { mountDriverTheme, unmountDriverTheme, setStatusBarForceDark, syncStatusBar } = useDriverTheme();
 const { mountHardwareBack, unmountHardwareBack } = useDriverHardwareBack();
 const nativeToast = ref(null);
 const podValidationError = ref('');
@@ -572,7 +572,9 @@ onMounted(() => {
     
     // Konfigurasi sistem HP (Tampilkan status bar notifikasi atas)
     if (typeof window !== 'undefined' && window.Capacitor?.isNativePlatform?.()) {
-        StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
+        StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {}).finally(() => {
+            syncStatusBar();
+        });
         StatusBar.show().catch(() => {});
         window.Capacitor?.Plugins?.SystemBars?.hide?.({ bar: 'NavigationBar' }).catch(() => {});
     } else if (typeof window !== 'undefined' && !window.Capacitor?.isNativePlatform?.()) {
@@ -1129,6 +1131,30 @@ useBackHandler(isScannerOpen, () => {
 useBackHandler(() => reassignModal.value.show, () => {
     reassignModal.value.show = false;
 });
+
+const shouldUseDarkStatusBar = computed(() => {
+    if (isDriverBlocked.value || isManifestScannerOpen.value || isQrZoomOpen.value) {
+        return true;
+    }
+    if (isKoliValidatorOpen.value && isScannerOpen.value) {
+        return true;
+    }
+    const hasAdaptiveHeaderModal =
+        isProfileModalOpen.value ||
+        isPartnershipModalOpen.value ||
+        isHistoryModalOpen.value ||
+        isFinanceModalOpen.value ||
+        isActivityLogModalOpen.value ||
+        isModalOpen.value;
+    if (hasAdaptiveHeaderModal) {
+        return false;
+    }
+    return (!isStandby.value && pengantaranData.value.length > 0) || isSticky.value;
+});
+
+watch(shouldUseDarkStatusBar, (forceDark) => {
+    setStatusBarForceDark(forceDark);
+}, { immediate: true });
 
 onMounted(() => {
     mountDriverTheme();
@@ -2067,8 +2093,9 @@ onUnmounted(() => {
                     v-if="isKoliValidatorOpen"
                     class="fixed inset-0 z-[220] flex flex-col bg-[#F5F6F8] dark:bg-[#121417] text-gray-800 dark:text-gray-100 w-full h-full overflow-hidden"
                 >
-                    <!-- Header -->
+                    <!-- Header (Disembunyikan saat scanner aktif agar kamera berada paling atas) -->
                     <header
+                        v-if="!isScannerOpen"
                         class="px-4 pb-3 bg-white dark:bg-[#1A1D22] border-b border-gray-200 dark:border-[#2A3039] text-gray-900 dark:text-white flex items-center justify-between gap-3 shrink-0"
                         style="padding-top: calc(35px + 0.65rem);"
                     >
@@ -2100,7 +2127,7 @@ onUnmounted(() => {
                     <!-- Area Scanner Atas (Sama seperti Halaman Muat Mode Scanner Aktif) -->
                     <div class="bg-white dark:bg-[#1A1D22] shrink-0">
                         <!-- 1. Live Camera Preview (Ketika Scanner Aktif) -->
-                        <div v-if="isScannerOpen" class="w-full h-[215px] bg-black relative">
+                        <div v-if="isScannerOpen" class="w-full h-[250px] pt-[35px] bg-black relative">
                             <BarcodeScanner
                                 :cleanView="true"
                                 :showClose="true"

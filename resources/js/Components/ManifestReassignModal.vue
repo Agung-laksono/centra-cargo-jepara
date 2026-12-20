@@ -102,7 +102,10 @@ const setupEcho = () => {
     if (!echo) return;
 
     const expId = props.expeditionId || page.props.auth?.user?.expedition_id;
-    const channelNames = ['manifests', expId ? `expedition.${expId}` : 'expeditions'];
+    const channelNames = ['manifests'];
+    if (expId) {
+        channelNames.push(`expedition.${expId}`);
+    }
 
     channelNames.forEach((name) => {
         const ch = echo.channel(name);

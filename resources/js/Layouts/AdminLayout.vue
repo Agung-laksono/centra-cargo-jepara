@@ -258,7 +258,7 @@ const setupGlobalEcho = () => {
     bindGlobalEchoEvent(manifestChannel, '.manifest.handshaked', handleManifestHandshaked);
     bindGlobalEchoEvent(manifestChannel, 'manifest.handshaked', handleManifestHandshaked);
 
-    if (!isDriver.value) {
+    if (!isDriver.value && userExpeditionId) {
         const handleManifestReassignRequested = (e) => {
             refreshBadgeAuth();
             if (e?.requestId && seenReassignToastIds.has(e.requestId)) return;
@@ -687,24 +687,6 @@ const transitionProps = computed(() => {
                         </span>
                     </Link>
 
-                    <button
-                        type="button"
-                        @click="reassignModalType = 'ALL'; isReassignModalOpen = true"
-                        :title="isCollapsed ? 'Pengalihan Tugas' : ''"
-                        class="w-full flex items-center justify-between gap-2 px-3 py-3 rounded-lg font-medium transition text-gray-600 hover:bg-amber-50 hover:text-amber-700 cursor-pointer"
-                    >
-                        <div class="flex items-center gap-3 min-w-0">
-                            <i class="ri-route-line text-lg shrink-0"></i>
-                            <span class="whitespace-nowrap transition-all duration-300" :class="isCollapsed ? 'opacity-0 w-0 hidden' : 'opacity-100 w-auto'">Pengalihan Tugas</span>
-                        </div>
-                        <span
-                            v-if="!isCollapsed && ($page.props.auth?.pending_manifest_reassign_count || 0) > 0"
-                            class="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-500 text-white shrink-0"
-                        >
-                            {{ $page.props.auth.pending_manifest_reassign_count }}
-                        </span>
-                    </button>
-
                     <Link 
                         :href="route('settings.index')" 
                         :title="isCollapsed ? 'Pengaturan' : ''"
@@ -905,24 +887,6 @@ const transitionProps = computed(() => {
                             {{ $page.props.auth.pending_driver_verifications_count }}
                         </span>
                     </Link>
-
-                    <button
-                        type="button"
-                        @click="reassignModalType = 'ALL'; isReassignModalOpen = true"
-                        :title="isCollapsed ? 'Pengalihan Tugas' : ''"
-                        class="w-full flex items-center justify-between gap-2 px-3 py-3 rounded-lg font-medium transition text-gray-600 hover:bg-amber-50 hover:text-amber-700 cursor-pointer"
-                    >
-                        <div class="flex items-center gap-3 min-w-0">
-                            <i class="ri-route-line text-lg shrink-0"></i>
-                            <span class="whitespace-nowrap transition-all duration-300" :class="isCollapsed ? 'opacity-0 w-0 hidden' : 'opacity-100 w-auto'">Pengalihan Tugas</span>
-                        </div>
-                        <span
-                            v-if="!isCollapsed && ($page.props.auth?.pending_manifest_reassign_count || 0) > 0"
-                            class="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-500 text-white shrink-0"
-                        >
-                            {{ $page.props.auth.pending_manifest_reassign_count }}
-                        </span>
-                    </button>
 
                     <Link 
                         :href="route('settings.index')" 
@@ -1458,7 +1422,7 @@ const transitionProps = computed(() => {
                         </Link>
 
                         <button
-                            v-if="!isDriver"
+                            v-if="!isDriver && !$page.props.auth?.is_super_admin && $page.props.auth?.user?.expedition_id"
                             type="button"
                             @click="showMobileMenu = false; reassignModalType = 'ALL'; isReassignModalOpen = true"
                             class="w-full flex items-center justify-between p-4 rounded-xl transition font-medium bg-amber-50/70 text-amber-900 hover:bg-amber-100/70 border border-amber-200"
@@ -1712,6 +1676,7 @@ const transitionProps = computed(() => {
 
         <!-- Modal Persetujuan Pengalihan Surat Jalan -->
         <ManifestReassignModal
+            v-if="!isDriver && !$page.props.auth?.is_super_admin && page.props.auth?.user?.expedition_id"
             :show="isReassignModalOpen"
             :manifest-type="reassignModalType"
             :expedition-id="page.props.auth?.user?.expedition_id"

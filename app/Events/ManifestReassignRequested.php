@@ -72,7 +72,6 @@ class ManifestReassignRequested implements ShouldBroadcastNow
     public function broadcastOn(): array
     {
         $channels = [
-            new Channel('expeditions'),
             new Channel('manifests'),
             new Channel('manifest.'.$this->manifestId),
         ];

@@ -13,6 +13,7 @@ use App\Models\ManifestReassignRequest;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class ManifestReassignApprovalTest extends TestCase
@@ -285,5 +286,76 @@ class ManifestReassignApprovalTest extends TestCase
         $manifest->refresh();
         $this->assertSame($f['driverA']->id, $manifest->driver_id);
         Event::assertDispatched(ManifestReassignStatusUpdated::class);
+    }
+
+    public function test_super_admin_cannot_view_or_process_expedition_reassignment_and_receives_no_badge_or_broadcast(): void
+    {
+        $f = $this->createFixtures();
+
+        $superAdmin = User::factory()->create([
+            'name' => 'Super Admin Pusat',
+            'role' => 'ADMIN',
+            'expedition_id' => null,
+        ]);
+
+        $manifest = Manifest::create([
+            'expedition_id' => $f['expedition']->id,
+            'manifest_type' => 'DELIVERY',
+            'driver_id' => $f['driverA']->id,
+            'vehicle_name' => $f['driverA']->vehicle_name,
+            'magic_link_token' => 'TOKEN-SUPERADMIN-BLOCK',
+            'status' => 'IN_TRANSIT',
+        ]);
+
+        $reassignRequest = ManifestReassignRequest::create([
+            'manifest_id' => $manifest->id,
+            'expedition_id' => $f['expedition']->id,
+            'manifest_type' => 'DELIVERY',
+            'from_driver_id' => $f['driverA']->id,
+            'to_driver_id' => $f['driverB']->id,
+            'to_user_id' => $f['userB']->id,
+            'reason' => 'Pengalihan lintas kota',
+            'status' => 'PENDING',
+        ]);
+
+        $this->actingAs($superAdmin)
+            ->getJson('/api/expedition/manifest-reassign-requests')
+            ->assertForbidden();
+
+        $this->actingAs($superAdmin)
+            ->postJson("/api/expedition/manifest-reassign-requests/{$reassignRequest->id}/status", [
+                'status' => 'APPROVED',
+            ])
+            ->assertForbidden();
+
+        $this->actingAs($superAdmin)
+            ->get('/dashboard')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('auth.is_super_admin', true)
+                ->where('auth.pending_manifest_reassign_count', 0)
+            );
+
+        $this->actingAs($f['admin'])
+            ->get('/dashboard')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('auth.is_super_admin', false)
+                ->where('auth.pending_manifest_reassign_count', 1)
+            );
+
+        $requestedChannels = array_map(
+            fn ($ch) => $ch->name,
+            (new ManifestReassignRequested($reassignRequest))->broadcastOn()
+        );
+        $updatedChannels = array_map(
+            fn ($ch) => $ch->name,
+            (new ManifestReassignStatusUpdated($reassignRequest))->broadcastOn()
+        );
+
+        $this->assertNotContains('expeditions', $requestedChannels);
+        $this->assertContains('expedition.'.$f['expedition']->id, $requestedChannels);
+        $this->assertNotContains('expeditions', $updatedChannels);
+        $this->assertContains('expedition.'.$f['expedition']->id, $updatedChannels);
     }
 }

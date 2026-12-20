@@ -14,12 +14,23 @@ const systemPrefersDark = ref(
 let mediaQueryList = null;
 let mediaListenerBound = false;
 let activeDriverMountCount = 0;
+const forceDarkStatusBar = ref(false);
+const statusBarBackgroundColor = ref(null);
 
 const resolvedDark = computed(() => {
     if (themeMode.value === 'dark') return true;
     if (themeMode.value === 'light') return false;
     return systemPrefersDark.value;
 });
+
+function syncStatusBar() {
+    if (activeDriverMountCount <= 0 || !Capacitor.isNativePlatform()) return;
+    const useDarkStatusBar = resolvedDark.value || forceDarkStatusBar.value;
+    StatusBar.setStyle({ style: useDarkStatusBar ? Style.Dark : Style.Light }).catch(() => {});
+    StatusBar.setBackgroundColor({
+        color: statusBarBackgroundColor.value || (useDarkStatusBar ? '#121417' : '#F5F6F8'),
+    }).catch(() => {});
+}
 
 function syncDocumentClass() {
     if (typeof document === 'undefined') return;
@@ -29,9 +40,7 @@ function syncDocumentClass() {
         ? (resolvedDark.value ? 'dark' : 'light')
         : '';
 
-    if (activeDriverMountCount > 0 && Capacitor.isNativePlatform()) {
-        StatusBar.setStyle({ style: resolvedDark.value ? Style.Dark : Style.Light }).catch(() => {});
-    }
+    syncStatusBar();
 }
 
 export function useDriverTheme() {
@@ -42,6 +51,12 @@ export function useDriverTheme() {
             localStorage.setItem(STORAGE_KEY, mode);
         }
         syncDocumentClass();
+    };
+
+    const setStatusBarForceDark = (forceDark, backgroundColor = null) => {
+        forceDarkStatusBar.value = Boolean(forceDark);
+        statusBarBackgroundColor.value = backgroundColor || null;
+        syncStatusBar();
     };
 
     const mountDriverTheme = () => {
@@ -70,6 +85,10 @@ export function useDriverTheme() {
         if (activeDriverMountCount > 0) {
             activeDriverMountCount -= 1;
         }
+        if (activeDriverMountCount === 0) {
+            forceDarkStatusBar.value = false;
+            statusBarBackgroundColor.value = null;
+        }
         syncDocumentClass();
     };
 
@@ -77,6 +96,8 @@ export function useDriverTheme() {
         themeMode,
         isDark: resolvedDark,
         setThemeMode,
+        setStatusBarForceDark,
+        syncStatusBar,
         mountDriverTheme,
         unmountDriverTheme,
     };

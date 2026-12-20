@@ -41,7 +41,7 @@ const isFinanceModalOpen = ref(false);
 const isActivityLogModalOpen = ref(false);
 const standbyLogs = ref([]);
 const isLoadingStandbyLogs = ref(false);
-const { mountDriverTheme, unmountDriverTheme } = useDriverTheme();
+const { mountDriverTheme, unmountDriverTheme, setStatusBarForceDark, syncStatusBar } = useDriverTheme();
 const { mountHardwareBack, unmountHardwareBack } = useDriverHardwareBack();
 const nativeToast = ref(null);
 let nativeToastTimer = null;
@@ -474,7 +474,9 @@ onMounted(() => {
     });
 
     if (typeof window !== 'undefined' && window.Capacitor?.isNativePlatform?.()) {
-        StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
+        StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {}).finally(() => {
+            syncStatusBar();
+        });
         StatusBar.show().catch(() => {});
         window.Capacitor?.Plugins?.SystemBars?.hide?.({ bar: 'NavigationBar' }).catch(() => {});
     } else if (typeof window !== 'undefined' && !window.Capacitor?.isNativePlatform?.()) {
@@ -927,6 +929,26 @@ useBackHandler(isModalOpen, () => {
 useBackHandler(() => reassignModal.value.show, () => {
     reassignModal.value.show = false;
 });
+
+const shouldUseDarkStatusBar = computed(() => {
+    if (isDriverBlocked.value || isManifestScannerOpen.value) {
+        return true;
+    }
+    const hasAdaptiveHeaderModal =
+        isProfileModalOpen.value ||
+        isPartnershipModalOpen.value ||
+        isHistoryModalOpen.value ||
+        isFinanceModalOpen.value ||
+        isActivityLogModalOpen.value;
+    if (hasAdaptiveHeaderModal) {
+        return false;
+    }
+    return (!isStandby.value && titikJemput.value.length > 0) || isSticky.value;
+});
+
+watch(shouldUseDarkStatusBar, (forceDark) => {
+    setStatusBarForceDark(forceDark);
+}, { immediate: true });
 
 onMounted(() => {
     mountDriverTheme();
