@@ -106,6 +106,11 @@ class HandleInertiaRequests extends Middleware
         }
 
         $driverPhotoUrl = null;
+        $driverBlock = [
+            'is_blocked' => false,
+            'reason' => null,
+            'blocked_at' => null,
+        ];
         try {
             $authUser = $request->user();
             if ($authUser && in_array($authUser->role, ['DRIVER_PICKUP', 'DRIVER_LINTAS'], true)) {
@@ -114,6 +119,11 @@ class HandleInertiaRequests extends Middleware
                     $driverPhotoUrl = DriverOnboardingController::resolvePublicPhotoUrl(
                         $driverRecord->selfie_photo_path ?: $driverRecord->avatar_path
                     );
+                    $driverBlock = [
+                        'is_blocked' => (bool) $driverRecord->is_blocked,
+                        'reason' => $driverRecord->blocked_reason,
+                        'blocked_at' => $driverRecord->blocked_at ? $driverRecord->blocked_at->format('d/m/Y H:i') : null,
+                    ];
                 }
             }
         } catch (\Throwable) {
@@ -124,6 +134,7 @@ class HandleInertiaRequests extends Middleware
             'auth' => [
                 'user' => $request->user() ? $request->user()->load('expedition') : null,
                 'driver_photo_url' => $driverPhotoUrl,
+                'driver_block' => $driverBlock,
                 'is_super_admin' => $request->user() ? ($request->user()->expedition_id === null) : false,
                 'pending_driver_verifications_count' => $pendingDriverVerificationsCount,
             ],

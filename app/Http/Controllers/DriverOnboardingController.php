@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\DriverBlockStatusUpdated;
 use App\Events\DriverKycStatusUpdated;
 use App\Events\IndependentDriverRegistered;
 use App\Events\ManifestHandshaked;
@@ -132,7 +133,34 @@ class DriverOnboardingController extends Controller
             ->first();
 
         if ($existingUser) {
+            $existingDriver = self::findDriverForUser($existingUser);
+            if ($existingDriver && $existingDriver->isBlocked()) {
+                $reason = $existingDriver->blocked_reason ? " Alasan: {$existingDriver->blocked_reason}" : '';
+
+                return back()->withErrors(['phone' => "Akun dengan nomor HP ini sedang diblokir oleh admin.{$reason}"]);
+            }
+
             return back()->withErrors(['phone' => 'Nomor HP atau email ini sudah terdaftar. Silakan langsung masuk.']);
+        }
+
+        $cleanNik = trim((string) $request->nik);
+        $blockedDriver = Driver::withoutGlobalScope('expedition')
+            ->where('is_blocked', true)
+            ->where(function ($q) use ($cleanNik, $phoneVariants, $request) {
+                $q->where('nik', $cleanNik)
+                    ->orWhere('phone_number', $request->phone);
+                foreach ($phoneVariants['all'] as $variant) {
+                    $q->orWhere('phone_number', $variant);
+                }
+            })
+            ->first();
+
+        if ($blockedDriver) {
+            $reason = $blockedDriver->blocked_reason ? " Alasan: {$blockedDriver->blocked_reason}" : '';
+
+            return back()->withErrors([
+                'nik' => "Data identitas / nomor HP ini tercatat sedang diblokir oleh admin.{$reason}",
+            ]);
         }
 
         // Validasi kode/QR ekspedisi jika diisi
@@ -299,6 +327,9 @@ class DriverOnboardingController extends Controller
                 'phone' => $driver->phone_number,
                 'nik' => $driver->nik,
                 'kyc_status' => $driver->kyc_status,
+                'is_blocked' => (bool) $driver->is_blocked,
+                'blocked_reason' => $driver->blocked_reason,
+                'blocked_at' => $driver->blocked_at?->format('d/m/Y H:i'),
                 'ktp_photo_url' => $this->publicPhotoUrl($driver->ktp_photo_path),
                 'selfie_photo_url' => $this->publicPhotoUrl($driver->selfie_photo_path ?: $driver->avatar_path),
             ],
@@ -330,6 +361,10 @@ class DriverOnboardingController extends Controller
                 'user_id' => $user->id,
                 'expedition_id' => $user->expedition_id,
             ]);
+        }
+
+        if ($driver->isBlocked()) {
+            return $this->blockedDriverResponse($driver);
         }
 
         $rawToken = $this->parsePairingToken($request->token);
@@ -522,7 +557,11 @@ class DriverOnboardingController extends Controller
             ]);
         }
 
-        // Cek kelayakan KYC & kemitraan supir sebelum diizinkan mengklaim surat jalan
+        // Cek kelayakan blokir, KYC & kemitraan supir sebelum diizinkan mengklaim surat jalan
+        if ($driver->isBlocked()) {
+            return $this->blockedDriverResponse($driver);
+        }
+
         if ($driver->kyc_status === 'REJECTED') {
             return response()->json([
                 'status' => 'error',
@@ -958,6 +997,9 @@ class DriverOnboardingController extends Controller
                         'wa_url' => $this->formatWaUrl($phone),
                         'nik' => $driver->nik,
                         'kyc_status' => $driver->kyc_status ?? 'PENDING',
+                        'is_blocked' => (bool) $driver->is_blocked,
+                        'blocked_reason' => $driver->blocked_reason,
+                        'blocked_at' => $driver->blocked_at ? $driver->blocked_at->format('d/m/Y H:i') : null,
                         'partnership_status' => $primaryPartnership['status'] ?? null,
                         'effective_status' => $isIndependent
                             ? ($driver->kyc_status ?? 'PENDING')
@@ -1002,6 +1044,9 @@ class DriverOnboardingController extends Controller
                         'wa_url' => $this->formatWaUrl($phone),
                         'nik' => $driver?->nik,
                         'kyc_status' => $driver?->kyc_status ?? 'PENDING',
+                        'is_blocked' => (bool) ($driver?->is_blocked ?? false),
+                        'blocked_reason' => $driver?->blocked_reason,
+                        'blocked_at' => $driver?->blocked_at ? $driver->blocked_at->format('d/m/Y H:i') : null,
                         'partnership_status' => $p->status,
                         'effective_status' => $p->status,
                         'ktp_photo_url' => $this->publicPhotoUrl($driver?->ktp_photo_path),
@@ -1064,6 +1109,9 @@ class DriverOnboardingController extends Controller
                     'wa_url' => $this->formatWaUrl($phone),
                     'nik' => $driver->nik,
                     'kyc_status' => $driver->kyc_status ?? 'PENDING',
+                    'is_blocked' => (bool) $driver->is_blocked,
+                    'blocked_reason' => $driver->blocked_reason,
+                    'blocked_at' => $driver->blocked_at ? $driver->blocked_at->format('d/m/Y H:i') : null,
                     'ktp_photo_url' => $this->publicPhotoUrl($driver->ktp_photo_path),
                     'selfie_photo_url' => $this->publicPhotoUrl($driver->selfie_photo_path),
                     'vehicle_name' => $driver->vehicle_name ?? 'Armada Standar',
@@ -1155,6 +1203,74 @@ class DriverOnboardingController extends Controller
     }
 
     /**
+     * Blokir atau buka blokir akun supir secara global (khusus Super Admin).
+     */
+    public function toggleDriverBlock(Request $request, int $driverId)
+    {
+        $request->validate([
+            'is_blocked' => 'required|boolean',
+            'reason' => 'nullable|string|max:500',
+        ], [
+            'reason.max' => 'Alasan blokir maksimal 500 karakter.',
+        ]);
+
+        $user = Auth::user();
+        if (! $user) {
+            return response()->json(['status' => 'error', 'message' => 'Sesi tidak sah.'], 401);
+        }
+        if (! $this->isSuperAdmin($user)) {
+            return response()->json(['status' => 'error', 'message' => 'Hanya Super Admin yang berhak memblokir atau membuka blokir supir.'], 403);
+        }
+
+        $driver = Driver::withoutGlobalScope('expedition')
+            ->with('user')
+            ->findOrFail($driverId);
+
+        $shouldBlock = $request->boolean('is_blocked');
+        $reason = trim((string) $request->input('reason', ''));
+
+        $driver->is_blocked = $shouldBlock;
+        $driver->blocked_at = $shouldBlock ? now() : null;
+        $driver->blocked_reason = $shouldBlock ? ($reason !== '' ? $reason : null) : null;
+        $driver->blocked_by = $shouldBlock ? $user->id : null;
+        $driver->save();
+
+        try {
+            broadcast(new DriverBlockStatusUpdated($driver));
+            $driverRole = $driver->user?->role ?? 'DRIVER_LINTAS';
+            $driverUrl = $driverRole === 'DRIVER_PICKUP' ? '/supir/pickup' : '/supir/lintas';
+            $notifTitle = $shouldBlock ? 'Akun Supir Diblokir' : 'Pemblokiran Akun Dibuka';
+            $notifMsg = $shouldBlock
+                ? ($driver->blocked_reason
+                    ? "Akun supir Anda diblokir oleh admin: {$driver->blocked_reason}"
+                    : 'Akun supir Anda sementara diblokir oleh pengelola platform.')
+                : 'Pemblokiran akun supir Anda telah dibuka. Anda dapat kembali bertugas.';
+
+            app(FcmService::class)->sendToDriver(
+                $driver,
+                $notifTitle,
+                $notifMsg,
+                ['url' => $driverUrl, 'type' => 'driver_block_updated']
+            );
+        } catch (\Throwable $e) {
+            Log::warning('Broadcast DriverBlockStatusUpdated failed: '.$e->getMessage());
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => $shouldBlock
+                ? "Akun supir {$driver->name} berhasil diblokir."
+                : "Pemblokiran akun supir {$driver->name} berhasil dibuka.",
+            'driver' => [
+                'id' => $driver->id,
+                'is_blocked' => (bool) $driver->is_blocked,
+                'blocked_reason' => $driver->blocked_reason,
+                'blocked_at' => $driver->blocked_at ? $driver->blocked_at->format('d/m/Y H:i') : null,
+            ],
+        ]);
+    }
+
+    /**
      * Helper untuk menentukan objek ekspedisi yang dikelola oleh user saat ini.
      */
     protected function resolveExpeditionForUser(User $user, $requestedExpeditionId = null): ?Expedition
@@ -1208,6 +1324,9 @@ class DriverOnboardingController extends Controller
 
         $user = Auth::user();
         $driver = $this->resolveOrCreateDriver($user);
+        if ($driver->isBlocked()) {
+            return $this->blockedDriverResponse($driver);
+        }
         $driver->syncInitialVehicle();
 
         $shouldActivate = $request->boolean('set_active', true) || $driver->vehicles()->count() === 0;
@@ -1246,6 +1365,9 @@ class DriverOnboardingController extends Controller
         if (! $driver) {
             return response()->json(['status' => 'error', 'message' => 'Profil supir tidak ditemukan.'], 404);
         }
+        if ($driver->isBlocked()) {
+            return $this->blockedDriverResponse($driver);
+        }
 
         $vehicle = DriverVehicle::where('driver_id', $driver->id)->findOrFail($id);
 
@@ -1271,6 +1393,9 @@ class DriverOnboardingController extends Controller
 
         if (! $driver) {
             return response()->json(['status' => 'error', 'message' => 'Profil supir tidak ditemukan.'], 404);
+        }
+        if ($driver->isBlocked()) {
+            return $this->blockedDriverResponse($driver);
         }
 
         $driver->syncInitialVehicle();
@@ -1357,6 +1482,7 @@ class DriverOnboardingController extends Controller
     {
         $query = Driver::withoutGlobalScope('expedition')
             ->with('vehicles')
+            ->where('is_blocked', false)
             ->where(function ($q) {
                 $q->where('kyc_status', 'VERIFIED')
                     ->orWhere(function ($legacy) {
@@ -1493,5 +1619,17 @@ class DriverOnboardingController extends Controller
         }
 
         return '/storage/'.ltrim($clean, '/');
+    }
+
+    protected function blockedDriverResponse(Driver $driver)
+    {
+        $reason = $driver->blocked_reason ? " Alasan: {$driver->blocked_reason}" : '';
+
+        return response()->json([
+            'status' => 'error',
+            'is_blocked' => true,
+            'blocked_reason' => $driver->blocked_reason,
+            'message' => "Akun supir Anda sedang diblokir oleh admin.{$reason}",
+        ], 403);
     }
 }

@@ -262,7 +262,7 @@ const getMapsLink = (item) => {
 };
 
 // Mulai lacak lokasi supir otomatis jika ada token manifest
-const { isTracking, hasSynced, lastSyncTime, trackingError } = useLocationTracking(activeManifest.value?.token);
+const { isTracking, hasSynced, lastSyncTime, trackingError, stopTracking } = useLocationTracking(activeManifest.value?.token);
 
 const isSticky = ref(false);
 
@@ -683,6 +683,7 @@ import { useEcho } from '@/Composables/useEcho';
 import { useDriverPartnershipSync, getPartnershipStatusMeta, getDriverOnboardingState, formatShortDriverName } from '@/Composables/useDriverPartnershipSync';
 import DriverVerificationWaitingCard from '@/Components/DriverVerificationWaitingCard.vue';
 import DriverAvatar from '@/Components/DriverAvatar.vue';
+import DriverBlockedScreen from '@/Components/DriverBlockedScreen.vue';
 const { getEcho } = useEcho();
 const { startSync, stopSync, reloadDriverPageProps, partnerships, driverProfile } = useDriverPartnershipSync();
 const activePartnerships = computed(() => partnerships.value.filter(p => p.status === 'ACTIVE' || !p.status));
@@ -698,6 +699,30 @@ const driverAvatarUrl = computed(() => {
         || activeManifest.value?.driver_photo_url
         || '';
 });
+const driverBlockState = computed(() => {
+    if (driverProfile.value && typeof driverProfile.value.is_blocked === 'boolean') {
+        return {
+            is_blocked: driverProfile.value.is_blocked,
+            reason: driverProfile.value.blocked_reason || '',
+            blocked_at: driverProfile.value.blocked_at || '',
+        };
+    }
+
+    return page.props.auth?.driver_block
+        || activeManifest.value?.driver_block
+        || { is_blocked: false, reason: '', blocked_at: '' };
+});
+const isDriverBlocked = computed(() => Boolean(driverBlockState.value?.is_blocked));
+
+watch(isDriverBlocked, (blocked) => {
+    if (blocked) {
+        isProfileModalOpen.value = false;
+        isPartnershipModalOpen.value = false;
+        isManifestScannerOpen.value = false;
+        showManualManifestInput.value = false;
+        stopTracking();
+    }
+}, { immediate: true });
 const partnershipNotification = ref(null);
 const registrationFlashSuccess = ref(page.props.flash?.success || '');
 
@@ -832,8 +857,18 @@ onUnmounted(() => {
         :class="(isStandby || pengantaranData.length === 0) ? 'bg-slate-900' : 'bg-[#f8f9fc] pb-[95px]'"
     >
 
+        <!-- TAMPILAN BLOKIR PENUH (Jika akun supir diblokir Super Admin) -->
+        <DriverBlockedScreen
+            v-if="isDriverBlocked"
+            :driver-name="formatShortDriverName(page.props.auth?.user?.name || activeManifest.driver_name)"
+            :avatar-url="driverAvatarUrl"
+            :reason="driverBlockState.reason"
+            :blocked-at="driverBlockState.blocked_at"
+            :support-phone="page.props.app?.contact || ''"
+        />
+
         <!-- TAMPILAN 1: SCANNER-FIRST (Saat belum ada surat jalan aktif) -->
-        <template v-if="isStandby || pengantaranData.length === 0">
+        <template v-else-if="isStandby || pengantaranData.length === 0">
             <!-- Zona Atas: Full Scanner Screen (Solid, High Contrast) -->
             <section
                 class="bg-[#121417] text-white px-5 pb-8 flex-1 flex flex-col justify-between relative"
@@ -1560,6 +1595,7 @@ onUnmounted(() => {
 
     <!-- Modal Profil & Akun Supir -->
     <DriverProfileModal
+        v-if="!isDriverBlocked"
         :show="isProfileModalOpen"
         :manifest="activeManifest"
         driver-role="DRIVER_LINTAS"
@@ -1569,6 +1605,7 @@ onUnmounted(() => {
 
     <!-- Modal Kemitraan Ekspedisi Supir -->
     <DriverPartnershipModal
+        v-if="!isDriverBlocked"
         :show="isPartnershipModalOpen"
         @close="isPartnershipModalOpen = false"
     />

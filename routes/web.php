@@ -94,6 +94,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/api/expedition/partner-requests/{id}/status', [DriverOnboardingController::class, 'updatePartnerStatus'])->name('expedition.partner.update_status');
     Route::get('/api/super-admin/independent-drivers', [DriverOnboardingController::class, 'getIndependentDrivers'])->name('super_admin.independent_drivers.index');
     Route::post('/api/super-admin/independent-drivers/{driverId}/status', [DriverOnboardingController::class, 'updateIndependentDriverStatus'])->name('super_admin.independent_drivers.update_status');
+    Route::post('/api/super-admin/drivers/{driverId}/block', [DriverOnboardingController::class, 'toggleDriverBlock'])->name('super_admin.drivers.block');
     Route::get('/verifikasi-supir', [DriverOnboardingController::class, 'verificationIndex'])->name('drivers.verification');
 
     // Push Notification Tokens (FCM)
@@ -344,6 +345,11 @@ Route::get('/supir/pickup', function (Request $request) {
             'status' => $manifest->status,
             'driver_name' => $manifest->driver->name ?? 'Supir',
             'driver_photo_url' => DriverOnboardingController::resolvePublicPhotoUrl($manifest->driver?->selfie_photo_path ?: $manifest->driver?->avatar_path),
+            'driver_block' => [
+                'is_blocked' => (bool) ($manifest->driver?->is_blocked ?? false),
+                'reason' => $manifest->driver?->blocked_reason,
+                'blocked_at' => $manifest->driver?->blocked_at ? $manifest->driver->blocked_at->format('d/m/Y H:i') : null,
+            ],
             'vehicle_name' => $manifest->vehicle_name ?: ($manifest->driver->vehicle_name ?? null),
             'expedition_name' => $manifest->expedition->name ?? null,
             'token' => $token,
@@ -361,7 +367,10 @@ Route::post('/supir/pickup/complete', function (Request $request) {
         'scanned_barcodes' => 'array',
     ]);
 
-    $manifest = Manifest::where('magic_link_token', $request->token)->firstOrFail();
+    $manifest = Manifest::where('magic_link_token', $request->token)->with('driver')->firstOrFail();
+    if ($manifest->driver && $manifest->driver->isBlocked()) {
+        abort(403, 'Akun supir Anda sedang diblokir oleh admin.');
+    }
 
     // Temukan semua koli yang terkait dengan manifest ini dan berasal dari sender_id yang dimaksud
     $koliIds = $manifest->kolis()->whereHas('shipment', function ($q) use ($request) {
@@ -517,6 +526,11 @@ Route::get('/supir/lintas', function (Request $request) {
             'status' => $manifest->status,
             'driver_name' => $manifest->driver->name ?? 'Supir',
             'driver_photo_url' => DriverOnboardingController::resolvePublicPhotoUrl($manifest->driver?->selfie_photo_path ?: $manifest->driver?->avatar_path),
+            'driver_block' => [
+                'is_blocked' => (bool) ($manifest->driver?->is_blocked ?? false),
+                'reason' => $manifest->driver?->blocked_reason,
+                'blocked_at' => $manifest->driver?->blocked_at ? $manifest->driver->blocked_at->format('d/m/Y H:i') : null,
+            ],
             'vehicle_name' => $manifest->vehicle_name ?: ($manifest->driver->vehicle_name ?? null),
             'token' => $token,
             'origin_warehouse' => $manifest->originWarehouse ? [
@@ -545,8 +559,11 @@ Route::post('/api/driver/location', function (Request $request) {
 
     $manifest = Manifest::where('magic_link_token', $request->token)->first();
     if ($manifest && $manifest->driver_id) {
-        $driver = Driver::find($manifest->driver_id);
+        $driver = Driver::withoutGlobalScope('expedition')->find($manifest->driver_id);
         if ($driver) {
+            if ($driver->isBlocked()) {
+                return response()->json(['status' => 'blocked'], 403);
+            }
             $driver->update([
                 'last_lat' => $request->lat,
                 'last_lng' => $request->lng,

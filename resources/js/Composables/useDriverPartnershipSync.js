@@ -13,6 +13,7 @@ const latestStatusEvent = ref(null);
 let snapshotInitialized = false;
 let statusSnapshot = new Map();
 let kycSnapshot = null;
+let blockSnapshot = null;
 let lastNotifiedKey = '';
 let lastNotifiedAt = 0;
 
@@ -203,7 +204,28 @@ export function useDriverPartnershipSync() {
                         pageStatusCallback(eventPayload);
                     }
                 }
+                if (detectChanges && blockSnapshot !== null && blockSnapshot !== Boolean(nextDriver.is_blocked) && !wasRecentlyNotified(`blk:${nextDriver.id}`, String(Boolean(nextDriver.is_blocked)))) {
+                    const isBlk = Boolean(nextDriver.is_blocked);
+                    const eventPayload = {
+                        type: 'block',
+                        driverId: nextDriver.id,
+                        isBlocked: isBlk,
+                        status: isBlk ? 'REJECTED' : 'ACTIVE',
+                        title: isBlk ? 'Akun Supir Diblokir' : 'Pemblokiran Akun Dibuka',
+                        message: isBlk
+                            ? (nextDriver.blocked_reason
+                                ? `Akun supir Anda diblokir: ${nextDriver.blocked_reason}`
+                                : 'Akun supir Anda telah diblokir oleh pengelola platform.')
+                            : 'Pemblokiran akun Anda telah dibuka. Anda dapat kembali bertugas.',
+                    };
+                    markNotified(`blk:${nextDriver.id}`, String(isBlk));
+                    latestStatusEvent.value = { ...eventPayload, _ts: Date.now() };
+                    if (pageStatusCallback) {
+                        pageStatusCallback(eventPayload);
+                    }
+                }
                 kycSnapshot = nextKyc;
+                blockSnapshot = Boolean(nextDriver.is_blocked);
                 driverProfile.value = nextDriver;
             }
             if (Array.isArray(res.data?.vehicles)) {
@@ -295,6 +317,40 @@ export function useDriverPartnershipSync() {
         }
     };
 
+    const handleIncomingBlockEchoEvent = (e) => {
+        const dId = e?.driverId || driverProfile.value?.id;
+        const isBlk = Boolean(e?.isBlocked);
+        if (wasRecentlyNotified(`blk:${dId}`, String(isBlk))) {
+            return;
+        }
+
+        markNotified(`blk:${dId}`, String(isBlk));
+        blockSnapshot = isBlk;
+        if (driverProfile.value) {
+            driverProfile.value = {
+                ...driverProfile.value,
+                is_blocked: isBlk,
+                blocked_reason: e?.blockedReason || null,
+                blocked_at: e?.blockedAt || null,
+            };
+        }
+
+        const payload = {
+            ...e,
+            type: 'block',
+            status: isBlk ? 'REJECTED' : 'ACTIVE',
+            title: isBlk ? 'Akun Supir Diblokir' : 'Pemblokiran Akun Dibuka',
+            _ts: Date.now(),
+        };
+        latestStatusEvent.value = payload;
+
+        fetchPartnerships({ detectChanges: false, silent: true });
+
+        if (pageStatusCallback) {
+            pageStatusCallback(payload);
+        }
+    };
+
     const cleanupEchoListeners = () => {
         for (const entry of echoChannels) {
             try {
@@ -302,6 +358,8 @@ export function useDriverPartnershipSync() {
                 entry.channel.stopListening('partnership.status_updated', entry.handler);
                 entry.channel.stopListening('.driver.kyc_updated', handleIncomingKycEchoEvent);
                 entry.channel.stopListening('driver.kyc_updated', handleIncomingKycEchoEvent);
+                entry.channel.stopListening('.driver.block_updated', handleIncomingBlockEchoEvent);
+                entry.channel.stopListening('driver.block_updated', handleIncomingBlockEchoEvent);
             } catch (err) {}
         }
         echoChannels = [];
@@ -325,6 +383,8 @@ export function useDriverPartnershipSync() {
             ch.listen('partnership.status_updated', handleIncomingEchoEvent);
             ch.listen('.driver.kyc_updated', handleIncomingKycEchoEvent);
             ch.listen('driver.kyc_updated', handleIncomingKycEchoEvent);
+            ch.listen('.driver.block_updated', handleIncomingBlockEchoEvent);
+            ch.listen('driver.block_updated', handleIncomingBlockEchoEvent);
             echoChannels.push({ channel: ch, handler: handleIncomingEchoEvent });
         }
     };
@@ -336,7 +396,8 @@ export function useDriverPartnershipSync() {
         }
 
         const hasPending = partnerships.value.some((p) => p.status === 'PENDING')
-            || driverProfile.value?.kyc_status === 'PENDING';
+            || driverProfile.value?.kyc_status === 'PENDING'
+            || Boolean(driverProfile.value?.is_blocked);
         const echoConnected = connectionState.value === 'connected';
 
         // Lebih cepat saat modal terbuka / masih menunggu persetujuan / Echo tidak terhubung

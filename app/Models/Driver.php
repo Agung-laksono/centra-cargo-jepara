@@ -17,14 +17,36 @@ class Driver extends Model
         'ktp_photo_path',
         'selfie_photo_path',
         'kyc_status',
+        'is_blocked',
+        'blocked_at',
+        'blocked_reason',
+        'blocked_by',
         'avatar_path',
         'expedition_id',
         'user_id',
     ];
 
+    protected function casts(): array
+    {
+        return [
+            'is_blocked' => 'boolean',
+            'blocked_at' => 'datetime',
+        ];
+    }
+
     public function user()
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function blockedByUser()
+    {
+        return $this->belongsTo(User::class, 'blocked_by');
+    }
+
+    public function isBlocked(): bool
+    {
+        return (bool) $this->is_blocked;
     }
 
     public function vehicles()

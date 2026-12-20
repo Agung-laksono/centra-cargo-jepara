@@ -14,12 +14,15 @@ const page = usePage();
 const { getEcho } = useEcho();
 let echoChannel = null;
 
-const statusFilter = ref('ALL'); // 'ALL', 'PENDING', 'ACTIVE', 'REJECTED'
+const statusFilter = ref('ALL'); // 'ALL', 'PENDING', 'ACTIVE', 'REJECTED', 'BLOCKED'
 const scopeFilter = ref('ALL'); // 'ALL', 'INDEPENDENT', 'PARTNER'
 const searchQuery = ref('');
 const updatingKey = ref(null);
 const feedbackMsg = ref(null);
 const previewPhoto = ref(null);
+const blockModalDriver = ref(null);
+const blockReasonInput = ref('');
+const isBlockingDriver = ref(false);
 
 const isVerifiedOrActive = (drv) => {
     return drv.effective_status === 'VERIFIED' || drv.effective_status === 'ACTIVE';
@@ -37,10 +40,11 @@ const stats = computed(() => {
     const list = props.drivers || [];
     return {
         total: list.length,
-        pending: list.filter(isPending).length,
-        verified: list.filter(isVerifiedOrActive).length,
-        rejected: list.filter(isRejectedOrInactive).length,
-        independentPending: list.filter((d) => d.is_independent && isPending(d)).length,
+        pending: list.filter((d) => !d.is_blocked && isPending(d)).length,
+        verified: list.filter((d) => !d.is_blocked && isVerifiedOrActive(d)).length,
+        rejected: list.filter((d) => !d.is_blocked && isRejectedOrInactive(d)).length,
+        blocked: list.filter((d) => d.is_blocked).length,
+        independentPending: list.filter((d) => !d.is_blocked && d.is_independent && isPending(d)).length,
     };
 });
 
@@ -55,12 +59,14 @@ const filteredDrivers = computed(() => {
         }
     }
 
-    if (statusFilter.value === 'PENDING') {
-        list = list.filter(isPending);
+    if (statusFilter.value === 'BLOCKED') {
+        list = list.filter((d) => d.is_blocked);
+    } else if (statusFilter.value === 'PENDING') {
+        list = list.filter((d) => !d.is_blocked && isPending(d));
     } else if (statusFilter.value === 'ACTIVE') {
-        list = list.filter(isVerifiedOrActive);
+        list = list.filter((d) => !d.is_blocked && isVerifiedOrActive(d));
     } else if (statusFilter.value === 'REJECTED') {
-        list = list.filter(isRejectedOrInactive);
+        list = list.filter((d) => !d.is_blocked && isRejectedOrInactive(d));
     }
 
     if (searchQuery.value.trim()) {
@@ -110,6 +116,46 @@ const handleUpdateDriver = async (drv, actionStatus) => {
             text: e.response?.data?.message || 'Gagal memperbarui status supir.',
         };
     } finally {
+        updatingKey.value = null;
+    }
+};
+
+const openBlockModal = (drv) => {
+    blockModalDriver.value = drv;
+    blockReasonInput.value = drv.blocked_reason || '';
+};
+
+const submitToggleDriverBlock = async (drv, shouldBlock, reason = '') => {
+    if (!drv) return;
+    const key = `blk-${drv.driver_id}`;
+    try {
+        isBlockingDriver.value = true;
+        updatingKey.value = key;
+        feedbackMsg.value = null;
+
+        const res = await axios.post(`/api/super-admin/drivers/${drv.driver_id}/block`, {
+            is_blocked: shouldBlock,
+            reason: shouldBlock ? reason.trim() : null,
+        });
+
+        feedbackMsg.value = {
+            type: 'success',
+            text: res.data?.message || (shouldBlock ? 'Supir berhasil diblokir.' : 'Pemblokiran supir berhasil dibuka.'),
+        };
+
+        blockModalDriver.value = null;
+        blockReasonInput.value = '';
+        router.reload({ preserveScroll: true });
+        setTimeout(() => {
+            feedbackMsg.value = null;
+        }, 4500);
+    } catch (e) {
+        feedbackMsg.value = {
+            type: 'error',
+            text: e.response?.data?.message || 'Gagal memperbarui status blokir supir.',
+        };
+    } finally {
+        isBlockingDriver.value = false;
         updatingKey.value = null;
     }
 };
@@ -276,6 +322,16 @@ onUnmounted(() => {
                         >
                             Ditolak / Nonaktif ({{ stats.rejected }})
                         </button>
+                        <button
+                            v-if="isSuperAdmin"
+                            type="button"
+                            @click="statusFilter = 'BLOCKED'"
+                            class="px-3 py-1.5 rounded-lg font-bold transition flex items-center gap-1"
+                            :class="statusFilter === 'BLOCKED' ? 'bg-rose-700 text-white' : 'bg-rose-50 text-rose-700 hover:bg-rose-100'"
+                        >
+                            <i class="ri-forbid-2-line"></i>
+                            <span>Diblokir ({{ stats.blocked }})</span>
+                        </button>
                     </div>
                 </div>
 
@@ -285,7 +341,7 @@ onUnmounted(() => {
                         v-for="drv in filteredDrivers"
                         :key="`${drv.is_independent ? 'ind' : 'prt'}-${drv.id}`"
                         class="bg-white rounded-2xl border shadow-sm overflow-hidden flex flex-col justify-between"
-                        :class="isPending(drv) ? 'border-amber-300 ring-1 ring-amber-100' : 'border-gray-100'"
+                        :class="drv.is_blocked ? 'border-rose-300 ring-1 ring-rose-100 bg-rose-50/10' : (isPending(drv) ? 'border-amber-300 ring-1 ring-amber-100' : 'border-gray-100')"
                     >
                         <div class="p-5 space-y-4">
                             <!-- Top Info -->
@@ -293,7 +349,7 @@ onUnmounted(() => {
                                 <div class="flex items-start gap-3 min-w-0">
                                     <div
                                         class="w-11 h-11 rounded-xl flex items-center justify-center font-extrabold text-sm text-white shrink-0"
-                                        :class="isVerifiedOrActive(drv) ? 'bg-emerald-600' : (isPending(drv) ? 'bg-amber-500' : 'bg-red-500')"
+                                        :class="drv.is_blocked ? 'bg-rose-700' : (isVerifiedOrActive(drv) ? 'bg-emerald-600' : (isPending(drv) ? 'bg-amber-500' : 'bg-red-500'))"
                                     >
                                         {{ (drv.name || 'S').substring(0, 2).toUpperCase() }}
                                     </div>
@@ -301,6 +357,13 @@ onUnmounted(() => {
                                         <div class="flex items-center gap-2 flex-wrap">
                                             <h3 class="font-extrabold text-base text-gray-900 truncate">{{ drv.name }}</h3>
                                             <span
+                                                v-if="drv.is_blocked"
+                                                class="text-[10px] font-extrabold px-2 py-0.5 rounded-full uppercase bg-rose-100 text-rose-800 border border-rose-300 inline-flex items-center gap-1"
+                                            >
+                                                <i class="ri-forbid-2-line"></i> Diblokir
+                                            </span>
+                                            <span
+                                                v-else
                                                 class="text-[10px] font-extrabold px-2 py-0.5 rounded-full uppercase"
                                                 :class="isVerifiedOrActive(drv) ? 'bg-emerald-100 text-emerald-800' : (isPending(drv) ? 'bg-amber-100 text-amber-800 border border-amber-300' : 'bg-red-100 text-red-700')"
                                             >
@@ -359,6 +422,17 @@ onUnmounted(() => {
                                 </div>
                             </div>
 
+                            <!-- Info Blokir (Jika Diblokir) -->
+                            <div v-if="drv.is_blocked" class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-start gap-2">
+                                <i class="ri-forbid-2-fill text-rose-600 text-base shrink-0 mt-0.5"></i>
+                                <div class="min-w-0">
+                                    <p class="font-bold">Akun Supir Diblokir {{ drv.blocked_at ? `(${drv.blocked_at})` : '' }}</p>
+                                    <p class="text-[11px] text-rose-700 mt-0.5">
+                                        {{ drv.blocked_reason ? `Alasan: ${drv.blocked_reason}` : 'Tidak ada alasan tertulis.' }}
+                                    </p>
+                                </div>
+                            </div>
+
                             <!-- Foto KTP & Selfie Pegang KTP -->
                             <div class="grid grid-cols-2 gap-3">
                                 <div class="space-y-1">
@@ -406,52 +480,78 @@ onUnmounted(() => {
                         </div>
 
                         <!-- Action Footer -->
-                        <div class="px-5 py-3.5 bg-gray-50 border-t border-gray-100 flex items-center justify-between gap-2">
+                        <div class="px-5 py-3.5 bg-gray-50 border-t border-gray-100 flex items-center justify-between gap-2 flex-wrap">
                             <span class="text-[11px] text-gray-500">
                                 {{ drv.is_independent ? 'Hak Verifikasi: Super Admin' : `Mitra: ${drv.expedition_name}` }}
                             </span>
 
-                            <div class="flex items-center gap-2">
-                                <template v-if="isPending(drv)">
+                            <div class="flex items-center gap-2 flex-wrap justify-end">
+                                <template v-if="drv.is_blocked && isSuperAdmin">
                                     <button
                                         type="button"
-                                        @click="handleUpdateDriver(drv, 'REJECTED')"
-                                        :disabled="updatingKey === `${drv.is_independent ? 'ind' : 'prt'}-${drv.id}`"
-                                        class="px-3.5 py-2 rounded-xl border border-gray-300 bg-white hover:bg-red-50 hover:text-red-600 hover:border-red-200 text-gray-700 font-bold text-xs transition disabled:opacity-50"
-                                    >
-                                        Tolak
-                                    </button>
-                                    <button
-                                        type="button"
-                                        @click="handleUpdateDriver(drv, drv.is_independent ? 'VERIFIED' : 'ACTIVE')"
-                                        :disabled="updatingKey === `${drv.is_independent ? 'ind' : 'prt'}-${drv.id}`"
+                                        @click="submitToggleDriverBlock(drv, false)"
+                                        :disabled="updatingKey === `blk-${drv.driver_id}`"
                                         class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm transition disabled:opacity-50"
                                     >
-                                        <i v-if="updatingKey === `${drv.is_independent ? 'ind' : 'prt'}-${drv.id}`" class="ri-loader-4-line animate-spin"></i>
-                                        <i v-else class="ri-check-line font-bold"></i>
-                                        <span>Setujui &amp; Verifikasi</span>
+                                        <i v-if="updatingKey === `blk-${drv.driver_id}`" class="ri-loader-4-line animate-spin"></i>
+                                        <i v-else class="ri-lock-unlock-line"></i>
+                                        <span>Buka Blokir</span>
                                     </button>
                                 </template>
 
-                                <template v-else-if="isVerifiedOrActive(drv)">
-                                    <button
-                                        type="button"
-                                        @click="handleUpdateDriver(drv, drv.is_independent ? 'REJECTED' : 'INACTIVE')"
-                                        :disabled="updatingKey === `${drv.is_independent ? 'ind' : 'prt'}-${drv.id}`"
-                                        class="px-3.5 py-2 rounded-xl bg-white border border-gray-200 hover:bg-red-50 hover:text-red-600 hover:border-red-200 text-gray-600 font-semibold text-xs transition disabled:opacity-50"
-                                    >
-                                        {{ drv.is_independent ? 'Cabut Verifikasi' : 'Nonaktifkan' }}
-                                    </button>
-                                </template>
+                                <template v-else-if="!drv.is_blocked">
+                                    <template v-if="isPending(drv)">
+                                        <button
+                                            type="button"
+                                            @click="handleUpdateDriver(drv, 'REJECTED')"
+                                            :disabled="updatingKey === `${drv.is_independent ? 'ind' : 'prt'}-${drv.id}`"
+                                            class="px-3.5 py-2 rounded-xl border border-gray-300 bg-white hover:bg-red-50 hover:text-red-600 hover:border-red-200 text-gray-700 font-bold text-xs transition disabled:opacity-50"
+                                        >
+                                            Tolak
+                                        </button>
+                                        <button
+                                            type="button"
+                                            @click="handleUpdateDriver(drv, drv.is_independent ? 'VERIFIED' : 'ACTIVE')"
+                                            :disabled="updatingKey === `${drv.is_independent ? 'ind' : 'prt'}-${drv.id}`"
+                                            class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-sm transition disabled:opacity-50"
+                                        >
+                                            <i v-if="updatingKey === `${drv.is_independent ? 'ind' : 'prt'}-${drv.id}`" class="ri-loader-4-line animate-spin"></i>
+                                            <i v-else class="ri-check-line font-bold"></i>
+                                            <span>Setujui &amp; Verifikasi</span>
+                                        </button>
+                                    </template>
 
-                                <template v-else>
+                                    <template v-else-if="isVerifiedOrActive(drv)">
+                                        <button
+                                            type="button"
+                                            @click="handleUpdateDriver(drv, drv.is_independent ? 'REJECTED' : 'INACTIVE')"
+                                            :disabled="updatingKey === `${drv.is_independent ? 'ind' : 'prt'}-${drv.id}`"
+                                            class="px-3.5 py-2 rounded-xl bg-white border border-gray-200 hover:bg-red-50 hover:text-red-600 hover:border-red-200 text-gray-600 font-semibold text-xs transition disabled:opacity-50"
+                                        >
+                                            {{ drv.is_independent ? 'Cabut Verifikasi' : 'Nonaktifkan' }}
+                                        </button>
+                                    </template>
+
+                                    <template v-else>
+                                        <button
+                                            type="button"
+                                            @click="handleUpdateDriver(drv, drv.is_independent ? 'VERIFIED' : 'ACTIVE')"
+                                            :disabled="updatingKey === `${drv.is_independent ? 'ind' : 'prt'}-${drv.id}`"
+                                            class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition disabled:opacity-50"
+                                        >
+                                            {{ drv.is_independent ? 'Verifikasi Kembali' : 'Aktifkan Kembali' }}
+                                        </button>
+                                    </template>
+
                                     <button
+                                        v-if="isSuperAdmin"
                                         type="button"
-                                        @click="handleUpdateDriver(drv, drv.is_independent ? 'VERIFIED' : 'ACTIVE')"
-                                        :disabled="updatingKey === `${drv.is_independent ? 'ind' : 'prt'}-${drv.id}`"
-                                        class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition disabled:opacity-50"
+                                        @click="openBlockModal(drv)"
+                                        :disabled="updatingKey === `blk-${drv.driver_id}`"
+                                        class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs flex items-center gap-1 transition disabled:opacity-50"
                                     >
-                                        {{ drv.is_independent ? 'Verifikasi Kembali' : 'Aktifkan Kembali' }}
+                                        <i class="ri-forbid-2-line"></i>
+                                        <span>Blokir</span>
                                     </button>
                                 </template>
                             </div>
@@ -466,6 +566,71 @@ onUnmounted(() => {
                     <p class="text-xs text-gray-400 mt-1">
                         Supir baru yang mendaftar lewat formulir aplikasi beserta foto KTP dan selfie akan muncul di sini.
                     </p>
+                </div>
+            </div>
+
+            <!-- Modal Konfirmasi Blokir Supir -->
+            <div
+                v-if="blockModalDriver"
+                class="fixed inset-0 z-[260] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+                @click.self="!isBlockingDriver && (blockModalDriver = null)"
+            >
+                <div class="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl border border-gray-100">
+                    <div class="flex items-start justify-between gap-3">
+                        <div class="flex items-center gap-3">
+                            <div class="w-10 h-10 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center text-xl shrink-0">
+                                <i class="ri-forbid-2-fill"></i>
+                            </div>
+                            <div>
+                                <h4 class="text-sm font-extrabold text-gray-900">Blokir Akun Supir</h4>
+                                <p class="text-xs text-gray-500">{{ blockModalDriver.name }} ({{ blockModalDriver.phone }})</p>
+                            </div>
+                        </div>
+                        <button
+                            type="button"
+                            @click="blockModalDriver = null"
+                            :disabled="isBlockingDriver"
+                            class="w-8 h-8 rounded-lg hover:bg-gray-100 text-gray-400 flex items-center justify-center"
+                        >
+                            <i class="ri-close-line text-lg"></i>
+                        </button>
+                    </div>
+
+                    <p class="text-xs text-gray-600 leading-relaxed bg-rose-50 border border-rose-200 rounded-xl p-3">
+                        Supir yang diblokir tidak dapat mengambil tugas, bermitra dengan ekspedisi mana pun, atau mendaftar ulang menggunakan NIK/No. HP ini. Aplikasi supir akan langsung terkunci pada layar pemberitahuan blokir.
+                    </p>
+
+                    <div class="space-y-1.5">
+                        <label class="block text-xs font-bold text-gray-700">Alasan Blokir (Opsional)</label>
+                        <textarea
+                            v-model="blockReasonInput"
+                            rows="3"
+                            maxlength="500"
+                            placeholder="Contoh: Pelanggaran SOP pengiriman / data identitas tidak sesuai..."
+                            class="w-full px-3 py-2 text-xs rounded-xl border border-gray-300 text-gray-800 focus:border-rose-500 focus:ring-1 focus:ring-rose-500"
+                        ></textarea>
+                    </div>
+
+                    <div class="flex items-center justify-end gap-2 pt-1">
+                        <button
+                            type="button"
+                            @click="blockModalDriver = null"
+                            :disabled="isBlockingDriver"
+                            class="px-4 py-2 rounded-xl border border-gray-200 text-xs font-bold text-gray-600 hover:bg-gray-50"
+                        >
+                            Batal
+                        </button>
+                        <button
+                            type="button"
+                            @click="submitToggleDriverBlock(blockModalDriver, true, blockReasonInput)"
+                            :disabled="isBlockingDriver"
+                            class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+                        >
+                            <i v-if="isBlockingDriver" class="ri-loader-4-line animate-spin"></i>
+                            <i v-else class="ri-forbid-2-line"></i>
+                            <span>{{ isBlockingDriver ? 'Memproses...' : 'Ya, Blokir Supir' }}</span>
+                        </button>
+                    </div>
                 </div>
             </div>
 

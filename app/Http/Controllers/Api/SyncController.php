@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Api;
 use App\Events\PickupCompleted;
 use App\Events\ShipmentDelivered;
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\DriverOnboardingController;
+use App\Models\Driver;
 use App\Models\Koli;
 use App\Models\Manifest;
 use App\Models\Sender;
@@ -30,6 +32,17 @@ class SyncController extends Controller
     public function driverSync(Request $request)
     {
         try {
+            $authUser = auth()->user();
+            if ($authUser) {
+                $authDriver = DriverOnboardingController::findDriverForUser($authUser);
+                if ($authDriver && $authDriver->isBlocked()) {
+                    return response()->json([
+                        'status' => 'error',
+                        'message' => 'Akun supir Anda sedang diblokir oleh admin.',
+                    ], 403);
+                }
+            }
+
             $action = $request->input('action');
             $data = $request->input('data');
 
@@ -241,9 +254,15 @@ class SyncController extends Controller
                     return response()->json(['status' => 'error', 'message' => 'Token & Sender ID wajib diisi'], 422);
                 }
 
-                $manifest = Manifest::where('magic_link_token', $token)->first();
+                $manifest = Manifest::where('magic_link_token', $token)->with('driver')->first();
                 if (! $manifest) {
                     return response()->json(['status' => 'error', 'message' => 'Manifest tidak ditemukan'], 404);
+                }
+                if ($manifest->driver && $manifest->driver->isBlocked()) {
+                    return response()->json([
+                        'status' => 'error',
+                        'message' => 'Akun supir Anda sedang diblokir oleh admin.',
+                    ], 403);
                 }
 
                 DB::beginTransaction();
