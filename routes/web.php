@@ -37,6 +37,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 
@@ -1678,3 +1679,23 @@ Route::post('/api/settings/tracking-distance', function (Request $request) {
 Route::get('/api/settings/tracking-distance', function () {
     return response()->json(['distance' => Cache::get('tracking_distance', 10)]);
 });
+
+// Fallback penyaji file publik jika symlink public/storage belum dibuat atau dibatasi hosting
+Route::get('/storage/{path}', function (string $path) {
+    $normalized = ltrim($path, '/');
+    if ($normalized === '' || str_contains($normalized, '..')) {
+        abort(404);
+    }
+
+    $disk = Storage::disk('public');
+    $root = realpath($disk->path(''));
+    $target = realpath($disk->path($normalized));
+
+    if (! $root || ! $target || ! str_starts_with($target, $root.DIRECTORY_SEPARATOR) || ! is_file($target)) {
+        abort(404);
+    }
+
+    return response()->file($target, [
+        'Cache-Control' => 'public, max-age=86400',
+    ]);
+})->where('path', '.*');

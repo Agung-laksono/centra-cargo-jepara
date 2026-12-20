@@ -470,4 +470,21 @@ class DriverLoginAndKycTest extends TestCase
                 ->where('drivers.0.selfie_photo_url', fn ($url) => str_starts_with($url, '/storage/driver-kyc/selfie/'))
             );
     }
+
+    public function test_public_storage_fallback_route_serves_kyc_files_and_blocks_traversal(): void
+    {
+        Storage::fake('public');
+
+        $file = UploadedFile::fake()->image('selfie-test.jpg', 200, 200);
+        $storedPath = $file->store('driver-kyc/selfie', 'public');
+
+        $this->get('/storage/'.$storedPath)
+            ->assertOk();
+
+        $this->get('/storage/../.env')
+            ->assertNotFound();
+
+        $this->get('/storage/driver-kyc/selfie/non-existent.jpg')
+            ->assertNotFound();
+    }
 }
