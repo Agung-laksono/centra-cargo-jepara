@@ -9,6 +9,7 @@ import { useBiometricAuth } from '@/Composables/useBiometricAuth';
 import { Fullscreen } from '@boengli/capacitor-fullscreen';
 import { StatusBar } from '@capacitor/status-bar';
 import DriverProfileModal from '@/Components/DriverProfileModal.vue';
+import DriverPartnershipModal from '@/Components/DriverPartnershipModal.vue';
 import { BarcodeScanner as NativeBarcodeScanner, BarcodeFormat } from '@capacitor-mlkit/barcode-scanning';
 import { Capacitor } from '@capacitor/core';
 
@@ -18,6 +19,7 @@ const props = defineProps({
 });
 
 const isProfileModalOpen = ref(false);
+const isPartnershipModalOpen = ref(false);
 
 // Audio Beep Effect via Web Audio API
 const playBeep = (type = 'success') => {
@@ -633,8 +635,8 @@ onUnmounted(() => {
                 class="bg-[#121417] text-white px-5 pb-8 flex-1 flex flex-col justify-between relative"
                 style="padding-top: calc(35px + 0.9rem);"
             >
-                <!-- Top Bar: Profil di Kiri -->
-                <header class="flex justify-start items-center gap-3">
+                <!-- Top Bar: Profil di Kiri & Kemitraan di Kanan -->
+                <header class="flex justify-between items-center gap-3">
                     <button
                         type="button"
                         @click="isProfileModalOpen = true"
@@ -646,8 +648,24 @@ onUnmounted(() => {
                             :name="page.props.auth?.user?.name || activeManifest.driver_name"
                             variant="header"
                         />
-                        <span class="max-w-[210px] truncate">{{ formatShortDriverName(page.props.auth?.user?.name || activeManifest.driver_name) }}</span>
+                        <span class="max-w-[175px] truncate">{{ formatShortDriverName(page.props.auth?.user?.name || activeManifest.driver_name) }}</span>
                         <i v-if="biometricRegisteredUser" class="ri-fingerprint-line text-emerald-400 text-xs shrink-0" title="Kunci Layar HP Aktif"></i>
+                    </button>
+
+                    <button
+                        type="button"
+                        @click="isPartnershipModalOpen = true"
+                        class="flex items-center gap-1.5 bg-[#1D2127] hover:bg-[#252A31] px-3 py-1.5 rounded-xl border border-[#2E343D] text-white text-xs font-bold active:scale-95 transition whitespace-nowrap shrink-0"
+                        title="Kelola Ekspedisi Mitra"
+                    >
+                        <i class="ri-building-2-line text-gray-300 text-sm"></i>
+                        <span>Mitra</span>
+                        <span
+                            v-if="partnerships.length > 0"
+                            class="px-1.5 py-0.5 rounded-full bg-white/10 text-[10px] font-bold text-gray-200 leading-none"
+                        >
+                            {{ partnerships.length }}
+                        </span>
                     </button>
                 </header>
 
@@ -708,7 +726,7 @@ onUnmounted(() => {
                     <DriverVerificationWaitingCard
                         v-else
                         :onboarding-state="onboardingState"
-                        @open-profile="isProfileModalOpen = true"
+                        @open-profile="isPartnershipModalOpen = true"
                     />
                 </div>
 
@@ -1156,6 +1174,13 @@ onUnmounted(() => {
         :manifest="activeManifest"
         driver-role="DRIVER_PICKUP"
         @close="isProfileModalOpen = false"
+        @open-partnership="isPartnershipModalOpen = true"
+    />
+
+    <!-- Modal Kemitraan Ekspedisi Supir -->
+    <DriverPartnershipModal
+        :show="isPartnershipModalOpen"
+        @close="isPartnershipModalOpen = false"
     />
 
     <!-- Floating Banner Tawaran Kunci Layar HP / Biometrik Supir -->
