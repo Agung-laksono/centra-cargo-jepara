@@ -62,7 +62,7 @@ class TrackingService
         
         // Jika koliId null, artinya ini update status general untuk seluruh Resi
         if (!$koliId) {
-            Shipment::where('id', $shipmentId)->update(['current_status' => $status]);
+            Shipment::withoutGlobalScope('expedition')->where('id', $shipmentId)->update(['current_status' => $status]);
         }
 
         try {

@@ -23,6 +23,14 @@ import { Capacitor } from '@capacitor/core';
 const props = defineProps({
     manifest: Object,
     deliveries: Array,
+    activeManifests: {
+        type: Array,
+        default: () => [],
+    },
+    defaultScope: {
+        type: [String, Number],
+        default: 'ALL',
+    },
 });
 
 const isProfileModalOpen = ref(false);
@@ -57,37 +65,88 @@ const fetchStandbyLogs = async () => {
     }
 };
 
+const manifestEntries = computed(() => {
+    if (Array.isArray(props.activeManifests) && props.activeManifests.length > 0) {
+        return props.activeManifests;
+    }
+    if (props.manifest?.id) {
+        return [{
+            manifest: props.manifest,
+            deliveries: props.deliveries || [],
+        }];
+    }
+    return [];
+});
+
+const operationalManifestEntries = computed(() => {
+    return manifestEntries.value.filter(
+        (entry) => entry?.manifest?.id && !['STANDBY', 'PREPARING', 'COMPLETED', 'SELESAI', 'CANCELLED'].includes(entry.manifest.status)
+    );
+});
+
+const selectedManifestScope = ref(
+    props.defaultScope !== undefined && props.defaultScope !== null && props.defaultScope !== ''
+        ? (props.defaultScope === 'ALL' ? 'ALL' : Number(props.defaultScope))
+        : (operationalManifestEntries.value.length > 1 ? 'ALL' : (operationalManifestEntries.value[0]?.manifest?.id ?? 'ALL'))
+);
+
+const selectManifestScope = (scope) => {
+    isReordering.value = false;
+    selectedManifestScope.value = scope === 'ALL' ? 'ALL' : Number(scope);
+};
+
 // Identifikasi status Standby (belum ada manifest aktif / sudah selesai serah terima gudang)
 const isStandby = computed(() => {
-    return props.manifest?.status === 'STANDBY'
-        || props.manifest?.status === 'PREPARING'
-        || props.manifest?.status === 'COMPLETED'
-        || !props.manifest?.id
-        || (!props.deliveries || props.deliveries.length === 0);
+    if (operationalManifestEntries.value.length === 0) {
+        return true;
+    }
+    return pengantaranData.value.length === 0;
+});
+
+const mapDeliveryItem = (d, manifestObj = null) => ({
+    id: d.id,
+    manifest_id: d.manifest_id || manifestObj?.id || null,
+    manifest_token: d.manifest_token || manifestObj?.token || null,
+    expedition_name: d.expedition_name || manifestObj?.expedition_name || 'Ekspedisi',
+    expedition_color: d.expedition_color || manifestObj?.expedition_color || '#8B5A2B',
+    is_warehouse_drop: d.is_warehouse_drop ?? Boolean(manifestObj?.destination_warehouse),
+    route_order: d.route_order ?? null,
+    titik: d.tujuan,
+    resi: d.resi,
+    penerima: d.penerima,
+    telepon: d.telepon || null,
+    alamat: d.tujuan,
+    alamatLengkap: d.alamat_lengkap || d.tujuan,
+    koli: d.kolis ? d.kolis.length : 1,
+    kolis: d.kolis ? d.kolis.map(k => ({ ...k, scanned: false })) : [],
+    deskripsi: d.deskripsi || (d.kolis ? d.kolis[0]?.deskripsi : ''),
+    isCod: d.isCod !== undefined ? d.isCod : false,
+    tagihanCod: d.tagihanCod || 0,
+    paymentStatus: d.payment_status || 'UNPAID',
+    paymentMethod: d.payment_method || (d.isCod ? 'CASH_DRIVER' : ''),
+    paymentNote: '',
+    paymentProofBase64: null,
+    selesai: d.status === 'Selesai',
 });
 
 // Gunakan props jika ada, atau kembalikan array kosong jika standby
 const getInitialPengantaran = () => {
+    if (operationalManifestEntries.value.length > 0) {
+        const items = [];
+        for (const entry of operationalManifestEntries.value) {
+            for (const d of (entry.deliveries || [])) {
+                items.push(mapDeliveryItem(d, entry.manifest));
+            }
+        }
+        return items.sort((a, b) => {
+            const ao = a.route_order ?? Number.MAX_SAFE_INTEGER;
+            const bo = b.route_order ?? Number.MAX_SAFE_INTEGER;
+            if (ao !== bo) return ao - bo;
+            return a.id - b.id;
+        });
+    }
     if (props.deliveries && props.deliveries.length > 0) {
-        return props.deliveries.map(d => ({
-            id: d.id,
-            titik: d.tujuan,
-            resi: d.resi,
-            penerima: d.penerima,
-            telepon: d.telepon || null,
-            alamat: d.tujuan, 
-            alamatLengkap: d.alamat_lengkap || d.tujuan,
-            koli: d.kolis ? d.kolis.length : 1, 
-            kolis: d.kolis ? d.kolis.map(k => ({ ...k, scanned: false })) : [],
-            deskripsi: d.deskripsi || (d.kolis ? d.kolis[0]?.deskripsi : ''),
-            isCod: d.isCod !== undefined ? d.isCod : false, 
-            tagihanCod: d.tagihanCod || 0,
-            paymentStatus: d.payment_status || 'UNPAID',
-            paymentMethod: d.payment_method || (d.isCod ? 'CASH_DRIVER' : ''),
-            paymentNote: '',
-            paymentProofBase64: null,
-            selesai: d.status === 'Selesai',
-        }));
+        return props.deliveries.map(d => mapDeliveryItem(d, props.manifest));
     }
     return [];
 };
@@ -224,32 +283,77 @@ const onManifestQrScanned = (scannedText) => {
     handleClaimManifest(scannedText);
 };
 
+const visibleDeliveries = computed(() => {
+    if (selectedManifestScope.value === 'ALL') {
+        return pengantaranData.value.filter(d => !d.is_warehouse_drop);
+    }
+    return pengantaranData.value.filter(d => Number(d.manifest_id) === Number(selectedManifestScope.value));
+});
+
+const warehouseDropEntries = computed(() => {
+    return operationalManifestEntries.value.filter(e => Boolean(e.manifest?.destination_warehouse));
+});
+
+const applyVisibleReorder = (reorderedVisible) => {
+    const visibleIds = new Set(reorderedVisible.map(item => item.id));
+    let cursor = 0;
+    pengantaranData.value = pengantaranData.value.map((item) => {
+        if (visibleIds.has(item.id)) {
+            const replacement = reorderedVisible[cursor];
+            cursor += 1;
+            return replacement;
+        }
+        return item;
+    });
+};
+
 const moveUp = (index) => {
-    if (index > 0) {
-        const temp = pengantaranData.value[index];
-        pengantaranData.value[index] = pengantaranData.value[index - 1];
-        pengantaranData.value[index - 1] = temp;
+    const list = [...visibleDeliveries.value];
+    if (index > 0 && index < list.length) {
+        const temp = list[index];
+        list[index] = list[index - 1];
+        list[index - 1] = temp;
+        applyVisibleReorder(list);
     }
 };
 
 const moveDown = (index) => {
-    if (index < pengantaranData.value.length - 1) {
-        const temp = pengantaranData.value[index];
-        pengantaranData.value[index] = pengantaranData.value[index + 1];
-        pengantaranData.value[index + 1] = temp;
+    const list = [...visibleDeliveries.value];
+    if (index >= 0 && index < list.length - 1) {
+        const temp = list[index];
+        list[index] = list[index + 1];
+        list[index + 1] = temp;
+        applyVisibleReorder(list);
     }
 };
 
-const activeManifest = computed(() => props.manifest || {
-    id: null,
-    status: 'STANDBY',
-    driver_name: page.props.auth?.user?.name || 'Supir Pengantaran',
-    destination_warehouse: null,
-    origin_warehouse: null,
+const activeManifest = computed(() => {
+    if (selectedManifestScope.value !== 'ALL') {
+        const matched = operationalManifestEntries.value.find(
+            (e) => Number(e.manifest?.id) === Number(selectedManifestScope.value)
+        );
+        if (matched?.manifest) {
+            return matched.manifest;
+        }
+    }
+    if (props.manifest?.id) {
+        return props.manifest;
+    }
+    return operationalManifestEntries.value[0]?.manifest || {
+        id: null,
+        status: 'STANDBY',
+        driver_name: page.props.auth?.user?.name || 'Supir Pengantaran',
+        destination_warehouse: null,
+        origin_warehouse: null,
+    };
 });
 
-const destinationWarehouse = computed(() => activeManifest.value?.destination_warehouse || null);
-const isWarehouseDrop = computed(() => Boolean(destinationWarehouse.value));
+const isAllScopeMode = computed(() => selectedManifestScope.value === 'ALL' && operationalManifestEntries.value.length > 1);
+const destinationWarehouse = computed(() => {
+    if (isAllScopeMode.value) return null;
+    return activeManifest.value?.destination_warehouse || null;
+});
+const isWarehouseDrop = computed(() => !isAllScopeMode.value && Boolean(destinationWarehouse.value));
 const isQrZoomOpen = ref(false);
 
 const warehouseDropQrUrl = computed(() => {
@@ -259,11 +363,11 @@ const warehouseDropQrUrl = computed(() => {
 });
 
 const warehouseTotalKolis = computed(() => {
-    return pengantaranData.value.reduce((acc, item) => acc + (item.kolis?.length || item.koli || 0), 0);
+    return visibleDeliveries.value.reduce((acc, item) => acc + (item.kolis?.length || item.koli || 0), 0);
 });
 
 const warehouseScannedKolis = computed(() => {
-    return pengantaranData.value.reduce((acc, item) => {
+    return visibleDeliveries.value.reduce((acc, item) => {
         const count = (item.kolis || []).filter(k => k.physical_status === 'DI_GUDANG').length;
         return acc + count;
     }, 0);
@@ -307,36 +411,59 @@ const handleScroll = () => {
 
 // Hybrid Database & Sync Logic
 const DB_STORE_KEY = 'driver_deliveries';
+const DB_ROUTE_ORDER_KEY = 'driver_deliveries_route_order';
 const DB_QUEUE_KEY = 'sync_queue';
 
 const initializeOfflineDB = async () => {
-    if (isStandby.value) {
+    if (operationalManifestEntries.value.length === 0) {
         pengantaranData.value = [];
         return;
     }
 
-    const queue = await localforage.getItem(DB_QUEUE_KEY) || [];
-    const isLocalClean = queue.length === 0;
+    const freshItems = getInitialPengantaran();
+    const localData = (await localforage.getItem(DB_STORE_KEY)) || [];
+    const savedOrder = (await localforage.getItem(DB_ROUTE_ORDER_KEY)) || [];
+    const localMap = new Map(Array.isArray(localData) ? localData.map(item => [Number(item.id), item]) : []);
 
-    if (navigator.onLine && isLocalClean && props.deliveries && props.deliveries.length > 0) {
-        pengantaranData.value = getInitialPengantaran();
-        await localforage.setItem(DB_STORE_KEY, pengantaranData.value);
-    } else {
-        const localData = await localforage.getItem(DB_STORE_KEY);
-        if (localData && Array.isArray(localData) && localData.length > 0) {
-            pengantaranData.value = localData;
-        } else {
-            pengantaranData.value = getInitialPengantaran();
-            await localforage.setItem(DB_STORE_KEY, pengantaranData.value);
-        }
+    const merged = freshItems.map((fresh) => {
+        const cached = localMap.get(Number(fresh.id));
+        if (!cached) return fresh;
+
+        const cachedKolis = new Map((cached.kolis || []).map(k => [Number(k.id), k]));
+        return {
+            ...fresh,
+            kolis: (fresh.kolis || []).map(k => ({
+                ...k,
+                scanned: Boolean(cachedKolis.get(Number(k.id))?.scanned),
+            })),
+            fotoBase64: cached.fotoBase64 || null,
+            paymentMethod: cached.paymentMethod || fresh.paymentMethod,
+            paymentNote: cached.paymentNote || fresh.paymentNote,
+            paymentProofBase64: cached.paymentProofBase64 || null,
+            kendala: cached.kendala || null,
+            selesai: fresh.selesai || Boolean(cached.selesai),
+        };
+    });
+
+    if (Array.isArray(savedOrder) && savedOrder.length > 0) {
+        const orderIndex = new Map(savedOrder.map((id, idx) => [Number(id), idx]));
+        merged.sort((a, b) => {
+            const ai = orderIndex.has(Number(a.id)) ? orderIndex.get(Number(a.id)) : (a.route_order ?? Number.MAX_SAFE_INTEGER);
+            const bi = orderIndex.has(Number(b.id)) ? orderIndex.get(Number(b.id)) : (b.route_order ?? Number.MAX_SAFE_INTEGER);
+            if (ai !== bi) return ai - bi;
+            return a.id - b.id;
+        });
     }
-    
+
+    pengantaranData.value = merged;
+    await localforage.setItem(DB_STORE_KEY, pengantaranData.value);
     syncToServer();
 };
 
 let saveDebounceTimer = null;
 const saveToLocalDB = async () => {
     await localforage.setItem(DB_STORE_KEY, pengantaranData.value);
+    await localforage.setItem(DB_ROUTE_ORDER_KEY, pengantaranData.value.map(d => d.id));
 };
 
 // Pantau perubahan dengan debounce 1 detik agar tidak spam write ke IndexedDB
@@ -446,38 +573,56 @@ onMounted(() => {
     }
     
     window.addEventListener('scroll', handleScroll);
-    
-    const el = sortableContainer.value?.$el || sortableContainer.value;
-    
-    if (el) {
-        sortableInstance = new Sortable(el, {
-            animation: 250,
-            handle: '.drag-handle',
-            disabled: !isReordering.value,
-            forceFallback: true,
-            fallbackClass: 'shadow-2xl ring-2 ring-primary bg-white opacity-90',
-            ghostClass: 'opacity-30',
-            onEnd: (evt) => {
-                const item = pengantaranData.value.splice(evt.oldIndex, 1)[0];
-                pengantaranData.value.splice(evt.newIndex, 0, item);
-            }
-        });
+    initSortableIfReady();
+});
+
+const initSortableIfReady = () => {
+    if (sortableInstance) {
+        try {
+            sortableInstance.destroy();
+        } catch (e) {}
+        sortableInstance = null;
     }
+    const el = sortableContainer.value?.$el || sortableContainer.value;
+    if (!el) return;
+
+    sortableInstance = new Sortable(el, {
+        animation: 250,
+        handle: '.drag-handle',
+        disabled: !isReordering.value,
+        forceFallback: true,
+        fallbackClass: 'shadow-2xl ring-2 ring-primary bg-white opacity-90',
+        ghostClass: 'opacity-30',
+        onEnd: (evt) => {
+            if (evt.oldIndex === evt.newIndex) return;
+            const list = [...visibleDeliveries.value];
+            const [item] = list.splice(evt.oldIndex, 1);
+            if (!item) return;
+            list.splice(evt.newIndex, 0, item);
+            applyVisibleReorder(list);
+        }
+    });
+};
+
+watch(sortableContainer, () => {
+    initSortableIfReady();
 });
 
 watch(isReordering, (val) => {
     if (sortableInstance) {
         sortableInstance.option('disabled', !val);
+    } else if (val) {
+        initSortableIfReady();
     }
 });
 
 const toggleReordering = async () => {
     isReordering.value = !isReordering.value;
-    
+
     // Jika supir baru saja selesai mengatur rute
     if (!isReordering.value) {
         await saveToLocalDB(); // Simpan urutan baru ke IndexedDB
-        
+
         // Ambil daftar ID berurutan untuk dikirim ke server
         const newOrderIds = pengantaranData.value.map(item => item.id);
         await queueSyncJob('update_route_order', { order: newOrderIds });
@@ -642,26 +787,26 @@ const semuaKoliTervalidasi = computed(() => {
 });
 
 const totalTagihanCod = computed(() => {
-    return pengantaranData.value
+    return visibleDeliveries.value
         .filter(d => d.isCod)
         .reduce((sum, d) => sum + Number(d.tagihanCod || 0), 0);
 });
 
 const tagihanTerkumpul = computed(() => {
-    return pengantaranData.value
+    return visibleDeliveries.value
         .filter(d => d.isCod && d.selesai && (d.paymentMethod === 'CASH_DRIVER' || !d.paymentMethod))
         .reduce((sum, d) => sum + Number(d.tagihanCod || 0), 0);
 });
 
 const tagihanTransferTerkumpul = computed(() => {
-    return pengantaranData.value
+    return visibleDeliveries.value
         .filter(d => d.isCod && d.selesai && d.paymentMethod === 'TRANSFER_BOSS')
         .reduce((sum, d) => sum + Number(d.tagihanCod || 0), 0);
 });
 
 // Progres Pengantaran Hari Ini (Opsi 2)
-const totalTitik = computed(() => pengantaranData.value.length);
-const selesaiTitik = computed(() => pengantaranData.value.filter(i => i.selesai).length);
+const totalTitik = computed(() => visibleDeliveries.value.length);
+const selesaiTitik = computed(() => visibleDeliveries.value.filter(i => i.selesai).length);
 const sisaTitik = computed(() => totalTitik.value - selesaiTitik.value);
 const progressPersen = computed(() => totalTitik.value > 0 ? Math.round((selesaiTitik.value / totalTitik.value) * 100) : 0);
 
@@ -877,9 +1022,12 @@ const setupDriverPageEcho = () => {
     const user = usePage().props.auth?.user;
     if (!echo || !user) return;
 
-    // Channel Manifest Realtime untuk Tugas Antaran Supir Lintas
-    if (props.manifest?.id) {
-        echo.channel(`manifest.${props.manifest.id}`)
+    // Channel Manifest Realtime untuk semua tugas aktif Supir Lintas
+    for (const entry of manifestEntries.value) {
+        const mId = entry?.manifest?.id;
+        if (!mId) continue;
+
+        echo.channel(`manifest.${mId}`)
             .listen('.manifest.updated', (e) => {
                 if (e?.actionType === 'completed') {
                     handleWarehouseCompleted(e?.message);
@@ -899,7 +1047,10 @@ const setupDriverPageEcho = () => {
             if (e.driverId === user.driver?.id || e.driverId === user.id) {
                 if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
                 playDriverBeep(true);
-                router.reload({ preserveScroll: true });
+                router.reload({
+                    preserveScroll: true,
+                    onSuccess: () => initializeOfflineDB(),
+                });
             }
         });
 };
@@ -947,16 +1098,16 @@ onMounted(() => {
     fetchStandbyLogs();
 
     // Fallback polling saat menunggu serah terima di Gudang Drop
-    if (isWarehouseDrop.value && !isStandby.value) {
+    if (warehouseDropEntries.value.length > 0 && !isStandby.value) {
         warehousePollTimer = setInterval(() => {
             if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+                const prevWarehouseCount = warehouseDropEntries.value.length;
                 router.reload({
-                    only: ['manifest', 'deliveries'],
+                    only: ['manifest', 'deliveries', 'activeManifests'],
                     preserveScroll: true,
                     onSuccess: () => {
-                        if (props.manifest?.status === 'COMPLETED') {
-                            clearInterval(warehousePollTimer);
-                            warehousePollTimer = null;
+                        initializeOfflineDB();
+                        if (props.manifest?.status === 'COMPLETED' || warehouseDropEntries.value.length < prevWarehouseCount) {
                             handleWarehouseCompleted();
                         }
                     },
@@ -978,8 +1129,10 @@ onUnmounted(() => {
     try {
         const echo = getEcho();
         if (echo) {
-            if (props.manifest?.id) {
-                echo.leave(`manifest.${props.manifest.id}`);
+            for (const entry of manifestEntries.value) {
+                if (entry?.manifest?.id) {
+                    echo.leave(`manifest.${entry.manifest.id}`);
+                }
             }
             echo.leave('manifests');
         }
@@ -1187,12 +1340,26 @@ onUnmounted(() => {
                     </button>
                 </div>
 
-                <div class="flex flex-col items-start gap-2">
+                <div class="flex flex-col items-start gap-2.5">
                     <div class="flex items-center gap-2 w-full">
-                        <span v-if="activeManifest.id" class="text-[11px] font-mono font-bold text-gray-200 bg-[#1D2127] px-2 py-0.5 rounded border border-[#2E343D] shrink-0">#{{ activeManifest.id }}</span>
+                        <span
+                            v-if="isAllScopeMode"
+                            class="text-[11px] font-mono font-bold text-emerald-300 bg-[#1D2127] px-2 py-0.5 rounded border border-emerald-500/30 shrink-0"
+                        >
+                            {{ operationalManifestEntries.length }} SJ
+                        </span>
+                        <span
+                            v-else-if="activeManifest.id"
+                            class="text-[11px] font-mono font-bold text-gray-200 bg-[#1D2127] px-2 py-0.5 rounded border border-[#2E343D] shrink-0"
+                        >
+                            #{{ activeManifest.id }}
+                        </span>
                         <h2 class="text-lg font-extrabold tracking-tight text-white leading-tight truncate">
                             <template v-if="isWarehouseDrop">
                                 Antar ke {{ destinationWarehouse.name }}
+                            </template>
+                            <template v-else-if="isAllScopeMode && visibleDeliveries.length === 0 && warehouseDropEntries.length > 0">
+                                {{ warehouseDropEntries.length }} Tugas Drop Gudang
                             </template>
                             <template v-else-if="sisaTitik === 0">
                                 Semua Paket Terkirim
@@ -1204,6 +1371,42 @@ onUnmounted(() => {
                                 Sisa {{ sisaTitik }} dari {{ totalTitik }} Titik
                             </template>
                         </h2>
+                    </div>
+
+                    <!-- Switcher Multi-Surat Jalan + Mode Rute Gabungan -->
+                    <div v-if="operationalManifestEntries.length > 1" class="w-full flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+                        <button
+                            type="button"
+                            @click="selectManifestScope('ALL')"
+                            class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold whitespace-nowrap flex items-center gap-1.5 transition border shrink-0"
+                            :class="selectedManifestScope === 'ALL'
+                                ? 'bg-primary text-white border-primary shadow-sm'
+                                : 'bg-[#1D2127] text-gray-300 border-[#2E343D] hover:bg-[#252A31]'"
+                        >
+                            <i class="ri-route-line text-xs"></i>
+                            <span>Semua Rute</span>
+                            <span class="px-1.5 py-0.2 rounded-full text-[10px] bg-black/20 font-mono">{{ operationalManifestEntries.length }}</span>
+                        </button>
+
+                        <button
+                            v-for="entry in operationalManifestEntries"
+                            :key="entry.manifest.id"
+                            type="button"
+                            @click="selectManifestScope(entry.manifest.id)"
+                            class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold whitespace-nowrap flex items-center gap-1.5 transition border shrink-0"
+                            :class="Number(selectedManifestScope) === Number(entry.manifest.id)
+                                ? 'bg-white text-gray-900 border-white shadow-sm'
+                                : 'bg-[#1D2127] text-gray-300 border-[#2E343D] hover:bg-[#252A31]'"
+                        >
+                            <span
+                                class="w-2 h-2 rounded-full shrink-0"
+                                :style="{ backgroundColor: entry.manifest.expedition_color || '#8B5A2B' }"
+                            ></span>
+                            <span class="font-mono">#{{ entry.manifest.id }}</span>
+                            <span class="max-w-[105px] truncate opacity-85">
+                                {{ entry.manifest.destination_warehouse ? entry.manifest.destination_warehouse.name : entry.manifest.expedition_name }}
+                            </span>
+                        </button>
                     </div>
 
                     <div v-if="!isWarehouseDrop && totalTagihanCod > 0" class="flex flex-wrap items-center gap-1.5 text-xs font-semibold">
@@ -1301,11 +1504,11 @@ onUnmounted(() => {
                     <!-- Ringkasan Isi Muatan Truk -->
                     <div class="space-y-2">
                         <h3 class="font-extrabold text-gray-500 dark:text-gray-400 text-xs uppercase tracking-wider px-0.5">
-                            Daftar Muatan ({{ pengantaranData.length }} Resi)
+                            Daftar Muatan ({{ visibleDeliveries.length }} Resi)
                         </h3>
 
                         <div
-                            v-for="(item, idx) in pengantaranData"
+                            v-for="(item, idx) in visibleDeliveries"
                             :key="item.id"
                             class="bg-white dark:bg-[#1B1E24] rounded-2xl border border-gray-100 dark:border-white/10 p-3.5 flex items-center justify-between gap-3"
                         >
@@ -1329,33 +1532,68 @@ onUnmounted(() => {
                 </div>
             </template>
 
-            <!-- MODE B: ANTAR LANGSUNG KE KONSUMEN -->
+            <!-- MODE B: ANTAR LANGSUNG KE KONSUMEN / RUTE GABUNGAN -->
             <template v-else>
             <!-- Progress Summary Sticky -->
-            <div class="relative z-40 transition-all duration-300" :class="[!isReordering ? 'sticky top-[35px]' : '', (isSticky && !isReordering) ? 'px-0 pt-0' : 'px-4 -mt-4']">
+            <div v-if="visibleDeliveries.length > 0" class="relative z-40 transition-all duration-300" :class="[!isReordering ? 'sticky top-[35px]' : '', (isSticky && !isReordering) ? 'px-0 pt-0' : 'px-4 -mt-4']">
                 <div class="bg-white/95 dark:bg-[#1B1E24]/95 shadow-lg flex justify-between items-center border border-gray-100 dark:border-white/10 backdrop-blur-xl transition-all duration-300" :class="(isSticky && !isReordering) ? 'rounded-none py-2 px-3 shadow-sm' : 'rounded-2xl py-3 px-3'">
                     <div class="flex-1 border-r border-gray-100 dark:border-white/10 transition-all duration-300" :class="isSticky ? 'flex justify-center items-center gap-1.5' : 'text-center'">
                         <p class="font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest transition-all duration-300 text-[9px] mb-0.5">Titik</p>
-                        <p class="font-black text-gray-800 dark:text-white transition-all duration-300" :class="isSticky ? 'text-sm' : 'text-lg'">{{ pengantaranData.length }}</p>
+                        <p class="font-black text-gray-800 dark:text-white transition-all duration-300" :class="isSticky ? 'text-sm' : 'text-lg'">{{ visibleDeliveries.length }}</p>
                     </div>
                     <div class="flex-1 border-r border-gray-100 dark:border-white/10 transition-all duration-300" :class="isSticky ? 'flex justify-center items-center gap-1.5' : 'text-center'">
                         <p class="font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest transition-all duration-300 text-[9px] mb-0.5">Koli</p>
-                        <p class="font-black text-gray-800 dark:text-white transition-all duration-300" :class="isSticky ? 'text-sm' : 'text-lg'">{{ pengantaranData.reduce((acc, curr) => acc + curr.koli, 0) }}</p>
+                        <p class="font-black text-gray-800 dark:text-white transition-all duration-300" :class="isSticky ? 'text-sm' : 'text-lg'">{{ visibleDeliveries.reduce((acc, curr) => acc + curr.koli, 0) }}</p>
                     </div>
                     <div class="flex-1 transition-all duration-300" :class="isSticky ? 'flex justify-center items-center gap-1.5' : 'text-center'">
                         <p class="font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest transition-all duration-300 text-[9px] mb-0.5">Selesai</p>
-                        <p class="font-black text-emerald-600 dark:text-emerald-400 transition-all duration-300" :class="isSticky ? 'text-sm' : 'text-lg'">{{ pengantaranData.filter(i => i.selesai).length }} <span class="text-gray-300 dark:text-gray-600 transition-all duration-300 text-xs">/ {{ pengantaranData.length }}</span></p>
+                        <p class="font-black text-emerald-600 dark:text-emerald-400 transition-all duration-300" :class="isSticky ? 'text-sm' : 'text-lg'">{{ visibleDeliveries.filter(i => i.selesai).length }} <span class="text-gray-300 dark:text-gray-600 transition-all duration-300 text-xs">/ {{ visibleDeliveries.length }}</span></p>
                     </div>
                 </div>
             </div>
 
         <!-- Destination List -->
-        <div class="px-4 pt-4 pb-4 space-y-3.5">
+        <div class="px-4 pt-4 pb-4 space-y-3.5" :class="{ '-mt-2': visibleDeliveries.length === 0 }">
+            <!-- Kartu Tugas Drop Gudang saat Mode Semua Rute -->
+            <div v-if="isAllScopeMode && warehouseDropEntries.length > 0" class="space-y-2.5">
+                <h3 class="font-extrabold text-gray-500 dark:text-gray-400 text-xs uppercase tracking-wider px-0.5">
+                    Serah Terima Gudang Drop ({{ warehouseDropEntries.length }})
+                </h3>
+                <button
+                    v-for="whEntry in warehouseDropEntries"
+                    :key="'wh-' + whEntry.manifest.id"
+                    type="button"
+                    @click="selectManifestScope(whEntry.manifest.id)"
+                    class="w-full bg-white dark:bg-[#1B1E24] rounded-2xl border border-amber-200 dark:border-amber-500/30 p-3.5 flex items-center justify-between gap-3 text-left shadow-sm active:scale-[0.99] transition"
+                >
+                    <div class="flex items-center gap-3 min-w-0">
+                        <div class="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-500/15 text-amber-600 dark:text-amber-300 flex items-center justify-center shrink-0">
+                            <i class="ri-building-2-fill text-lg"></i>
+                        </div>
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-1.5">
+                                <span class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-gray-100 dark:bg-white/10 text-gray-700 dark:text-gray-200">#{{ whEntry.manifest.id }}</span>
+                                <span class="text-[10px] font-bold text-amber-700 dark:text-amber-300">Drop Gudang</span>
+                            </div>
+                            <p class="text-xs font-extrabold text-gray-900 dark:text-white truncate mt-0.5">{{ whEntry.manifest.destination_warehouse.name }}</p>
+                            <p class="text-[11px] text-gray-500 dark:text-gray-400 truncate">{{ whEntry.manifest.expedition_name }} · {{ whEntry.deliveries.length }} Resi</p>
+                        </div>
+                    </div>
+                    <span class="px-2.5 py-1.5 rounded-xl bg-gray-900 dark:bg-primary text-white text-[11px] font-bold shrink-0 flex items-center gap-1">
+                        <i class="ri-qr-code-line"></i>
+                        <span>QR Drop</span>
+                    </span>
+                </button>
+            </div>
+
             <div
+                v-if="visibleDeliveries.length > 0"
                 class="flex items-center justify-between transition-all duration-300 z-30"
                 :class="isReordering ? 'sticky top-[35px] bg-[#f8f9fc]/95 dark:bg-[#0F1115]/95 backdrop-blur-xl py-3 px-4 -mx-4 shadow-sm border-b border-gray-200/60 dark:border-white/10 rounded-b-xl mb-3' : 'px-0.5'"
             >
-                <h3 class="font-extrabold text-gray-500 dark:text-gray-400 text-xs uppercase tracking-wider">Daftar Pengantaran</h3>
+                <h3 class="font-extrabold text-gray-500 dark:text-gray-400 text-xs uppercase tracking-wider">
+                    {{ isAllScopeMode ? 'Rute Pengantaran Gabungan' : 'Daftar Pengantaran' }}
+                </h3>
                 <button
                     @click="toggleReordering"
                     class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all"
@@ -1367,9 +1605,9 @@ onUnmounted(() => {
             </div>
 
             <!-- Kartu Titik Antar (Raw SortableJS & TransitionGroup) -->
-            <transition-group name="list" tag="div" ref="sortableContainer" class="flex flex-col gap-3">
+            <transition-group v-if="visibleDeliveries.length > 0" name="list" tag="div" ref="sortableContainer" class="flex flex-col gap-3">
                 <div
-                    v-for="(element, index) in pengantaranData"
+                    v-for="(element, index) in visibleDeliveries"
                     :key="element.id"
                     class="bg-white dark:bg-[#1B1E24] rounded-2xl shadow-sm border border-gray-100 dark:border-white/10 transition-all duration-300"
                     :class="[
@@ -1384,7 +1622,10 @@ onUnmounted(() => {
                                 {{ index + 1 }}
                             </span>
                             <div class="min-w-0">
-                                <h4 class="font-extrabold text-gray-800 dark:text-white text-xs leading-tight truncate">{{ element.penerima }}</h4>
+                                <div class="flex items-center gap-1.5">
+                                    <h4 class="font-extrabold text-gray-800 dark:text-white text-xs leading-tight truncate">{{ element.penerima }}</h4>
+                                    <span v-if="isAllScopeMode" class="text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-gray-100 dark:bg-white/10 text-gray-500 dark:text-gray-300 shrink-0">#{{ element.manifest_id }}</span>
+                                </div>
                                 <p class="text-[11px] text-gray-400 dark:text-gray-500 mt-0.5 truncate">{{ element.alamat }}</p>
                             </div>
                         </div>
@@ -1396,7 +1637,7 @@ onUnmounted(() => {
                             <button @click="moveUp(index)" :disabled="index === 0" class="w-8 h-8 flex items-center justify-center bg-gray-50 dark:bg-[#23272F] text-gray-500 dark:text-gray-300 rounded-lg disabled:opacity-30 active:scale-95 transition-all">
                                 <i class="ri-arrow-up-s-line text-lg"></i>
                             </button>
-                            <button @click="moveDown(index)" :disabled="index === pengantaranData.length - 1" class="w-8 h-8 flex items-center justify-center bg-gray-50 dark:bg-[#23272F] text-gray-500 dark:text-gray-300 rounded-lg disabled:opacity-30 active:scale-95 transition-all">
+                            <button @click="moveDown(index)" :disabled="index === visibleDeliveries.length - 1" class="w-8 h-8 flex items-center justify-center bg-gray-50 dark:bg-[#23272F] text-gray-500 dark:text-gray-300 rounded-lg disabled:opacity-30 active:scale-95 transition-all">
                                 <i class="ri-arrow-down-s-line text-lg"></i>
                             </button>
                         </div>
@@ -1416,6 +1657,13 @@ onUnmounted(() => {
                                 </span>
                                 <div class="min-w-0">
                                     <div class="flex items-center gap-1.5 flex-wrap">
+                                        <span
+                                            v-if="isAllScopeMode"
+                                            class="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-gray-100 dark:bg-white/10 text-gray-700 dark:text-gray-200"
+                                        >
+                                            <span class="w-1.5 h-1.5 rounded-full" :style="{ backgroundColor: element.expedition_color || '#8B5A2B' }"></span>
+                                            <span>#{{ element.manifest_id }} · {{ element.expedition_name }}</span>
+                                        </span>
                                         <span class="text-[11px] font-mono font-bold text-gray-400 dark:text-gray-500">{{ element.resi }}</span>
                                         <span v-if="element.isCod" class="text-[10px] font-black text-red-600 dark:text-red-300 bg-red-50 dark:bg-red-500/15 px-1.5 py-0.5 rounded-md border border-red-200 dark:border-red-500/30">COD</span>
                                         <span v-if="element.selesai" class="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-500/15 px-1.5 py-0.5 rounded-md">Selesai</span>

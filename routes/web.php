@@ -239,6 +239,7 @@ Route::get('/track-resi/{resi}', function ($resi) {
 // Magic Links / Dashboard untuk Supir Pickup
 Route::get('/supir/pickup', function (Request $request) {
     $token = $request->query('token');
+    $payloadService = app(\App\Services\DriverManifestPayloadService::class);
 
     // Jika tanpa parameter token (misal supir login dari aplikasi mobile)
     if (! $token) {
@@ -247,17 +248,17 @@ Route::get('/supir/pickup', function (Request $request) {
             $driver = DriverOnboardingController::findDriverForUser($user);
 
             if ($driver) {
-                // Hanya muat otomatis tugas yang statusnya AKTIF BERJALAN (IN_TRANSIT / sudah di-handshake).
-                // Manifest yang masih 'PREPARING' / 'PENDING' belum diserahterimakan, supir tetap harus scan QR (Handshake).
-                $manifest = Manifest::withoutGlobalScope('expedition')
-                    ->where('driver_id', $driver->id)
-                    ->where('manifest_type', 'PICKUP')
-                    ->where('status', 'IN_TRANSIT')
-                    ->latest()
-                    ->first();
+                $activeManifests = $payloadService->getActiveManifestsForDriver($driver, 'PICKUP');
+                if ($activeManifests->isNotEmpty()) {
+                    $entries = $activeManifests->map(fn (Manifest $m) => $payloadService->buildPickupEntry($m))->values();
+                    $firstEntry = $entries->first();
 
-                if ($manifest && $manifest->magic_link_token) {
-                    return redirect('/supir/pickup?token='.$manifest->magic_link_token);
+                    return Inertia::render('DriverPickup', [
+                        'manifest' => $firstEntry['manifest'],
+                        'pickups' => $firstEntry['pickups'],
+                        'activeManifests' => $entries->all(),
+                        'defaultScope' => $entries->count() > 1 ? 'ALL' : $firstEntry['manifest']['id'],
+                    ]);
                 }
             }
 
@@ -273,13 +274,16 @@ Route::get('/supir/pickup', function (Request $request) {
                     'token' => null,
                 ],
                 'pickups' => [],
+                'activeManifests' => [],
+                'defaultScope' => 'ALL',
             ]);
         }
 
         abort(404, 'Tautan penjemputan tidak valid atau belum ada tugas aktif.');
     }
 
-    $manifest = Manifest::with(['driver.user', 'expedition', 'kolis.shipment.sender'])
+    $manifest = Manifest::withoutGlobalScope('expedition')
+        ->with(['driver' => fn ($q) => $q->withoutGlobalScope('expedition')->with('user'), 'expedition', 'kolis.shipment.sender'])
         ->where('magic_link_token', $token)
         ->where('manifest_type', 'PICKUP')
         ->firstOrFail();
@@ -308,62 +312,25 @@ Route::get('/supir/pickup', function (Request $request) {
         }
     }
 
-    // Group kolis by sender for pickup view
-    $pickups = $manifest->kolis->groupBy(function ($koli) {
-        return $koli->shipment->sender_id;
-    })->map(function ($kolis, $senderId) {
-        $sender = $kolis->first()->shipment->sender;
-        $parts = array_filter([
-            $sender->address ?? null,
-            $sender->village ?? null,
-            $sender->district ?? null,
-            $sender->city ?? null,
-            $sender->province ?? null,
-        ]);
+    $driver = Auth::check()
+        ? (DriverOnboardingController::findDriverForUser(Auth::user()) ?: $manifest->driver)
+        : $manifest->driver;
 
-        return [
-            'id' => $senderId,
-            'nama_pengirim' => $sender ? ($sender->business_name ?? $sender->owner_name) : 'Tidak Diketahui',
-            'telepon' => $sender->phone ?? null,
-            'alamat' => count($parts) > 0 ? implode(', ', $parts) : 'Tidak ada alamat detail',
-            'maps_url' => $sender->maps_url ?? null,
-            'total_koli' => $kolis->count(),
-            // Daftar barcode individual setiap koli untuk verifikasi scan
-            'koli_barcodes' => $kolis->pluck('barcode_id')->filter()->values(),
-            'shipments' => $kolis->groupBy(function ($k) {
-                return $k->shipment->tracking_number;
-            })->map(function ($shipmentKolis, $resi) {
-                // Ambil nama barang (buang keterangan (Bagian x/y) untuk ringkasan)
-                $items = $shipmentKolis->pluck('description')->map(function ($desc) {
-                    return trim(preg_replace('/(\s+#.*|\s+\(Bagian.*)/', '', $desc));
-                })->unique()->implode(', ');
+    $entries = $driver
+        ? $payloadService->getActiveManifestsForDriver($driver, 'PICKUP', $manifest)
+            ->map(fn (Manifest $m) => $payloadService->buildPickupEntry($m))
+            ->values()
+            ->all()
+        : [$payloadService->buildPickupEntry($manifest)];
 
-                return [
-                    'resi' => $resi,
-                    'total_koli' => $shipmentKolis->count(),
-                    'items' => $items,
-                    'status' => $shipmentKolis->first()->shipment->current_status,
-                ];
-            })->values(),
-        ];
-    })->values();
+    $focusedEntry = collect($entries)->first(fn ($e) => (int) $e['manifest']['id'] === (int) $manifest->id)
+        ?? $payloadService->buildPickupEntry($manifest);
 
     return Inertia::render('DriverPickup', [
-        'manifest' => [
-            'id' => $manifest->id,
-            'status' => $manifest->status,
-            'driver_name' => $manifest->driver->name ?? 'Supir',
-            'driver_photo_url' => DriverOnboardingController::resolvePublicPhotoUrl($manifest->driver?->avatar_path ?: $manifest->driver?->selfie_photo_path),
-            'driver_block' => [
-                'is_blocked' => (bool) ($manifest->driver?->is_blocked ?? false),
-                'reason' => $manifest->driver?->blocked_reason,
-                'blocked_at' => $manifest->driver?->blocked_at ? $manifest->driver->blocked_at->format('d/m/Y H:i') : null,
-            ],
-            'vehicle_name' => $manifest->vehicle_name ?: ($manifest->driver->vehicle_name ?? null),
-            'expedition_name' => $manifest->expedition->name ?? null,
-            'token' => $token,
-        ],
-        'pickups' => $pickups,
+        'manifest' => $focusedEntry['manifest'],
+        'pickups' => $focusedEntry['pickups'],
+        'activeManifests' => $entries,
+        'defaultScope' => $manifest->id,
     ]);
 });
 
@@ -376,21 +343,24 @@ Route::post('/supir/pickup/complete', function (Request $request) {
         'scanned_barcodes' => 'array',
     ]);
 
-    $manifest = Manifest::where('magic_link_token', $request->token)->with('driver')->firstOrFail();
+    $manifest = Manifest::withoutGlobalScope('expedition')
+        ->where('magic_link_token', $request->token)
+        ->with(['driver' => fn ($q) => $q->withoutGlobalScope('expedition')])
+        ->firstOrFail();
     if ($manifest->driver && $manifest->driver->isBlocked()) {
         abort(403, 'Akun supir Anda sedang diblokir oleh admin.');
     }
 
     // Temukan semua koli yang terkait dengan manifest ini dan berasal dari sender_id yang dimaksud
     $koliIds = $manifest->kolis()->whereHas('shipment', function ($q) use ($request) {
-        $q->where('sender_id', $request->sender_id);
+        $q->withoutGlobalScope('expedition')->where('sender_id', $request->sender_id);
     })->pluck('kolis.id');
 
     // Temukan shipment yang berelasi
     $shipmentIds = Koli::whereIn('id', $koliIds)->pluck('shipment_id')->unique();
 
     // Ubah status shipment & status fisik koli
-    Shipment::whereIn('id', $shipmentIds)->update(['current_status' => 'Diterima']);
+    Shipment::withoutGlobalScope('expedition')->whereIn('id', $shipmentIds)->update(['current_status' => 'Diterima']);
     Koli::whereIn('id', $koliIds)->update(['physical_status' => Koli::STATUS_DI_ANGKUT]);
 
     // Catat audit log ke manifest
@@ -425,6 +395,7 @@ Route::post('/supir/pickup/complete', function (Request $request) {
 // Magic Links / Dashboard untuk Supir Lintas
 Route::get('/supir/lintas', function (Request $request) {
     $token = $request->query('token');
+    $payloadService = app(\App\Services\DriverManifestPayloadService::class);
 
     // Jika tanpa parameter token (misal supir lintas login dari aplikasi mobile)
     if (! $token) {
@@ -433,18 +404,17 @@ Route::get('/supir/lintas', function (Request $request) {
             $driver = DriverOnboardingController::findDriverForUser($user);
 
             if ($driver) {
-                // Hanya muat otomatis tugas yang statusnya AKTIF BERJALAN (IN_TRANSIT / sudah di-handshake).
-                // Manifest yang masih 'PREPARING' / 'PENDING' belum diserahterimakan, supir tetap harus scan QR (Handshake).
-                $manifest = Manifest::withoutGlobalScope('expedition')
-                    ->with(['destinationWarehouse', 'originWarehouse'])
-                    ->where('driver_id', $driver->id)
-                    ->where('manifest_type', 'DELIVERY')
-                    ->where('status', 'IN_TRANSIT')
-                    ->latest()
-                    ->first();
+                $activeManifests = $payloadService->getActiveManifestsForDriver($driver, 'DELIVERY');
+                if ($activeManifests->isNotEmpty()) {
+                    $entries = $activeManifests->map(fn (Manifest $m) => $payloadService->buildDeliveryEntry($m))->values();
+                    $firstEntry = $entries->first();
 
-                if ($manifest && $manifest->magic_link_token) {
-                    return redirect('/supir/lintas?token='.$manifest->magic_link_token);
+                    return Inertia::render('DriverLintas', [
+                        'manifest' => $firstEntry['manifest'],
+                        'deliveries' => $firstEntry['deliveries'],
+                        'activeManifests' => $entries->all(),
+                        'defaultScope' => $entries->count() > 1 ? 'ALL' : $firstEntry['manifest']['id'],
+                    ]);
                 }
             }
 
@@ -461,13 +431,16 @@ Route::get('/supir/lintas', function (Request $request) {
                     'origin_warehouse' => null,
                 ],
                 'deliveries' => [],
+                'activeManifests' => [],
+                'defaultScope' => 'ALL',
             ]);
         }
 
         abort(404, 'Tautan surat jalan tidak valid atau belum ada manifest aktif.');
     }
 
-    $manifest = Manifest::with(['driver.user', 'kolis.shipment.sender', 'destinationWarehouse', 'originWarehouse'])
+    $manifest = Manifest::withoutGlobalScope('expedition')
+        ->with(['driver' => fn ($q) => $q->withoutGlobalScope('expedition')->with('user'), 'kolis.shipment.sender', 'destinationWarehouse', 'originWarehouse'])
         ->where('magic_link_token', $token)
         ->where('manifest_type', 'DELIVERY')
         ->firstOrFail();
@@ -496,66 +469,25 @@ Route::get('/supir/lintas', function (Request $request) {
         }
     }
 
-    $deliveries = $manifest->kolis->groupBy('shipment_id')->map(function ($kolis) {
-        $shipment = $kolis->first()->shipment;
-        $cityName = is_array($shipment->destination_city)
-            ? ($shipment->destination_city['name'] ?? '-')
-            : ($shipment->destination_city ?? '-');
+    $driver = Auth::check()
+        ? (DriverOnboardingController::findDriverForUser(Auth::user()) ?: $manifest->driver)
+        : $manifest->driver;
 
-        $districtName = is_array($shipment->destination_district)
-            ? ($shipment->destination_district['name'] ?? '-')
-            : ($shipment->destination_district ?? '-');
+    $entries = $driver
+        ? $payloadService->getActiveManifestsForDriver($driver, 'DELIVERY', $manifest)
+            ->map(fn (Manifest $m) => $payloadService->buildDeliveryEntry($m))
+            ->values()
+            ->all()
+        : [$payloadService->buildDeliveryEntry($manifest)];
 
-        return [
-            'id' => $shipment->id, // Use shipment ID as the unique identifier for the card
-            'resi' => $shipment->tracking_number,
-            'penerima' => $shipment->recipient_name,
-            'telepon' => $shipment->recipient_phone,
-            'tujuan' => $cityName.', '.$districtName,
-            'alamat_lengkap' => $shipment->recipient_address,
-            'status' => $shipment->current_status,
-            'isCod' => $shipment->payment_type === 'COD' && (float) $shipment->total_cod > 0,
-            'tagihanCod' => (float) ($shipment->total_cod ?? 0),
-            'payment_status' => $shipment->payment_status,
-            'payment_method' => $shipment->payment_method,
-            'kolis' => $kolis->map(function ($k) {
-                return [
-                    'id' => $k->id,
-                    'barcode' => $k->barcode_id, // Gunakan barcode_id asli dari database
-                    'deskripsi' => $k->description,
-                    'physical_status' => $k->physical_status,
-                ];
-            })->values(),
-        ];
-    })->values();
+    $focusedEntry = collect($entries)->first(fn ($e) => (int) $e['manifest']['id'] === (int) $manifest->id)
+        ?? $payloadService->buildDeliveryEntry($manifest);
 
     return Inertia::render('DriverLintas', [
-        'manifest' => [
-            'id' => $manifest->id,
-            'status' => $manifest->status,
-            'driver_name' => $manifest->driver->name ?? 'Supir',
-            'driver_photo_url' => DriverOnboardingController::resolvePublicPhotoUrl($manifest->driver?->avatar_path ?: $manifest->driver?->selfie_photo_path),
-            'driver_block' => [
-                'is_blocked' => (bool) ($manifest->driver?->is_blocked ?? false),
-                'reason' => $manifest->driver?->blocked_reason,
-                'blocked_at' => $manifest->driver?->blocked_at ? $manifest->driver->blocked_at->format('d/m/Y H:i') : null,
-            ],
-            'vehicle_name' => $manifest->vehicle_name ?: ($manifest->driver->vehicle_name ?? null),
-            'token' => $token,
-            'origin_warehouse' => $manifest->originWarehouse ? [
-                'id' => $manifest->originWarehouse->id,
-                'name' => $manifest->originWarehouse->name,
-                'city' => $manifest->originWarehouse->city,
-            ] : null,
-            'destination_warehouse' => $manifest->destinationWarehouse ? [
-                'id' => $manifest->destinationWarehouse->id,
-                'name' => $manifest->destinationWarehouse->name,
-                'city' => $manifest->destinationWarehouse->city,
-                'address' => $manifest->destinationWarehouse->address,
-                'phone' => $manifest->destinationWarehouse->phone,
-            ] : null,
-        ],
-        'deliveries' => $deliveries,
+        'manifest' => $focusedEntry['manifest'],
+        'deliveries' => $focusedEntry['deliveries'],
+        'activeManifests' => $entries,
+        'defaultScope' => $manifest->id,
     ]);
 });
 
@@ -566,7 +498,7 @@ Route::post('/api/driver/location', function (Request $request) {
         'lng' => 'required|numeric',
     ]);
 
-    $manifest = Manifest::where('magic_link_token', $request->token)->first();
+    $manifest = Manifest::withoutGlobalScope('expedition')->where('magic_link_token', $request->token)->first();
     if ($manifest && $manifest->driver_id) {
         $driver = Driver::withoutGlobalScope('expedition')->find($manifest->driver_id);
         if ($driver) {

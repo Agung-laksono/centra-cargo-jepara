@@ -1,5 +1,6 @@
 <script setup>
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
+import Sortable from 'sortablejs';
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import BarcodeScanner from '@/Components/BarcodeScanner.vue';
 import localforage from 'localforage';
@@ -22,6 +23,14 @@ import { Capacitor } from '@capacitor/core';
 const props = defineProps({
     manifest: Object,
     pickups: Array,
+    activeManifests: {
+        type: Array,
+        default: () => [],
+    },
+    defaultScope: {
+        type: [String, Number],
+        default: 'ALL',
+    },
 });
 
 const isProfileModalOpen = ref(false);
@@ -91,18 +100,75 @@ const playBeep = (type = 'success') => {
     }
 };
 
+const manifestEntries = computed(() => {
+    if (Array.isArray(props.activeManifests) && props.activeManifests.length > 0) {
+        return props.activeManifests;
+    }
+    if (props.manifest?.id) {
+        return [{
+            manifest: props.manifest,
+            pickups: props.pickups || [],
+        }];
+    }
+    return [];
+});
+
+const operationalManifestEntries = computed(() => {
+    return manifestEntries.value.filter(
+        (entry) => entry?.manifest?.id && !['STANDBY', 'PREPARING', 'COMPLETED', 'SELESAI', 'CANCELLED'].includes(entry.manifest.status)
+    );
+});
+
+const selectedManifestScope = ref(
+    props.defaultScope !== undefined && props.defaultScope !== null && props.defaultScope !== ''
+        ? (props.defaultScope === 'ALL' ? 'ALL' : Number(props.defaultScope))
+        : (operationalManifestEntries.value.length > 1 ? 'ALL' : (operationalManifestEntries.value[0]?.manifest?.id ?? 'ALL'))
+);
+
+const selectManifestScope = (scope) => {
+    isReordering.value = false;
+    selectedManifestScope.value = scope === 'ALL' ? 'ALL' : Number(scope);
+};
+
 // Identifikasi status Standby (belum ada penugasan pickup aktif atau belum handshake)
 const isStandby = computed(() => {
-    return props.manifest?.status === 'STANDBY' || props.manifest?.status === 'PREPARING' || !props.manifest?.id || (!props.pickups || props.pickups.length === 0);
+    if (operationalManifestEntries.value.length === 0) {
+        return true;
+    }
+    return titikJemput.value.length === 0;
+});
+
+const mapPickupItem = (t, manifestObj = null) => ({
+    ...t,
+    uid: t.uid || `${t.manifest_id || manifestObj?.id || '0'}-${t.id}`,
+    manifest_id: t.manifest_id || manifestObj?.id || null,
+    manifest_token: t.manifest_token || manifestObj?.token || null,
+    expedition_name: t.expedition_name || manifestObj?.expedition_name || 'Ekspedisi',
+    expedition_color: t.expedition_color || manifestObj?.expedition_color || '#8B5A2B',
 });
 
 const initialPickups = computed(() => {
-    if (props.pickups && props.pickups.length > 0) return props.pickups;
+    if (operationalManifestEntries.value.length > 0) {
+        const items = [];
+        for (const entry of operationalManifestEntries.value) {
+            for (const p of (entry.pickups || [])) {
+                items.push(mapPickupItem(p, entry.manifest));
+            }
+        }
+        return items;
+    }
+    if (props.pickups && props.pickups.length > 0) {
+        return props.pickups.map(p => mapPickupItem(p, props.manifest));
+    }
     return [];
 });
 
 const titikJemput = ref([...initialPickups.value]);
+const isReordering = ref(false);
+const pickupSortableContainer = ref(null);
+let pickupSortableInstance = null;
 const DB_STORE_KEY = 'pickup_deliveries';
+const DB_ROUTE_ORDER_KEY = 'pickup_route_order';
 const DB_QUEUE_KEY = 'pickup_sync_queue';
 
 // Fitur Handshake Manifest & Supir
@@ -233,18 +299,47 @@ const onManifestQrScanned = (scannedText) => {
 };
 
 const initializeOfflineDB = async () => {
-    if (isStandby.value) {
+    if (operationalManifestEntries.value.length === 0) {
         titikJemput.value = [];
         return;
     }
 
-    const localData = await localforage.getItem(DB_STORE_KEY);
-    if (localData && Array.isArray(localData) && localData.length > 0) {
-        titikJemput.value = localData;
-    } else {
-        titikJemput.value = props.pickups && props.pickups.length > 0 ? props.pickups : [];
-        await localforage.setItem(DB_STORE_KEY, titikJemput.value);
+    const freshItems = initialPickups.value;
+    const localData = (await localforage.getItem(DB_STORE_KEY)) || [];
+    const savedOrder = (await localforage.getItem(DB_ROUTE_ORDER_KEY)) || [];
+    const localMap = new Map(
+        Array.isArray(localData)
+            ? localData.map(item => [item.uid || `${item.manifest_id || '0'}-${item.id}`, item])
+            : []
+    );
+
+    const merged = freshItems.map((fresh) => {
+        const cached = localMap.get(fresh.uid);
+        if (!cached) return fresh;
+
+        const cachedDone = Array.isArray(cached.shipments)
+            && cached.shipments.length > 0
+            && cached.shipments.every(s => s.status === 'Diterima' || s.status === 'Selesai');
+
+        if (!cachedDone) return fresh;
+
+        return {
+            ...fresh,
+            shipments: (fresh.shipments || []).map(s => ({ ...s, status: 'Diterima' })),
+        };
+    });
+
+    if (Array.isArray(savedOrder) && savedOrder.length > 0) {
+        const orderIndex = new Map(savedOrder.map((uid, idx) => [String(uid), idx]));
+        merged.sort((a, b) => {
+            const ai = orderIndex.has(String(a.uid)) ? orderIndex.get(String(a.uid)) : Number.MAX_SAFE_INTEGER;
+            const bi = orderIndex.has(String(b.uid)) ? orderIndex.get(String(b.uid)) : Number.MAX_SAFE_INTEGER;
+            return ai - bi;
+        });
     }
+
+    titikJemput.value = merged;
+    await localforage.setItem(DB_STORE_KEY, titikJemput.value);
     syncToServer();
 };
 
@@ -253,6 +348,7 @@ watch(titikJemput, () => {
     clearTimeout(savePickupDebounce);
     savePickupDebounce = setTimeout(() => {
         localforage.setItem(DB_STORE_KEY, titikJemput.value);
+        localforage.setItem(DB_ROUTE_ORDER_KEY, titikJemput.value.map(t => t.uid));
     }, 1000);
 }, { deep: true });
 
@@ -281,14 +377,24 @@ const syncToServer = async () => {
 };
 
 const activeManifest = computed(() => {
-    if (props.manifest) return props.manifest;
-    return {
+    if (selectedManifestScope.value !== 'ALL') {
+        const matched = operationalManifestEntries.value.find(
+            (e) => Number(e.manifest?.id) === Number(selectedManifestScope.value)
+        );
+        if (matched?.manifest) {
+            return matched.manifest;
+        }
+    }
+    if (props.manifest?.id) return props.manifest;
+    return operationalManifestEntries.value[0]?.manifest || {
         id: null,
         driver_name: page.props.auth?.user?.name || 'Supir Pickup',
         token: null,
         status: 'STANDBY'
     };
 });
+
+const isAllScopeMode = computed(() => selectedManifestScope.value === 'ALL' && operationalManifestEntries.value.length > 1);
 
 // Tracking Lokasi Supir tetap berjalan di background jika ada token
 const { isTracking, hasSynced, lastSyncTime, trackingError, stopTracking } = useLocationTracking(activeManifest.value?.token);
@@ -378,16 +484,104 @@ onUnmounted(() => {
     }
 });
 
-// Status & Ringkasan Titik
-const selesaiList = computed(() => {
-    return titikJemput.value.filter(t => t.shipments.every(s => s.status === 'Diterima' || s.status === 'Selesai'));
-});
-const antreanList = computed(() => {
-    return titikJemput.value.filter(t => !t.shipments.every(s => s.status === 'Diterima' || s.status === 'Selesai'));
+// Status & Ringkasan Titik (mengikuti filter surat jalan aktif atau Semua Rute)
+const visiblePickups = computed(() => {
+    if (selectedManifestScope.value === 'ALL') {
+        return titikJemput.value;
+    }
+    return titikJemput.value.filter(t => Number(t.manifest_id) === Number(selectedManifestScope.value));
 });
 
-const totalTitikSemua = computed(() => titikJemput.value.length);
-const totalKoliSemua = computed(() => titikJemput.value.reduce((acc, t) => acc + (t.total_koli || 0), 0));
+const selesaiList = computed(() => {
+    return visiblePickups.value.filter(t => t.shipments.every(s => s.status === 'Diterima' || s.status === 'Selesai'));
+});
+const antreanList = computed(() => {
+    return visiblePickups.value.filter(t => !t.shipments.every(s => s.status === 'Diterima' || s.status === 'Selesai'));
+});
+
+const applyPickupAntreanReorder = (reorderedAntrean) => {
+    const antreanUids = new Set(reorderedAntrean.map(t => t.uid));
+    let cursor = 0;
+    titikJemput.value = titikJemput.value.map((item) => {
+        if (antreanUids.has(item.uid)) {
+            const replacement = reorderedAntrean[cursor];
+            cursor += 1;
+            return replacement;
+        }
+        return item;
+    });
+};
+
+const movePickupUp = (index) => {
+    const list = [...antreanList.value];
+    if (index > 0 && index < list.length) {
+        const temp = list[index];
+        list[index] = list[index - 1];
+        list[index - 1] = temp;
+        applyPickupAntreanReorder(list);
+    }
+};
+
+const movePickupDown = (index) => {
+    const list = [...antreanList.value];
+    if (index >= 0 && index < list.length - 1) {
+        const temp = list[index];
+        list[index] = list[index + 1];
+        list[index + 1] = temp;
+        applyPickupAntreanReorder(list);
+    }
+};
+
+const initPickupSortable = () => {
+    if (pickupSortableInstance) {
+        try {
+            pickupSortableInstance.destroy();
+        } catch (e) {}
+        pickupSortableInstance = null;
+    }
+    const el = pickupSortableContainer.value?.$el || pickupSortableContainer.value;
+    if (!el) return;
+
+    pickupSortableInstance = new Sortable(el, {
+        animation: 250,
+        handle: '.drag-handle',
+        disabled: !isReordering.value,
+        forceFallback: true,
+        fallbackClass: 'shadow-2xl ring-2 ring-primary bg-white opacity-90',
+        ghostClass: 'opacity-30',
+        onEnd: (evt) => {
+            if (evt.oldIndex === evt.newIndex) return;
+            const list = [...antreanList.value];
+            const [item] = list.splice(evt.oldIndex, 1);
+            if (!item) return;
+            list.splice(evt.newIndex, 0, item);
+            applyPickupAntreanReorder(list);
+        }
+    });
+};
+
+watch(pickupSortableContainer, () => {
+    initPickupSortable();
+});
+
+watch(isReordering, (val) => {
+    if (pickupSortableInstance) {
+        pickupSortableInstance.option('disabled', !val);
+    } else if (val) {
+        initPickupSortable();
+    }
+});
+
+const togglePickupReordering = async () => {
+    isReordering.value = !isReordering.value;
+    if (!isReordering.value) {
+        await localforage.setItem(DB_STORE_KEY, titikJemput.value);
+        await localforage.setItem(DB_ROUTE_ORDER_KEY, titikJemput.value.map(t => t.uid));
+    }
+};
+
+const totalTitikSemua = computed(() => visiblePickups.value.length);
+const totalKoliSemua = computed(() => visiblePickups.value.reduce((acc, t) => acc + (t.total_koli || 0), 0));
 const totalKoliSelesai = computed(() => selesaiList.value.reduce((acc, t) => acc + (t.total_koli || 0), 0));
 
 // Modal Scanner State
@@ -545,7 +739,7 @@ const selesaikanJemput = (auto = false, force = false) => {
     selectedTitik.value.shipments.forEach(s => s.status = 'Diterima');
 
     queueSyncJob('selesaikan_pickup', {
-        token: activeManifest.value.token,
+        token: selectedTitik.value.manifest_token || activeManifest.value.token,
         sender_id: selectedTitik.value.id,
         scanned_barcodes: scannedBarcodes.value,
         force: force || (!auto && !allScanned.value),
@@ -636,20 +830,23 @@ const setupDriverPageEcho = () => {
     const user = usePage().props.auth?.user;
     if (!echo || !user) return;
 
-    // Channel Manifest Realtime untuk Tugas Penjemputan
-    if (props.manifest?.id) {
-        echo.channel(`manifest.${props.manifest.id}`)
+    // Channel Manifest Realtime untuk semua tugas penjemputan aktif
+    for (const entry of manifestEntries.value) {
+        const mId = entry?.manifest?.id;
+        if (!mId) continue;
+
+        echo.channel(`manifest.${mId}`)
             .listen('.manifest.updated', () => {
                 if (navigator.vibrate) navigator.vibrate([100, 50, 100]);
-                router.reload({ 
+                router.reload({
                     preserveScroll: true,
-                    onSuccess: () => initializeOfflineDB() 
+                    onSuccess: () => initializeOfflineDB()
                 });
             })
             .listen('.pickup.completed', () => {
-                router.reload({ 
+                router.reload({
                     preserveScroll: true,
-                    onSuccess: () => initializeOfflineDB() 
+                    onSuccess: () => initializeOfflineDB()
                 });
             });
     }
@@ -660,7 +857,10 @@ const setupDriverPageEcho = () => {
             if (e.driverId === user.driver?.id || e.driverId === user.id) {
                 if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
                 playBeep('success');
-                router.reload({ preserveScroll: true });
+                router.reload({
+                    preserveScroll: true,
+                    onSuccess: () => initializeOfflineDB(),
+                });
             }
         });
 };
@@ -701,11 +901,19 @@ onUnmounted(() => {
     unmountDriverTheme();
     unmountHardwareBack();
     stopSync();
+    if (pickupSortableInstance) {
+        try {
+            pickupSortableInstance.destroy();
+        } catch (e) {}
+        pickupSortableInstance = null;
+    }
     try {
         const echo = getEcho();
         if (echo) {
-            if (props.manifest?.id) {
-                echo.leave(`manifest.${props.manifest.id}`);
+            for (const entry of manifestEntries.value) {
+                if (entry?.manifest?.id) {
+                    echo.leave(`manifest.${entry.manifest.id}`);
+                }
             }
             echo.leave('manifests');
         }
@@ -913,19 +1121,66 @@ onUnmounted(() => {
                     </button>
                 </div>
 
-                <div class="flex items-center gap-2">
-                    <span v-if="activeManifest.id" class="text-[11px] font-mono font-bold text-gray-200 bg-[#1D2127] px-2 py-0.5 rounded border border-[#2E343D] shrink-0">#{{ activeManifest.id }}</span>
-                    <h2 class="text-lg font-extrabold tracking-tight text-white leading-tight truncate">
-                        <template v-if="antreanList.length === 0">
-                            Semua Toko Selesai Dimuat
-                        </template>
-                        <template v-else-if="selesaiList.length === 0">
-                            {{ totalTitikSemua }} Toko Siap Dijemput
-                        </template>
-                        <template v-else>
-                            Sisa {{ antreanList.length }} dari {{ totalTitikSemua }} Toko
-                        </template>
-                    </h2>
+                <div class="flex flex-col items-start gap-2.5">
+                    <div class="flex items-center gap-2 w-full">
+                        <span
+                            v-if="isAllScopeMode"
+                            class="text-[11px] font-mono font-bold text-emerald-300 bg-[#1D2127] px-2 py-0.5 rounded border border-emerald-500/30 shrink-0"
+                        >
+                            {{ operationalManifestEntries.length }} ST
+                        </span>
+                        <span
+                            v-else-if="activeManifest.id"
+                            class="text-[11px] font-mono font-bold text-gray-200 bg-[#1D2127] px-2 py-0.5 rounded border border-[#2E343D] shrink-0"
+                        >
+                            #{{ activeManifest.id }}
+                        </span>
+                        <h2 class="text-lg font-extrabold tracking-tight text-white leading-tight truncate">
+                            <template v-if="antreanList.length === 0">
+                                Semua Toko Selesai Dimuat
+                            </template>
+                            <template v-else-if="selesaiList.length === 0">
+                                {{ totalTitikSemua }} Toko Siap Dijemput
+                            </template>
+                            <template v-else>
+                                Sisa {{ antreanList.length }} dari {{ totalTitikSemua }} Toko
+                            </template>
+                        </h2>
+                    </div>
+
+                    <!-- Switcher Multi-Surat Tugas + Mode Rute Gabungan -->
+                    <div v-if="operationalManifestEntries.length > 1" class="w-full flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+                        <button
+                            type="button"
+                            @click="selectManifestScope('ALL')"
+                            class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold whitespace-nowrap flex items-center gap-1.5 transition border shrink-0"
+                            :class="selectedManifestScope === 'ALL'
+                                ? 'bg-primary text-white border-primary shadow-sm'
+                                : 'bg-[#1D2127] text-gray-300 border-[#2E343D] hover:bg-[#252A31]'"
+                        >
+                            <i class="ri-route-line text-xs"></i>
+                            <span>Semua Rute</span>
+                            <span class="px-1.5 py-0.2 rounded-full text-[10px] bg-black/20 font-mono">{{ operationalManifestEntries.length }}</span>
+                        </button>
+
+                        <button
+                            v-for="entry in operationalManifestEntries"
+                            :key="entry.manifest.id"
+                            type="button"
+                            @click="selectManifestScope(entry.manifest.id)"
+                            class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold whitespace-nowrap flex items-center gap-1.5 transition border shrink-0"
+                            :class="Number(selectedManifestScope) === Number(entry.manifest.id)
+                                ? 'bg-white text-gray-900 border-white shadow-sm'
+                                : 'bg-[#1D2127] text-gray-300 border-[#2E343D] hover:bg-[#252A31]'"
+                        >
+                            <span
+                                class="w-2 h-2 rounded-full shrink-0"
+                                :style="{ backgroundColor: entry.manifest.expedition_color || '#8B5A2B' }"
+                            ></span>
+                            <span class="font-mono">#{{ entry.manifest.id }}</span>
+                            <span class="max-w-[105px] truncate opacity-85">{{ entry.manifest.expedition_name }}</span>
+                        </button>
+                    </div>
                 </div>
             </header>
 
@@ -952,16 +1207,63 @@ onUnmounted(() => {
 
             <!-- SECTION: ANTREAN JEMPUT -->
             <div class="space-y-3">
-                <div class="flex items-center justify-between text-xs font-extrabold text-gray-500 dark:text-gray-400 px-0.5">
-                    <span class="uppercase tracking-wider">Antrean Jemput ({{ antreanList.length }})</span>
-                    <span class="text-[11px] font-bold text-primary">Hari Ini</span>
+                <div
+                    class="flex items-center justify-between text-xs font-extrabold text-gray-500 dark:text-gray-400 transition-all duration-300 z-30"
+                    :class="isReordering ? 'sticky top-[35px] bg-[#f8f9fc]/95 dark:bg-[#0F1115]/95 backdrop-blur-xl py-3 px-4 -mx-4 shadow-sm border-b border-gray-200/60 dark:border-white/10 rounded-b-xl mb-3' : 'px-0.5'"
+                >
+                    <span class="uppercase tracking-wider">
+                        {{ isAllScopeMode ? `Rute Jemput Gabungan (${antreanList.length})` : `Antrean Jemput (${antreanList.length})` }}
+                    </span>
+                    <button
+                        v-if="antreanList.length > 1"
+                        type="button"
+                        @click="togglePickupReordering"
+                        class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all"
+                        :class="isReordering ? 'bg-primary text-white shadow-sm' : 'bg-white dark:bg-[#1B1E24] text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-white/10 hover:bg-gray-50 dark:hover:bg-[#23272F]'"
+                    >
+                        <i :class="isReordering ? 'ri-check-line' : 'ri-list-settings-line'"></i>
+                        <span>{{ isReordering ? 'Selesai Atur' : 'Atur Rute' }}</span>
+                    </button>
+                    <span v-else class="text-[11px] font-bold text-primary">Hari Ini</span>
                 </div>
 
+                <div ref="pickupSortableContainer" class="flex flex-col gap-3">
                 <div
                     v-for="(titik, index) in antreanList"
-                    :key="'a'+titik.id"
-                    class="bg-white dark:bg-[#1B1E24] rounded-2xl shadow-sm border border-gray-100 dark:border-white/10 p-4 space-y-3 transition-all"
+                    :key="'a' + (titik.uid || `${titik.manifest_id}-${titik.id}`)"
+                    class="bg-white dark:bg-[#1B1E24] rounded-2xl shadow-sm border border-gray-100 dark:border-white/10 transition-all"
+                    :class="isReordering ? 'p-3' : 'p-4 space-y-3'"
                 >
+                    <!-- Compact Mode saat Atur Rute -->
+                    <div v-if="isReordering" class="flex justify-between items-center gap-2">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <span class="w-6 h-6 rounded-lg flex items-center justify-center text-[10px] font-black bg-gray-100 dark:bg-white/10 text-gray-600 dark:text-gray-300 shrink-0">
+                                {{ index + 1 }}
+                            </span>
+                            <div class="min-w-0">
+                                <div class="flex items-center gap-1.5">
+                                    <h4 class="font-extrabold text-gray-800 dark:text-white text-xs leading-tight truncate">{{ titik.nama_pengirim }}</h4>
+                                    <span v-if="isAllScopeMode" class="text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-gray-100 dark:bg-white/10 text-gray-500 dark:text-gray-300 shrink-0">#{{ titik.manifest_id }}</span>
+                                </div>
+                                <p class="text-[11px] text-gray-400 dark:text-gray-500 mt-0.5 truncate">{{ titik.alamat }}</p>
+                            </div>
+                        </div>
+
+                        <div class="flex items-center gap-1 shrink-0">
+                            <div class="drag-handle touch-none p-1.5 text-gray-400 hover:text-primary cursor-grab active:cursor-grabbing bg-gray-50 dark:bg-[#23272F] rounded-lg">
+                                <i class="ri-draggable text-lg"></i>
+                            </div>
+                            <button type="button" @click="movePickupUp(index)" :disabled="index === 0" class="w-8 h-8 flex items-center justify-center bg-gray-50 dark:bg-[#23272F] text-gray-500 dark:text-gray-300 rounded-lg disabled:opacity-30 active:scale-95 transition-all">
+                                <i class="ri-arrow-up-s-line text-lg"></i>
+                            </button>
+                            <button type="button" @click="movePickupDown(index)" :disabled="index === antreanList.length - 1" class="w-8 h-8 flex items-center justify-center bg-gray-50 dark:bg-[#23272F] text-gray-500 dark:text-gray-300 rounded-lg disabled:opacity-30 active:scale-95 transition-all">
+                                <i class="ri-arrow-down-s-line text-lg"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Normal Mode Content -->
+                    <template v-else>
                     <!-- Header Card -->
                     <div class="flex items-start justify-between gap-3">
                         <div class="flex items-start gap-2.5 min-w-0">
@@ -969,6 +1271,12 @@ onUnmounted(() => {
                                 {{ index + 1 }}
                             </span>
                             <div class="min-w-0">
+                                <div v-if="isAllScopeMode" class="flex items-center gap-1.5 mb-1">
+                                    <span class="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-gray-100 dark:bg-white/10 text-gray-700 dark:text-gray-200">
+                                        <span class="w-1.5 h-1.5 rounded-full" :style="{ backgroundColor: titik.expedition_color || '#8B5A2B' }"></span>
+                                        <span>#{{ titik.manifest_id }} · {{ titik.expedition_name }}</span>
+                                    </span>
+                                </div>
                                 <h2 class="text-sm font-extrabold text-gray-900 dark:text-white leading-snug">
                                     {{ titik.nama_pengirim }}
                                 </h2>
@@ -1029,6 +1337,8 @@ onUnmounted(() => {
                             <span>Scan & Angkut</span>
                         </button>
                     </div>
+                    </template>
+                </div>
                 </div>
             </div>
 
@@ -1041,7 +1351,7 @@ onUnmounted(() => {
 
                 <div
                     v-for="titik in selesaiList"
-                    :key="'s'+titik.id"
+                    :key="'s' + (titik.uid || `${titik.manifest_id}-${titik.id}`)"
                     class="bg-white dark:bg-[#1B1E24] rounded-2xl border border-gray-100 dark:border-white/10 p-3.5 opacity-80 flex items-center justify-between gap-3"
                 >
                     <div class="flex items-center gap-2.5 min-w-0">

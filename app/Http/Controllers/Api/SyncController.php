@@ -53,7 +53,7 @@ class SyncController extends Controller
             if ($action === 'update_route_order') {
                 if (! empty($data['order']) && is_array($data['order'])) {
                     foreach ($data['order'] as $index => $shipmentId) {
-                        Shipment::where('id', $shipmentId)->update(['route_order' => $index + 1]);
+                        Shipment::withoutGlobalScope('expedition')->where('id', $shipmentId)->update(['route_order' => $index + 1]);
                     }
                 }
             } elseif ($action === 'lapor_kendala') {
@@ -61,7 +61,7 @@ class SyncController extends Controller
                 $alasan = $data['alasan'] ?? 'Kendala pengantaran';
 
                 if ($shipmentId) {
-                    $shipment = Shipment::find($shipmentId);
+                    $shipment = Shipment::withoutGlobalScope('expedition')->find($shipmentId);
                     if ($shipment) {
                         $shipment->update([
                             'current_status' => 'Kendala',
@@ -108,7 +108,7 @@ class SyncController extends Controller
                 }
 
                 if ($shipmentId) {
-                    $shipment = Shipment::find($shipmentId);
+                    $shipment = Shipment::withoutGlobalScope('expedition')->find($shipmentId);
                     if ($shipment) {
                         $receiverLabel = ! empty($data['recipient_received_by'])
                             ? trim((string) $data['recipient_received_by'])
@@ -254,7 +254,10 @@ class SyncController extends Controller
                     return response()->json(['status' => 'error', 'message' => 'Token & Sender ID wajib diisi'], 422);
                 }
 
-                $manifest = Manifest::where('magic_link_token', $token)->with('driver')->first();
+                $manifest = Manifest::withoutGlobalScope('expedition')
+                    ->where('magic_link_token', $token)
+                    ->with(['driver' => fn ($q) => $q->withoutGlobalScope('expedition')])
+                    ->first();
                 if (! $manifest) {
                     return response()->json(['status' => 'error', 'message' => 'Manifest tidak ditemukan'], 404);
                 }
@@ -269,7 +272,7 @@ class SyncController extends Controller
 
                 // Temukan koli yang terkait manifest ini dan milik sender_id
                 $kolisQuery = $manifest->kolis()->whereHas('shipment', function ($q) use ($senderId) {
-                    $q->where('sender_id', $senderId);
+                    $q->withoutGlobalScope('expedition')->where('sender_id', $senderId);
                 });
                 $koliIds = $kolisQuery->pluck('kolis.id');
 
@@ -280,7 +283,7 @@ class SyncController extends Controller
 
                 // Temukan shipment yang berelasi
                 $shipmentIds = Koli::whereIn('id', $koliIds)->pluck('shipment_id')->unique();
-                Shipment::whereIn('id', $shipmentIds)->update([
+                Shipment::withoutGlobalScope('expedition')->whereIn('id', $shipmentIds)->update([
                     'current_status' => 'Diterima',
                 ]);
 
@@ -310,7 +313,7 @@ class SyncController extends Controller
                 DB::commit();
 
                 try {
-                    $sender = Sender::find($senderId);
+                    $sender = Sender::withoutGlobalScope('expedition')->find($senderId);
                     broadcast(new PickupCompleted($manifest, (int) $senderId, (int) $scannedCount, (bool) $isForce, $sender?->business_name ?? $sender?->owner_name));
                 } catch (\Throwable $e) {
                     Log::warning('Broadcast PickupCompleted error: '.$e->getMessage());
