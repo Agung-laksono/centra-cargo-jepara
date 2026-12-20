@@ -125,6 +125,7 @@ class ShipmentInputAndAutofillTest extends TestCase
             'destination_district' => ['id' => '357806', 'name' => 'GUBENG'],
             'recipient_address' => 'Jl. Airlangga No. 5',
             'payment_type' => 'COD',
+            'freight_payer' => 'RECIPIENT',
             'goods_value' => 2000000,
             'freight_fee' => 450000,
             'items' => [
@@ -134,6 +135,7 @@ class ShipmentInputAndAutofillTest extends TestCase
 
         $shipment = Shipment::withoutGlobalScope('expedition')->firstOrFail();
         $this->assertSame('Minta Dijemput Armada', $shipment->pickup_type);
+        $this->assertSame('RECIPIENT', $shipment->freight_payer);
         $this->assertEquals(2450000, (float) $shipment->total_cod);
         $this->assertSame(Koli::STATUS_MENUNGGU_PICKUP, $shipment->kolis->first()->physical_status);
 
@@ -170,7 +172,8 @@ class ShipmentInputAndAutofillTest extends TestCase
 
         $shipment = Shipment::withoutGlobalScope('expedition')->firstOrFail();
         $this->assertStringStartsWith('API-', $shipment->tracking_number);
-        $this->assertEquals(1250000, (float) $shipment->total_cod);
+        $this->assertSame('SENDER', $shipment->freight_payer);
+        $this->assertEquals(1000000, (float) $shipment->total_cod);
     }
 
     public function test_sender_store_persists_full_address_and_flashes_created_sender(): void

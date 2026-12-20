@@ -20,6 +20,9 @@ class SenderController extends Controller
             'district' => 'nullable|string|max:255',
             'village' => 'nullable|string|max:255',
             'maps_url' => 'nullable|string|max:500',
+            'bank_name' => 'nullable|string|max:100',
+            'bank_account_number' => 'nullable|string|max:100',
+            'bank_account_name' => 'nullable|string|max:255',
         ]);
 
         $sender = Sender::create($validated);
@@ -32,5 +35,18 @@ class SenderController extends Controller
                 'phone' => $sender->phone,
             ],
         ]);
+    }
+
+    public function updateBank(Request $request, Sender $sender): RedirectResponse
+    {
+        $validated = $request->validate([
+            'bank_name' => 'nullable|string|max:100',
+            'bank_account_number' => 'nullable|string|max:100',
+            'bank_account_name' => 'nullable|string|max:255',
+        ]);
+
+        $sender->update($validated);
+
+        return back()->with('success', "Data rekening pengirim {$sender->business_name} berhasil diperbarui.");
     }
 }

@@ -203,6 +203,7 @@ const availableRoles = computed(() => {
         return [
             { id: 'SUPER_ADMIN', name: 'Super Admin (Agregator Platform)', desc: 'Akses penuh seluruh sistem & ekspedisi' },
             { id: 'ADMIN', name: 'Admin Ekspedisi', desc: 'Kelola operasional ekspedisi tertentu' },
+            { id: 'KEUANGAN', name: 'Staff Keuangan', desc: 'Verifikasi setoran kurir, mutasi, tagihan & pencairan ke pengirim' },
             { id: 'DRIVER_PICKUP', name: 'Supir Jemput (Dalam Kota)', desc: 'Ambil & jemput koli dari pengrajin/toko' },
             { id: 'DRIVER_LINTAS', name: 'Supir Pengantaran', desc: 'Antar ke gudang tujuan atau langsung ke konsumen' },
             { id: 'GUDANG', name: 'Staff Gudang', desc: 'Inbound, muat manifest & verifikasi koli' },
@@ -210,6 +211,7 @@ const availableRoles = computed(() => {
     }
     return [
         { id: 'ADMIN', name: 'Admin Ekspedisi', desc: 'Kelola operasional ekspedisi' },
+        { id: 'KEUANGAN', name: 'Staff Keuangan', desc: 'Verifikasi setoran kurir, mutasi, tagihan & pencairan ke pengirim' },
         { id: 'DRIVER_PICKUP', name: 'Supir Jemput (Dalam Kota)', desc: 'Ambil & jemput koli dari pengrajin/toko' },
         { id: 'DRIVER_LINTAS', name: 'Supir Pengantaran', desc: 'Antar ke gudang tujuan atau langsung ke konsumen' },
         { id: 'GUDANG', name: 'Staff Gudang', desc: 'Inbound, muat manifest & verifikasi koli' },
@@ -1548,6 +1550,9 @@ const testFcmConnection = async () => {
                                             </span>
                                             <span v-else-if="user.role === 'GUDANG'" class="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-bold bg-indigo-100 text-indigo-700">
                                                 Staff Gudang
+                                            </span>
+                                            <span v-else-if="user.role === 'KEUANGAN'" class="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-bold bg-teal-100 text-teal-800">
+                                                Staff Keuangan
                                             </span>
                                             <span v-else class="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-bold bg-gray-100 text-gray-700">
                                                 {{ user.role }}

@@ -45,6 +45,10 @@ const getInitialPengantaran = () => {
             deskripsi: d.deskripsi || (d.kolis ? d.kolis[0]?.deskripsi : ''),
             isCod: d.isCod !== undefined ? d.isCod : false, 
             tagihanCod: d.tagihanCod || 0,
+            paymentStatus: d.payment_status || 'UNPAID',
+            paymentMethod: d.payment_method || (d.isCod ? 'CASH_DRIVER' : ''),
+            paymentNote: '',
+            paymentProofBase64: null,
             selesai: d.status === 'Selesai',
         }));
     }
@@ -457,6 +461,9 @@ const isModalOpen = ref(false);
 const selectedAntaran = ref(null);
 const uploadedImage = ref(null);
 const namaPenerima = ref('');
+const paymentMethod = ref('CASH_DRIVER');
+const paymentNote = ref('');
+const paymentProofImage = ref(null);
 const isScannerOpen = ref(false);
 
 const bukaModal = (item) => {
@@ -464,6 +471,9 @@ const bukaModal = (item) => {
     isModalOpen.value = true;
     uploadedImage.value = item.fotoBase64 || null; // Ambil foto dari IndexedDB jika sudah pernah foto
     namaPenerima.value = item.penerima || '';
+    paymentMethod.value = item.paymentMethod || (item.isCod ? 'CASH_DRIVER' : '');
+    paymentNote.value = item.paymentNote || '';
+    paymentProofImage.value = item.paymentProofBase64 || null;
 };
 
 const bukaScanner = () => {
@@ -545,7 +555,13 @@ const totalTagihanCod = computed(() => {
 
 const tagihanTerkumpul = computed(() => {
     return pengantaranData.value
-        .filter(d => d.isCod && d.selesai)
+        .filter(d => d.isCod && d.selesai && (d.paymentMethod === 'CASH_DRIVER' || !d.paymentMethod))
+        .reduce((sum, d) => sum + Number(d.tagihanCod || 0), 0);
+});
+
+const tagihanTransferTerkumpul = computed(() => {
+    return pengantaranData.value
+        .filter(d => d.isCod && d.selesai && d.paymentMethod === 'TRANSFER_BOSS')
         .reduce((sum, d) => sum + Number(d.tagihanCod || 0), 0);
 });
 
@@ -564,6 +580,20 @@ const handleImageUpload = (e) => {
             uploadedImage.value = event.target.result;
             if(selectedAntaran.value) {
                 selectedAntaran.value.fotoBase64 = event.target.result;
+            }
+        };
+        reader.readAsDataURL(file);
+    }
+};
+
+const handlePaymentProofUpload = (e) => {
+    const file = e.target.files[0];
+    if (file) {
+        const reader = new FileReader();
+        reader.onload = (event) => {
+            paymentProofImage.value = event.target.result;
+            if (selectedAntaran.value) {
+                selectedAntaran.value.paymentProofBase64 = event.target.result;
             }
         };
         reader.readAsDataURL(file);
@@ -594,16 +624,47 @@ const kirimKendala = async () => {
 };
 
 const selesaikanAntaran = async () => {
-    if(selectedAntaran.value) {
+    if (selectedAntaran.value) {
+        if (!uploadedImage.value && !selectedAntaran.value.fotoBase64) {
+            alert('Foto Bukti Terima (POD) wajib diambil terlebih dahulu!');
+            return;
+        }
+        if (!namaPenerima.value.trim()) {
+            alert('Nama Penerima barang wajib diisi terlebih dahulu!');
+            return;
+        }
+        if (selectedAntaran.value.isCod) {
+            if (!paymentMethod.value) {
+                alert('Pilih status pembayaran COD terlebih dahulu (Tunai, Transfer, atau Tempo).');
+                return;
+            }
+            if (paymentMethod.value === 'TRANSFER_BOSS' && !paymentProofImage.value && !selectedAntaran.value.paymentProofBase64) {
+                alert('Foto Bukti Transfer ke Bos wajib dilampirkan terlebih dahulu!');
+                return;
+            }
+            if (paymentMethod.value === 'TEMPO' && !paymentNote.value.trim()) {
+                alert('Tuliskan alasan atau catatan tempo pembayaran terlebih dahulu.');
+                return;
+            }
+        }
+
         selectedAntaran.value.selesai = true;
-        
+        selectedAntaran.value.paymentMethod = selectedAntaran.value.isCod ? paymentMethod.value : '';
+        selectedAntaran.value.paymentNote = paymentNote.value.trim();
+
         await saveToLocalDB();
-        await queueSyncJob('selesaikan_antaran', { 
+        await queueSyncJob('selesaikan_antaran', {
             id: selectedAntaran.value.id,
-            fotoBase64: selectedAntaran.value.fotoBase64 || null
+            fotoBase64: selectedAntaran.value.fotoBase64 || null,
+            recipient_received_by: namaPenerima.value.trim() || selectedAntaran.value.penerima,
+            payment_method: selectedAntaran.value.isCod ? paymentMethod.value : null,
+            payment_note: selectedAntaran.value.isCod ? paymentNote.value.trim() : null,
+            payment_proof_base64: selectedAntaran.value.isCod && paymentMethod.value === 'TRANSFER_BOSS'
+                ? (selectedAntaran.value.paymentProofBase64 || null)
+                : null,
         });
     }
-    alert("Berhasil! Data POD tersimpan aman (Otomatis tersinkron jika ada sinyal).");
+    alert("Berhasil! Data POD & konfirmasi pembayaran tersimpan aman (otomatis tersinkron saat ada sinyal).");
     isModalOpen.value = false;
 };
 
@@ -961,9 +1022,15 @@ onUnmounted(() => {
                         </h2>
                     </div>
 
-                    <div v-if="!isWarehouseDrop && totalTagihanCod > 0" class="flex items-center gap-1.5 text-xs font-semibold bg-[#1D2127] text-emerald-300 px-2.5 py-1 rounded-lg border border-[#2E343D]">
-                        <i class="ri-money-dollar-circle-fill text-emerald-400 text-sm"></i>
-                        <span>COD: {{ formatRupiah(tagihanTerkumpul) }} / {{ formatRupiah(totalTagihanCod) }}</span>
+                    <div v-if="!isWarehouseDrop && totalTagihanCod > 0" class="flex flex-wrap items-center gap-1.5 text-xs font-semibold">
+                        <div class="flex items-center gap-1.5 bg-[#1D2127] text-emerald-300 px-2.5 py-1 rounded-lg border border-[#2E343D]">
+                            <i class="ri-money-dollar-circle-fill text-emerald-400 text-sm"></i>
+                            <span>Tunai Setor: {{ formatRupiah(tagihanTerkumpul) }} / {{ formatRupiah(totalTagihanCod) }}</span>
+                        </div>
+                        <div v-if="tagihanTransferTerkumpul > 0" class="flex items-center gap-1 bg-[#1D2127] text-sky-300 px-2.5 py-1 rounded-lg border border-[#2E343D]">
+                            <i class="ri-bank-card-line text-sky-400 text-sm"></i>
+                            <span>Transfer Bos: {{ formatRupiah(tagihanTransferTerkumpul) }}</span>
+                        </div>
                     </div>
                 </div>
             </header>
@@ -1361,20 +1428,58 @@ onUnmounted(() => {
                             </div>
                         </div>
 
-                        <!-- Info COD -->
-                        <div v-if="selectedAntaran?.isCod" class="bg-red-50 p-2.5 rounded-lg border border-red-200 relative overflow-hidden flex items-center justify-between">
-                            <div class="relative z-10 flex-1">
-                                <p class="text-[8px] font-black text-red-600 tracking-widest uppercase mb-0.5">Tagihan COD</p>
-                                <p class="font-black text-red-700 text-lg leading-none mb-1.5">{{ formatRupiah(selectedAntaran?.tagihanCod) }}</p>
-                                
-                                <label class="flex items-center gap-1.5 cursor-pointer">
-                                    <input type="checkbox" class="w-3 h-3 text-primary border-gray-300 rounded focus:ring-primary accent-primary shrink-0">
-                                    <span class="text-[9px] font-bold text-gray-700 leading-tight">
-                                        Konfirmasi terima tunai
-                                    </span>
-                                </label>
+                        <!-- Info & Konfirmasi COD -->
+                        <div v-if="selectedAntaran?.isCod" class="bg-red-50/80 p-3 rounded-lg border border-red-200 relative overflow-hidden space-y-2.5">
+                            <div class="flex items-center justify-between">
+                                <div>
+                                    <p class="text-[9px] font-black text-red-600 tracking-widest uppercase">Tagihan COD Ditagih ke Penerima</p>
+                                    <p class="font-black text-red-700 text-xl leading-tight mt-0.5">{{ formatRupiah(selectedAntaran?.tagihanCod) }}</p>
+                                </div>
+                                <i class="ri-money-dollar-circle-fill text-red-200 text-3xl"></i>
                             </div>
-                            <i class="ri-money-dollar-circle-fill text-red-200 text-4xl absolute -right-2 -bottom-2 opacity-50 z-0"></i>
+
+                            <div class="space-y-1.5">
+                                <p class="text-[10px] font-bold text-gray-700 uppercase tracking-wider">Konfirmasi Pembayaran <span class="text-red-500">*</span></p>
+
+                                <label class="flex items-start gap-2 p-2 rounded-lg border cursor-pointer transition-all bg-white" :class="paymentMethod === 'CASH_DRIVER' ? 'border-emerald-500 ring-1 ring-emerald-500' : 'border-gray-200'">
+                                    <input type="radio" v-model="paymentMethod" value="CASH_DRIVER" class="mt-0.5 text-emerald-600 focus:ring-emerald-500">
+                                    <div class="min-w-0">
+                                        <p class="text-xs font-bold text-gray-800">Tunai ke Kurir</p>
+                                        <p class="text-[10px] text-gray-500">Uang diterima kurir, masuk daftar setoran ke Keuangan.</p>
+                                    </div>
+                                </label>
+
+                                <label class="flex items-start gap-2 p-2 rounded-lg border cursor-pointer transition-all bg-white" :class="paymentMethod === 'TRANSFER_BOSS' ? 'border-sky-500 ring-1 ring-sky-500' : 'border-gray-200'">
+                                    <input type="radio" v-model="paymentMethod" value="TRANSFER_BOSS" class="mt-0.5 text-sky-600 focus:ring-sky-500">
+                                    <div class="min-w-0 flex-1">
+                                        <p class="text-xs font-bold text-gray-800">Transfer ke Rekening Bos / Ekspedisi</p>
+                                        <p class="text-[10px] text-gray-500">Menunggu verifikasi mutasi oleh bagian Keuangan.</p>
+                                    </div>
+                                </label>
+
+                                <div v-if="paymentMethod === 'TRANSFER_BOSS'" class="bg-white p-2 rounded-lg border border-sky-200">
+                                    <label class="block text-[10px] font-bold text-sky-800 mb-1">Foto Bukti Transfer <span class="text-red-500">*</span></label>
+                                    <label class="flex items-center justify-center gap-1.5 w-full py-2 px-3 rounded border border-dashed border-sky-300 bg-sky-50 text-sky-700 text-[11px] font-bold cursor-pointer">
+                                        <i class="ri-image-add-line"></i>
+                                        <span>{{ paymentProofImage ? 'Bukti Transfer Terlampir (Ganti)' : 'Upload / Foto Bukti Transfer' }}</span>
+                                        <input type="file" accept="image/*" capture="environment" class="hidden" @change="handlePaymentProofUpload">
+                                    </label>
+                                    <img v-if="paymentProofImage" :src="paymentProofImage" class="mt-2 h-24 w-full object-cover rounded border border-sky-100" />
+                                </div>
+
+                                <label class="flex items-start gap-2 p-2 rounded-lg border cursor-pointer transition-all bg-white" :class="paymentMethod === 'TEMPO' ? 'border-amber-500 ring-1 ring-amber-500' : 'border-gray-200'">
+                                    <input type="radio" v-model="paymentMethod" value="TEMPO" class="mt-0.5 text-amber-600 focus:ring-amber-500">
+                                    <div class="min-w-0 flex-1">
+                                        <p class="text-xs font-bold text-gray-800">Belum Bayar / Tempo</p>
+                                        <p class="text-[10px] text-gray-500">Atas izin pengirim/bos, tetap tercatat piutang di Keuangan.</p>
+                                    </div>
+                                </label>
+
+                                <div v-if="paymentMethod === 'TEMPO'" class="bg-white p-2 rounded-lg border border-amber-200">
+                                    <label class="block text-[10px] font-bold text-amber-800 mb-1">Catatan / Alasan Tempo <span class="text-red-500">*</span></label>
+                                    <input type="text" v-model="paymentNote" placeholder="Contoh: Janji transfer besok atas izin bos" class="w-full text-xs border border-gray-200 rounded px-2 py-1.5 outline-none focus:border-amber-500">
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>

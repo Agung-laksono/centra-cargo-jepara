@@ -7,6 +7,7 @@ import BarcodeScanner from '@/Components/BarcodeScanner.vue';
 import { Capacitor } from '@capacitor/core';
 import { Camera, CameraResultType, CameraSource, CameraDirection } from '@capacitor/camera';
 import { BarcodeScanner as NativeBarcodeScanner, BarcodeFormat } from '@capacitor-mlkit/barcode-scanning';
+import { stopAllActiveCameraStreams } from '@/Composables/useCameraManager';
 
 const props = defineProps({
     pairingToken: { type: String, default: null },
@@ -123,12 +124,13 @@ const ktpPreviewUrl = ref('');
 const selfiePreviewUrl = ref('');
 const kycClientError = ref('');
 
-// Guided Camera Modal (untuk browser / fallback web)
+// Guided Camera Modal (Aktif untuk Native APK maupun Web / Browser agar bingkai pemandu selalu tampil)
 const showSelfieGuide = ref(false);
 const activeCameraType = ref(null); // 'ktp' | 'selfie' | null
 const videoRef = ref(null);
 const cameraStream = ref(null);
 const cameraError = ref('');
+const isCameraLoading = ref(false);
 const isCapturing = ref(false);
 
 const dataUrlToFile = (dataUrl, filename) => {
@@ -157,38 +159,127 @@ const assignKycPhoto = (type, file, previewUrl) => {
 
 const stopWebCamera = () => {
     if (cameraStream.value) {
-        cameraStream.value.getTracks().forEach(t => t.stop());
+        cameraStream.value.getTracks().forEach(t => {
+            t.stop();
+            t.enabled = false;
+        });
         cameraStream.value = null;
     }
+    if (videoRef.value) {
+        videoRef.value.srcObject = null;
+    }
+    stopAllActiveCameraStreams();
     activeCameraType.value = null;
     cameraError.value = '';
+    isCameraLoading.value = false;
+};
+
+const openNativeFallbackCamera = async (type) => {
+    if (!type) return;
+    if (Capacitor.isNativePlatform()) {
+        try {
+            isCapturing.value = true;
+            const photo = await Camera.getPhoto({
+                quality: 82,
+                width: 1280,
+                allowEditing: false,
+                resultType: CameraResultType.DataUrl,
+                source: CameraSource.Camera,
+                direction: type === 'selfie' ? CameraDirection.Front : CameraDirection.Rear,
+            });
+            if (photo?.dataUrl) {
+                const file = dataUrlToFile(photo.dataUrl, `${type}-${Date.now()}.jpg`);
+                assignKycPhoto(type, file, photo.dataUrl);
+                stopWebCamera();
+            }
+        } catch (err) {
+            const msg = (err?.message || '').toLowerCase();
+            if (!msg.includes('cancel') && !msg.includes('dismiss')) {
+                cameraError.value = 'Gagal membuka kamera HP. Silakan cek izin kamera di pengaturan.';
+            }
+        } finally {
+            isCapturing.value = false;
+        }
+    }
 };
 
 const startWebCamera = async (type) => {
+    if (cameraStream.value) {
+        cameraStream.value.getTracks().forEach(t => t.stop());
+        cameraStream.value = null;
+    }
+    stopAllActiveCameraStreams();
+
     activeCameraType.value = type;
     cameraError.value = '';
+    isCameraLoading.value = true;
 
     await nextTick();
+
+    if (Capacitor.isNativePlatform()) {
+        try {
+            const perm = await Camera.checkPermissions();
+            if (perm.camera !== 'granted' && perm.camera !== 'limited') {
+                const req = await Camera.requestPermissions({ permissions: ['camera'] });
+                if (req.camera !== 'granted' && req.camera !== 'limited') {
+                    isCameraLoading.value = false;
+                    cameraError.value = 'Izin kamera ditolak. Harap izinkan akses kamera di pengaturan HP.';
+                    return;
+                }
+            }
+        } catch (permErr) {
+            try {
+                await NativeBarcodeScanner.requestPermissions();
+            } catch (e) {}
+        }
+    }
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        isCameraLoading.value = false;
+        cameraError.value = 'Kamera langsung tidak didukung di perangkat ini. Gunakan tombol Kamera HP di bawah.';
+        return;
+    }
+
+    const facingMode = type === 'selfie' ? 'user' : 'environment';
+    let stream = null;
+
     try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-            video: {
-                facingMode: type === 'selfie' ? 'user' : 'environment',
-                width: { ideal: 1280 },
-                height: { ideal: 960 },
-            },
-            audio: false,
-        });
+        try {
+            stream = await navigator.mediaDevices.getUserMedia({
+                video: {
+                    facingMode,
+                    width: { ideal: 1280 },
+                    height: { ideal: 960 },
+                },
+                audio: false,
+            });
+        } catch (constraintErr) {
+            stream = await navigator.mediaDevices.getUserMedia({
+                video: { facingMode },
+                audio: false,
+            });
+        }
+
+        // Jika modal sudah ditutup sebelum stream siap, segera matikan stream
+        if (activeCameraType.value !== type) {
+            stream.getTracks().forEach(t => t.stop());
+            return;
+        }
+
         cameraStream.value = stream;
         if (videoRef.value) {
             videoRef.value.srcObject = stream;
+            await videoRef.value.play().catch(() => {});
         }
+        isCameraLoading.value = false;
     } catch (err) {
-        cameraError.value = 'Kamera langsung tidak tersedia di browser ini. Gunakan tombol Ambil Foto Kamera HP di bawah.';
+        isCameraLoading.value = false;
+        cameraError.value = 'Kamera langsung tidak dapat diakses. Pastikan izin kamera aktif atau gunakan tombol Kamera HP di bawah.';
     }
 };
 
 const snapWebPhoto = () => {
-    if (!videoRef.value || !activeCameraType.value) return;
+    if (!videoRef.value || !activeCameraType.value || !videoRef.value.videoWidth) return;
     const video = videoRef.value;
     const canvas = document.createElement('canvas');
     const w = video.videoWidth || 960;
@@ -223,32 +314,6 @@ const handleFallbackFileInput = (type, event) => {
 const launchCameraForType = async (type) => {
     kycClientError.value = '';
     showSelfieGuide.value = false;
-    if (Capacitor.isNativePlatform()) {
-        try {
-            isCapturing.value = true;
-            const photo = await Camera.getPhoto({
-                quality: 82,
-                width: 1280,
-                allowEditing: false,
-                resultType: CameraResultType.DataUrl,
-                source: CameraSource.Camera,
-                direction: type === 'selfie' ? CameraDirection.Front : CameraDirection.Rear,
-            });
-            if (photo?.dataUrl) {
-                const file = dataUrlToFile(photo.dataUrl, `${type}-${Date.now()}.jpg`);
-                assignKycPhoto(type, file, photo.dataUrl);
-            }
-            return;
-        } catch (err) {
-            const msg = (err?.message || '').toLowerCase();
-            if (msg.includes('cancel') || msg.includes('dismiss')) {
-                return;
-            }
-        } finally {
-            isCapturing.value = false;
-        }
-    }
-
     await startWebCamera(type);
 };
 
@@ -660,9 +725,13 @@ const submit = () => {
             </div>
         </div>
 
-        <!-- Guided Camera Overlay Modal (Untuk Web / Browser) -->
-        <div v-if="activeCameraType" class="fixed inset-0 z-50 bg-[#121417] flex flex-col justify-between p-4">
-            <div class="flex items-center justify-between text-white">
+        <!-- Guided Camera Overlay Modal (Aktif di APK & Browser Web) -->
+        <div
+            v-if="activeCameraType"
+            class="fixed inset-0 z-50 bg-[#121417] flex flex-col justify-between px-4 pb-6"
+            style="padding-top: calc(35px + 0.75rem);"
+        >
+            <div class="flex items-center justify-between text-white shrink-0">
                 <button
                     type="button"
                     @click="stopWebCamera"
@@ -674,66 +743,123 @@ const submit = () => {
                     <p class="text-sm font-bold">
                         {{ activeCameraType === 'ktp' ? 'Foto KTP / SIM' : 'Selfie Pegang KTP' }}
                     </p>
-                    <p class="text-[11px] text-gray-400">
-                        {{ activeCameraType === 'ktp' ? 'Posisikan KTP tepat di dalam kotak' : 'Posisikan wajah di lingkaran & KTP di kotak bawah' }}
+                    <p class="text-[11px] text-gray-300">
+                        {{ activeCameraType === 'ktp' ? 'Posisikan KTP tepat di dalam bingkai' : 'Posisikan wajah di lingkaran & KTP di kotak bawah' }}
                     </p>
                 </div>
                 <div class="w-10"></div>
             </div>
 
-            <div class="relative flex-1 my-4 rounded-2xl overflow-hidden bg-black flex items-center justify-center">
+            <div class="relative flex-1 min-h-0 my-3 rounded-2xl overflow-hidden bg-black flex items-center justify-center">
                 <template v-if="!cameraError">
                     <video
                         ref="videoRef"
                         autoplay
                         playsinline
                         muted
-                        class="w-full h-full object-cover"
+                        class="absolute inset-0 w-full h-full object-cover z-0"
                         :class="{ '-scale-x-100': activeCameraType === 'selfie' }"
                     ></video>
+
+                    <!-- Loading Kamera -->
+                    <div
+                        v-if="isCameraLoading"
+                        class="absolute inset-0 z-30 bg-black/70 flex flex-col items-center justify-center gap-2 text-white pointer-events-none"
+                    >
+                        <i class="ri-loader-4-line text-2xl animate-spin text-emerald-400"></i>
+                        <span class="text-xs text-gray-300 font-medium">Menyiapkan kamera...</span>
+                    </div>
+
                     <!-- Bingkai Panduan KTP -->
                     <div
                         v-if="activeCameraType === 'ktp'"
-                        class="absolute w-[84%] max-w-sm aspect-[1.6/1] rounded-xl border-2 border-primary shadow-[0_0_0_9999px_rgba(0,0,0,0.55)] pointer-events-none"
-                    ></div>
+                        class="relative z-20 w-[88%] max-w-sm aspect-[1.586/1] rounded-2xl border-2 border-white/90 shadow-[0_0_0_9999px_rgba(0,0,0,0.6)] pointer-events-none flex flex-col justify-between p-3"
+                    >
+                        <!-- Sudut Bingkai -->
+                        <span class="absolute -top-0.5 -left-0.5 w-6 h-6 border-t-4 border-l-4 border-emerald-400 rounded-tl-xl"></span>
+                        <span class="absolute -top-0.5 -right-0.5 w-6 h-6 border-t-4 border-r-4 border-emerald-400 rounded-tr-xl"></span>
+                        <span class="absolute -bottom-0.5 -left-0.5 w-6 h-6 border-b-4 border-l-4 border-emerald-400 rounded-bl-xl"></span>
+                        <span class="absolute -bottom-0.5 -right-0.5 w-6 h-6 border-b-4 border-r-4 border-emerald-400 rounded-br-xl"></span>
+
+                        <div class="flex justify-end items-start pt-2 pr-1">
+                            <div class="w-14 h-16 sm:w-16 sm:h-20 rounded-md border border-dashed border-white/60 bg-white/5 flex items-center justify-center">
+                                <span class="text-[9px] text-white/75 font-semibold text-center leading-tight">Foto<br>KTP</span>
+                            </div>
+                        </div>
+
+                        <div class="flex justify-center">
+                            <span class="px-2.5 py-1 rounded-full bg-black/70 border border-white/20 text-[10px] font-semibold text-white">
+                                Posisikan KTP / SIM di dalam bingkai
+                            </span>
+                        </div>
+                    </div>
+
                     <!-- Bingkai Panduan Ganda: Wajah + Pegang KTP -->
                     <div
                         v-else
-                        class="absolute inset-0 flex flex-col items-center justify-center gap-3 pointer-events-none bg-black/25 px-4"
+                        class="relative z-20 w-full h-full flex flex-col items-center justify-center gap-3 pointer-events-none bg-black/20 px-4 py-3"
                     >
-                        <div class="w-40 h-48 rounded-full border-2 border-emerald-400 flex items-end justify-center pb-2">
-                            <span class="px-2 py-0.5 rounded bg-black/65 text-[10px] font-semibold text-emerald-300">Wajah di sini</span>
+                        <div class="w-36 h-44 sm:w-44 sm:h-52 rounded-full border-2 border-dashed border-emerald-400 bg-emerald-400/5 shadow-[0_0_0_1px_rgba(0,0,0,0.4)] flex items-end justify-center pb-2.5">
+                            <span class="px-2.5 py-0.5 rounded-full bg-black/75 border border-emerald-400/40 text-[10px] font-semibold text-emerald-300">Wajah di sini</span>
                         </div>
-                        <div class="w-56 h-36 rounded-xl border-2 border-primary flex items-end justify-center pb-2">
-                            <span class="px-2 py-0.5 rounded bg-black/65 text-[10px] font-semibold text-white">Pegang KTP di sini</span>
+                        <div class="relative w-60 h-36 sm:w-64 sm:h-40 rounded-xl border-2 border-dashed border-amber-300 bg-amber-300/5 shadow-[0_0_0_1px_rgba(0,0,0,0.4)] flex items-end justify-center pb-2.5">
+                            <span class="absolute -top-0.5 -left-0.5 w-4 h-4 border-t-[3px] border-l-[3px] border-amber-300 rounded-tl-lg"></span>
+                            <span class="absolute -top-0.5 -right-0.5 w-4 h-4 border-t-[3px] border-r-[3px] border-amber-300 rounded-tr-lg"></span>
+                            <span class="absolute -bottom-0.5 -left-0.5 w-4 h-4 border-b-[3px] border-l-[3px] border-amber-300 rounded-bl-lg"></span>
+                            <span class="absolute -bottom-0.5 -right-0.5 w-4 h-4 border-b-[3px] border-r-[3px] border-amber-300 rounded-br-lg"></span>
+                            <span class="px-2.5 py-0.5 rounded-full bg-black/75 border border-amber-300/40 text-[10px] font-semibold text-amber-200">Pegang KTP di sini</span>
                         </div>
                     </div>
                 </template>
-                <div v-else class="p-6 text-center space-y-4 max-w-xs">
+                <div v-else class="relative z-20 p-6 text-center space-y-4 max-w-xs">
                     <i class="ri-camera-off-line text-4xl text-gray-400"></i>
                     <p class="text-xs text-gray-300 leading-relaxed">{{ cameraError }}</p>
-                    <label class="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-primary text-white text-xs font-extrabold cursor-pointer">
-                        <i class="ri-camera-line text-base"></i>
-                        <span>Buka Kamera HP</span>
-                        <input
-                            type="file"
-                            accept="image/*"
-                            :capture="activeCameraType === 'selfie' ? 'user' : 'environment'"
-                            class="hidden"
-                            @change="handleFallbackFileInput(activeCameraType, $event)"
-                        />
-                    </label>
+                    <div class="flex flex-col gap-2">
+                        <button
+                            type="button"
+                            @click="startWebCamera(activeCameraType)"
+                            class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#1D2127] hover:bg-[#262B33] border border-[#2E343D] text-white text-xs font-bold"
+                        >
+                            <i class="ri-refresh-line text-base"></i>
+                            <span>Coba Lagi</span>
+                        </button>
+                        <button
+                            v-if="Capacitor.isNativePlatform()"
+                            type="button"
+                            @click="openNativeFallbackCamera(activeCameraType)"
+                            :disabled="isCapturing"
+                            class="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-primary text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                        >
+                            <i class="ri-camera-line text-base"></i>
+                            <span>Buka Kamera HP</span>
+                        </button>
+                        <label
+                            v-else
+                            class="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-primary text-white text-xs font-extrabold cursor-pointer"
+                        >
+                            <i class="ri-camera-line text-base"></i>
+                            <span>Buka Kamera HP</span>
+                            <input
+                                type="file"
+                                accept="image/*"
+                                :capture="activeCameraType === 'selfie' ? 'user' : 'environment'"
+                                class="hidden"
+                                @change="handleFallbackFileInput(activeCameraType, $event)"
+                            />
+                        </label>
+                    </div>
                 </div>
             </div>
 
-            <div v-if="!cameraError" class="flex justify-center pb-3">
+            <div v-if="!cameraError" class="flex justify-center pt-1 pb-2 shrink-0">
                 <button
                     type="button"
                     @click="snapWebPhoto"
-                    class="w-16 h-16 rounded-full bg-white border-4 border-primary flex items-center justify-center shadow-2xl active:scale-95 transition"
+                    :disabled="isCameraLoading"
+                    class="w-16 h-16 rounded-full bg-white border-4 border-emerald-400 flex items-center justify-center shadow-2xl active:scale-95 transition disabled:opacity-50"
                     title="Ambil Foto"
                 >
-                    <span class="w-12 h-12 rounded-full bg-primary/90"></span>
+                    <span class="w-12 h-12 rounded-full bg-emerald-500"></span>
                 </button>
             </div>
         </div>

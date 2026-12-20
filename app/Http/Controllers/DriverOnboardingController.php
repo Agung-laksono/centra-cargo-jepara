@@ -299,8 +299,8 @@ class DriverOnboardingController extends Controller
                 'phone' => $driver->phone_number,
                 'nik' => $driver->nik,
                 'kyc_status' => $driver->kyc_status,
-                'ktp_photo_url' => $driver->ktp_photo_path ? Storage::disk('public')->url($driver->ktp_photo_path) : null,
-                'selfie_photo_url' => $driver->selfie_photo_path ? Storage::disk('public')->url($driver->selfie_photo_path) : null,
+                'ktp_photo_url' => $this->publicPhotoUrl($driver->ktp_photo_path),
+                'selfie_photo_url' => $this->publicPhotoUrl($driver->selfie_photo_path),
             ],
             'vehicles' => $driver->vehicles()->get(['id', 'name', 'is_active']),
             'partnerships' => $partnerships,
@@ -788,8 +788,8 @@ class DriverOnboardingController extends Controller
                     'wa_url' => $this->formatWaUrl($phone),
                     'nik' => $p->driver?->nik,
                     'kyc_status' => $p->driver?->kyc_status ?? 'PENDING',
-                    'ktp_photo_url' => $p->driver?->ktp_photo_path ? Storage::disk('public')->url($p->driver->ktp_photo_path) : null,
-                    'selfie_photo_url' => $p->driver?->selfie_photo_path ? Storage::disk('public')->url($p->driver->selfie_photo_path) : null,
+                    'ktp_photo_url' => $this->publicPhotoUrl($p->driver?->ktp_photo_path),
+                    'selfie_photo_url' => $this->publicPhotoUrl($p->driver?->selfie_photo_path),
                     'vehicle_name' => $vehicle,
                     'role' => $p->role,
                     'role_label' => $p->role === 'DRIVER_PICKUP' ? 'Supir Jemput (Lokal)' : 'Supir Pengantaran (Gudang / Konsumen)',
@@ -910,6 +910,128 @@ class DriverOnboardingController extends Controller
     }
 
     /**
+     * Halaman khusus verifikasi data pendaftar supir, foto KTP, dan foto selfie.
+     */
+    public function verificationIndex(Request $request)
+    {
+        $user = Auth::user();
+        if (! $user || ! $this->isExpeditionManager($user)) {
+            abort(403, 'Anda tidak memiliki hak akses ke halaman verifikasi supir.');
+        }
+
+        $isSuperAdmin = $this->isSuperAdmin($user);
+
+        if ($isSuperAdmin) {
+            $drivers = Driver::withoutGlobalScope('expedition')
+                ->with(['user', 'vehicles', 'partnerships.expedition'])
+                ->where(function ($q) {
+                    $q->whereNotNull('nik')
+                        ->orWhereNotNull('ktp_photo_path')
+                        ->orWhereNotNull('selfie_photo_path')
+                        ->orWhereNull('expedition_id')
+                        ->orWhereHas('partnerships');
+                })
+                ->orderByRaw("CASE WHEN kyc_status = 'PENDING' THEN 1 WHEN kyc_status = 'VERIFIED' THEN 2 WHEN kyc_status = 'REJECTED' THEN 3 ELSE 4 END")
+                ->orderByDesc('created_at')
+                ->get()
+                ->map(function (Driver $driver) {
+                    $phone = $driver->phone_number ?? $driver->user?->phone ?? '-';
+                    $role = $driver->user?->role ?? 'DRIVER_LINTAS';
+                    $partnerships = $driver->partnerships->map(fn ($p) => [
+                        'id' => $p->id,
+                        'expedition_id' => $p->expedition_id,
+                        'expedition_name' => $p->expedition?->name ?? 'Ekspedisi',
+                        'status' => $p->status,
+                        'partnered_at' => $p->partnered_at ? $p->partnered_at->format('d/m/Y H:i') : null,
+                    ])->values();
+
+                    $isIndependent = $driver->expedition_id === null && $partnerships->isEmpty();
+                    $primaryPartnership = $partnerships->first();
+
+                    return [
+                        'id' => $driver->id,
+                        'driver_id' => $driver->id,
+                        'partnership_id' => $primaryPartnership['id'] ?? null,
+                        'is_independent' => $isIndependent,
+                        'name' => $driver->name ?: ($driver->user?->name ?? 'Supir'),
+                        'phone' => $phone,
+                        'wa_url' => $this->formatWaUrl($phone),
+                        'nik' => $driver->nik,
+                        'kyc_status' => $driver->kyc_status ?? 'PENDING',
+                        'partnership_status' => $primaryPartnership['status'] ?? null,
+                        'effective_status' => $isIndependent
+                            ? ($driver->kyc_status ?? 'PENDING')
+                            : ($primaryPartnership['status'] ?? ($driver->kyc_status ?? 'PENDING')),
+                        'ktp_photo_url' => $this->publicPhotoUrl($driver->ktp_photo_path),
+                        'selfie_photo_url' => $this->publicPhotoUrl($driver->selfie_photo_path),
+                        'vehicle_name' => $driver->vehicle_name ?? 'Armada Standar',
+                        'vehicles' => $driver->vehicles->pluck('name')->values(),
+                        'role' => $role,
+                        'role_label' => $role === 'DRIVER_PICKUP' ? 'Supir Jemput (Lokal)' : 'Supir Pengantaran (Gudang / Konsumen)',
+                        'expedition_name' => $isIndependent
+                            ? 'Supir Independen (Agregator)'
+                            : ($primaryPartnership['expedition_name'] ?? 'Ekspedisi'),
+                        'partnerships' => $partnerships,
+                        'created_at' => $driver->created_at ? $driver->created_at->format('d/m/Y H:i') : '-',
+                        'created_at_human' => $driver->created_at ? $driver->created_at->diffForHumans() : '-',
+                    ];
+                })
+                ->values();
+        } else {
+            $drivers = DriverExpedition::where('expedition_id', $user->expedition_id)
+                ->with([
+                    'driver' => fn ($q) => $q->withoutGlobalScope('expedition')->with('vehicles'),
+                    'user',
+                    'expedition',
+                ])
+                ->orderByRaw("CASE WHEN status = 'PENDING' THEN 1 WHEN status = 'ACTIVE' THEN 2 WHEN status = 'INACTIVE' THEN 3 ELSE 4 END")
+                ->orderByDesc('created_at')
+                ->get()
+                ->map(function (DriverExpedition $p) {
+                    $driver = $p->driver;
+                    $phone = $driver?->phone_number ?? $p->user?->phone ?? '-';
+                    $role = $p->role ?: ($p->user?->role ?? 'DRIVER_LINTAS');
+
+                    return [
+                        'id' => $p->id,
+                        'driver_id' => $p->driver_id,
+                        'partnership_id' => $p->id,
+                        'is_independent' => false,
+                        'name' => $driver?->name ?? $p->user?->name ?? 'Supir Armada',
+                        'phone' => $phone,
+                        'wa_url' => $this->formatWaUrl($phone),
+                        'nik' => $driver?->nik,
+                        'kyc_status' => $driver?->kyc_status ?? 'PENDING',
+                        'partnership_status' => $p->status,
+                        'effective_status' => $p->status,
+                        'ktp_photo_url' => $this->publicPhotoUrl($driver?->ktp_photo_path),
+                        'selfie_photo_url' => $this->publicPhotoUrl($driver?->selfie_photo_path),
+                        'vehicle_name' => $driver?->vehicle_name ?? 'Armada Standar',
+                        'vehicles' => $driver ? $driver->vehicles->pluck('name')->values() : [],
+                        'role' => $role,
+                        'role_label' => $role === 'DRIVER_PICKUP' ? 'Supir Jemput (Lokal)' : 'Supir Pengantaran (Gudang / Konsumen)',
+                        'expedition_name' => $p->expedition?->name ?? 'Ekspedisi',
+                        'partnerships' => [[
+                            'id' => $p->id,
+                            'expedition_id' => $p->expedition_id,
+                            'expedition_name' => $p->expedition?->name ?? 'Ekspedisi',
+                            'status' => $p->status,
+                            'partnered_at' => $p->partnered_at ? $p->partnered_at->format('d/m/Y H:i') : null,
+                        ]],
+                        'created_at' => $p->created_at ? $p->created_at->format('d/m/Y H:i') : '-',
+                        'created_at_human' => $p->created_at ? $p->created_at->diffForHumans() : '-',
+                    ];
+                })
+                ->values();
+        }
+
+        return Inertia::render('DriverVerification', [
+            'drivers' => $drivers,
+            'isSuperAdmin' => $isSuperAdmin,
+        ]);
+    }
+
+    /**
      * Daftar supir independen (belum terafiliasi dengan ekspedisi manapun) khusus Super Admin.
      */
     public function getIndependentDrivers(Request $request)
@@ -942,8 +1064,8 @@ class DriverOnboardingController extends Controller
                     'wa_url' => $this->formatWaUrl($phone),
                     'nik' => $driver->nik,
                     'kyc_status' => $driver->kyc_status ?? 'PENDING',
-                    'ktp_photo_url' => $driver->ktp_photo_path ? Storage::disk('public')->url($driver->ktp_photo_path) : null,
-                    'selfie_photo_url' => $driver->selfie_photo_path ? Storage::disk('public')->url($driver->selfie_photo_path) : null,
+                    'ktp_photo_url' => $this->publicPhotoUrl($driver->ktp_photo_path),
+                    'selfie_photo_url' => $this->publicPhotoUrl($driver->selfie_photo_path),
                     'vehicle_name' => $driver->vehicle_name ?? 'Armada Standar',
                     'role' => $role,
                     'role_label' => $role === 'DRIVER_PICKUP' ? 'Supir Jemput (Lokal)' : 'Supir Pengantaran (Gudang / Konsumen)',
@@ -1352,5 +1474,14 @@ class DriverOnboardingController extends Controller
         }
 
         return "https://wa.me/{$cleanPhone}";
+    }
+
+    protected function publicPhotoUrl(?string $path): ?string
+    {
+        if (! $path) {
+            return null;
+        }
+
+        return '/storage/'.ltrim($path, '/');
     }
 }

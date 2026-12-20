@@ -71,6 +71,7 @@ class SyncController extends Controller
             } elseif ($action === 'selesaikan_antaran') {
                 $shipmentId = $data['id'] ?? null;
                 $filename = null;
+                $paymentProofPath = null;
 
                 if (! empty($data['fotoBase64'])) {
                     try {
@@ -82,13 +83,68 @@ class SyncController extends Controller
                     }
                 }
 
+                if (! empty($data['payment_proof_base64'])) {
+                    try {
+                        $proofImage = base64_decode(preg_replace('#^data:image/\w+;base64,#i', '', $data['payment_proof_base64']));
+                        $proofName = 'proof_'.$shipmentId.'_'.time().'.png';
+                        Storage::disk('public')->put('payment_proofs/'.$proofName, $proofImage);
+                        $paymentProofPath = 'payment_proofs/'.$proofName;
+                    } catch (\Exception $e) {
+                        Log::warning('Failed to save payment proof image: '.$e->getMessage());
+                    }
+                }
+
                 if ($shipmentId) {
                     $shipment = Shipment::find($shipmentId);
                     if ($shipment) {
-                        $shipment->update([
+                        $receiverLabel = ! empty($data['recipient_received_by'])
+                            ? trim((string) $data['recipient_received_by'])
+                            : $shipment->recipient_name;
+
+                        $updatePayload = [
                             'current_status' => 'Selesai',
-                            'payment_status' => $shipment->payment_type === 'COD' ? 'PAID' : $shipment->payment_status,
-                        ]);
+                            'received_by_name' => $receiverLabel,
+                            'delivered_at' => now(),
+                        ];
+
+                        if ($filename) {
+                            $updatePayload['pod_photo_path'] = 'pod/'.$filename;
+                        }
+
+                        $paymentLogNote = '';
+                        if ($shipment->payment_type === 'COD' && (float) $shipment->total_cod > 0) {
+                            $method = strtoupper((string) ($data['payment_method'] ?? 'CASH_DRIVER'));
+                            if (! in_array($method, ['CASH_DRIVER', 'TRANSFER_BOSS', 'TEMPO'], true)) {
+                                $method = 'CASH_DRIVER';
+                            }
+
+                            $updatePayload['payment_method'] = $method;
+                            if ($paymentProofPath) {
+                                $updatePayload['payment_proof_path'] = $paymentProofPath;
+                            }
+                            if (! empty($data['payment_note'])) {
+                                $updatePayload['payment_notes'] = trim((string) $data['payment_note']);
+                            }
+
+                            if ($method === 'CASH_DRIVER') {
+                                $updatePayload['payment_status'] = Shipment::PAYMENT_COLLECTED_BY_DRIVER;
+                                $updatePayload['driver_collected_at'] = now();
+                                $updatePayload['driver_collected_by'] = auth()->id();
+                                $paymentLogNote = ' Pembayaran COD diterima tunai oleh kurir (menunggu setoran ke Keuangan).';
+                            } elseif ($method === 'TRANSFER_BOSS') {
+                                $updatePayload['payment_status'] = Shipment::PAYMENT_PENDING_VERIFICATION;
+                                if ($shipment->freight_payer === Shipment::FREIGHT_PAYER_RECIPIENT) {
+                                    $updatePayload['freight_status'] = Shipment::FREIGHT_PENDING_VERIFICATION;
+                                }
+                                $paymentLogNote = ' Penerima memilih transfer ke rekening Bos/Ekspedisi (menunggu verifikasi mutasi Keuangan).';
+                            } else {
+                                $updatePayload['payment_status'] = Shipment::PAYMENT_UNPAID;
+                                $noteSuffix = ! empty($data['payment_note']) ? ' ('.$data['payment_note'].')' : '';
+                                $paymentLogNote = ' Pembayaran COD belum diterima / tempo'.$noteSuffix.'.';
+                            }
+                        }
+
+                        $shipment->update($updatePayload);
 
                         // Update seluruh koli shipment ini menjadi TERKIRIM
                         $shipment->kolis()->update([
@@ -98,7 +154,7 @@ class SyncController extends Controller
                         $this->trackingService->logStatus(
                             $shipmentId,
                             'Selesai',
-                            'Barang telah diterima oleh penerima ('.$shipment->recipient_name.').'
+                            'Barang telah diterima oleh '.$receiverLabel.'.'.$paymentLogNote
                         );
 
                         try {

@@ -371,7 +371,20 @@ onUnmounted(() => {
                     </p>
                 </div>
                 
-                <div class="flex items-center gap-2">
+                <div class="flex items-center gap-2 flex-wrap">
+                    <Link
+                        :href="route('drivers.verification')"
+                        class="px-4 py-2 bg-amber-50 text-amber-900 border border-amber-200 text-sm font-bold rounded-xl hover:bg-amber-100 transition flex items-center gap-1.5"
+                    >
+                        <i class="ri-shield-user-line text-base text-amber-600"></i>
+                        <span>Verifikasi Supir</span>
+                        <span
+                            v-if="($page.props.auth?.pending_driver_verifications_count || 0) > 0"
+                            class="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-black"
+                        >
+                            {{ $page.props.auth.pending_driver_verifications_count }}
+                        </span>
+                    </Link>
                     <Link 
                         :href="route('expeditions.index')"
                         class="px-4 py-2 bg-primary text-white text-sm font-bold rounded-xl shadow-md shadow-primary/20 hover:bg-primary/90 transition flex items-center gap-1.5"
@@ -386,6 +399,33 @@ onUnmounted(() => {
                     </Link>
                 </div>
             </div>
+
+            <!-- Banner Notifikasi Pendaftar Supir Baru Menunggu Verifikasi -->
+            <Link
+                v-if="($page.props.auth?.pending_driver_verifications_count || 0) > 0"
+                :href="route('drivers.verification')"
+                class="block bg-amber-50 hover:bg-amber-100/80 border border-amber-300 rounded-2xl p-4 sm:p-5 transition shadow-sm"
+            >
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div class="flex items-start sm:items-center gap-3">
+                        <div class="w-11 h-11 rounded-xl bg-amber-500 text-white flex items-center justify-center text-xl shrink-0">
+                            <i class="ri-shield-user-fill"></i>
+                        </div>
+                        <div>
+                            <h3 class="text-sm sm:text-base font-extrabold text-amber-950">
+                                {{ $page.props.auth.pending_driver_verifications_count }} Pendaftar Supir Baru Menunggu Verifikasi
+                            </h3>
+                            <p class="text-xs text-amber-800 mt-0.5">
+                                Klik di sini untuk memeriksa data pendaftar, NIK, armada, foto diri (selfie), dan foto KTP.
+                            </p>
+                        </div>
+                    </div>
+                    <span class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 text-white text-xs font-bold shrink-0 self-start sm:self-center">
+                        <span>Periksa &amp; Verifikasi</span>
+                        <i class="ri-arrow-right-line"></i>
+                    </span>
+                </div>
+            </Link>
 
             <!-- Kartu Metrik Utama (Platform KPIs) -->
             <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -438,7 +478,10 @@ onUnmounted(() => {
                 </div>
 
                 <!-- 4. Supir Aktif Beroperasi -->
-                <div class="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex items-center gap-4 hover:shadow-md transition">
+                <Link
+                    :href="route('drivers.verification')"
+                    class="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex items-center gap-4 hover:shadow-md hover:border-amber-200 transition"
+                >
                     <div class="w-12 h-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center text-2xl shrink-0">
                         <i class="ri-steering-2-line"></i>
                     </div>
@@ -448,10 +491,10 @@ onUnmounted(() => {
                             {{ liveSuperStats?.active_drivers || 0 }}
                         </h3>
                         <span class="text-[11px] text-amber-700 font-semibold mt-0.5 block">
-                            Armada Pickup & Lintas
+                            Lihat &amp; Verifikasi Supir →
                         </span>
                     </div>
-                </div>
+                </Link>
             </div>
 
             <!-- Grid 2 Kolom: Kinerja Ekspedisi & Grafik Pengiriman -->

@@ -2,6 +2,8 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\Driver;
+use App\Models\DriverExpedition;
 use App\Models\Expedition;
 use App\Models\Manifest;
 use App\Models\Setting;
@@ -83,11 +85,31 @@ class HandleInertiaRequests extends Middleware
         } catch (\Exception $e) {
         }
 
+        $pendingDriverVerificationsCount = 0;
+        try {
+            $authUser = $request->user();
+            if ($authUser && ! in_array($authUser->role, ['DRIVER_PICKUP', 'DRIVER_LINTAS', 'GUDANG', 'KEUANGAN'], true)) {
+                if ($authUser->expedition_id === null && in_array($authUser->role, ['ADMIN', 'SUPER_ADMIN', 'OWNER'], true)) {
+                    $pendingDriverVerificationsCount = Driver::withoutGlobalScope('expedition')
+                        ->whereNull('expedition_id')
+                        ->whereDoesntHave('partnerships')
+                        ->where('kyc_status', 'PENDING')
+                        ->count();
+                } elseif ($authUser->expedition_id !== null) {
+                    $pendingDriverVerificationsCount = DriverExpedition::where('expedition_id', $authUser->expedition_id)
+                        ->where('status', 'PENDING')
+                        ->count();
+                }
+            }
+        } catch (\Throwable) {
+        }
+
         return [
             ...parent::share($request),
             'auth' => [
                 'user' => $request->user() ? $request->user()->load('expedition') : null,
                 'is_super_admin' => $request->user() ? ($request->user()->expedition_id === null) : false,
+                'pending_driver_verifications_count' => $pendingDriverVerificationsCount,
             ],
             'app' => [
                 'name' => $appName,

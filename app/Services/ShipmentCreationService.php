@@ -35,7 +35,23 @@ class ShipmentCreationService
             $paymentType = $validated['payment_type'];
             $freightFee = (float) $validated['freight_fee'];
             $goodsValue = $paymentType === 'PREPAID' ? 0.0 : (float) ($validated['goods_value'] ?? 0);
-            $totalCod = $paymentType === 'COD' ? ($goodsValue + $freightFee) : 0.0;
+            $freightPayer = $paymentType === 'PREPAID'
+                ? Shipment::FREIGHT_PAYER_SENDER
+                : (($validated['freight_payer'] ?? Shipment::FREIGHT_PAYER_SENDER) === Shipment::FREIGHT_PAYER_RECIPIENT
+                    ? Shipment::FREIGHT_PAYER_RECIPIENT
+                    : Shipment::FREIGHT_PAYER_SENDER);
+
+            $totalCod = $paymentType === 'COD'
+                ? ($freightPayer === Shipment::FREIGHT_PAYER_RECIPIENT ? ($goodsValue + $freightFee) : $goodsValue)
+                : 0.0;
+
+            $paymentStatus = ($paymentType === 'COD' && $totalCod > 0)
+                ? Shipment::PAYMENT_UNPAID
+                : Shipment::PAYMENT_NOT_APPLICABLE;
+
+            $disbursementStatus = $goodsValue > 0
+                ? Shipment::DISBURSEMENT_UNPAID_TO_SENDER
+                : Shipment::DISBURSEMENT_NOT_APPLICABLE;
 
             $isPickup = ($validated['metode_pickup'] ?? 'PICKUP') === 'PICKUP';
             $pickupType = $isPickup ? 'Minta Dijemput Armada' : 'Diantar Pengirim';
@@ -53,10 +69,13 @@ class ShipmentCreationService
                 'destination_district' => $this->normalizeRegion($validated['destination_district'] ?? null, 'Kecamatan'),
                 'destination_village' => $validated['destination_village'] ?? null,
                 'payment_type' => $paymentType,
+                'freight_payer' => $freightPayer,
                 'goods_value' => $goodsValue,
                 'freight_fee' => $freightFee,
                 'total_cod' => $totalCod,
-                'payment_status' => 'UNPAID',
+                'payment_status' => $paymentStatus,
+                'freight_status' => Shipment::FREIGHT_UNPAID,
+                'disbursement_status' => $disbursementStatus,
                 'current_status' => 'MENUNGGU_BARANG',
                 'pickup_type' => $pickupType,
                 'current_warehouse_id' => $actor?->warehouse_id,

@@ -47,7 +47,7 @@ class UserController extends Controller
             'email' => 'required|string|email|max:255|unique:users',
             'phone' => 'nullable|string|max:20',
             'password' => ['required', Rules\Password::defaults()],
-            'role' => 'required|string|in:SUPER_ADMIN,ADMIN,DRIVER_PICKUP,DRIVER_LINTAS,GUDANG',
+            'role' => 'required|string|in:SUPER_ADMIN,ADMIN,KEUANGAN,DRIVER_PICKUP,DRIVER_LINTAS,GUDANG',
             'expedition_id' => 'nullable|exists:expeditions,id',
             'warehouse_id' => 'nullable|exists:warehouses,id',
         ]);
@@ -95,7 +95,7 @@ class UserController extends Controller
             'email' => 'required|string|email|max:255|unique:users,email,'.$user->id,
             'phone' => 'nullable|string|max:20',
             'password' => ['nullable', Rules\Password::defaults()],
-            'role' => 'required|string|in:SUPER_ADMIN,ADMIN,DRIVER_PICKUP,DRIVER_LINTAS,GUDANG',
+            'role' => 'required|string|in:SUPER_ADMIN,ADMIN,KEUANGAN,DRIVER_PICKUP,DRIVER_LINTAS,GUDANG',
             'expedition_id' => 'nullable|exists:expeditions,id',
             'warehouse_id' => 'nullable|exists:warehouses,id',
         ]);

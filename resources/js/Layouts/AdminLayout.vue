@@ -197,14 +197,14 @@ const setupGlobalEcho = () => {
     globalEchoChannels.push(expChannel);
 
     const handlePartnershipRequest = (e) => {
+        router.reload({ only: ['auth'], preserveScroll: true });
         addLiveToast({
             type: 'partnership',
             title: 'Permohonan Kemitraan Baru',
             message: `${e.driverName || 'Supir'} (${e.vehicleName || 'Armada'}) baru saja mengajukan kemitraan.`,
             actionLabel: 'Tinjau',
             action: () => {
-                handshakeModalInitialTab.value = 'drivers';
-                isHandshakeModalOpen.value = true;
+                router.visit(route('drivers.verification'));
             },
         });
     };
@@ -213,14 +213,14 @@ const setupGlobalEcho = () => {
 
     if (!userExpeditionId) {
         const handleIndependentDriverRegistered = (e) => {
+            router.reload({ only: ['auth'], preserveScroll: true });
             addLiveToast({
                 type: 'partnership',
                 title: 'Verifikasi Supir Independen Baru',
                 message: `${e.driverName || 'Supir'} (${e.vehicleName || 'Armada'}) mendaftar mandiri tanpa ekspedisi.`,
                 actionLabel: 'Verifikasi',
                 action: () => {
-                    handshakeModalInitialTab.value = 'independent';
-                    isHandshakeModalOpen.value = true;
+                    router.visit(route('drivers.verification'));
                 },
             });
         };
@@ -291,6 +291,7 @@ const isDragging = ref(false);
 const isSuperAdmin = computed(() => page.props.auth?.is_super_admin);
 const userRole = computed(() => page.props.auth?.user?.role);
 const isGudang = computed(() => userRole.value === 'GUDANG');
+const isKeuangan = computed(() => userRole.value === 'KEUANGAN');
 const isDriverPickup = computed(() => userRole.value === 'DRIVER_PICKUP');
 const isDriverLintas = computed(() => userRole.value === 'DRIVER_LINTAS');
 const isDriver = computed(() => isDriverPickup.value || isDriverLintas.value);
@@ -303,13 +304,16 @@ const pages = computed(() => {
     if (isGudang.value) {
         return ['inbound', 'manifest', 'dokumentasi'];
     }
+    if (isKeuangan.value) {
+        return ['dashboard', 'finance.index', 'dokumentasi'];
+    }
     if (isDriverPickup.value) {
         return ['pickup', 'lokasi-supir'];
     }
     if (isDriverLintas.value) {
         return ['manifest', 'lokasi-supir'];
     }
-    return ['dashboard', 'lokasi-supir', 'buat-resi', 'pickup', 'inbound', 'manifest', 'dokumentasi', 'settings.index'];
+    return ['dashboard', 'lokasi-supir', 'buat-resi', 'pickup', 'inbound', 'manifest', 'finance.index', 'dokumentasi', 'settings.index'];
 });
 
 const handleTouchStart = (e) => {
@@ -635,6 +639,24 @@ const transitionProps = computed(() => {
                         <span class="whitespace-nowrap transition-all duration-300" :class="isCollapsed ? 'opacity-0 w-0 hidden' : 'opacity-100 w-auto'">Kelola Ekspedisi</span>
                     </Link>
 
+                    <Link
+                        :href="route('drivers.verification')"
+                        :title="isCollapsed ? 'Verifikasi Supir' : ''"
+                        class="flex items-center justify-between gap-2 px-3 py-3 rounded-lg font-medium transition"
+                        :class="route().current('drivers.verification') ? 'bg-primary text-white shadow-md shadow-primary/20 pointer-events-none' : 'text-gray-600 hover:bg-primary/10 hover:text-primary'"
+                    >
+                        <div class="flex items-center gap-3 min-w-0">
+                            <i class="ri-shield-user-line text-lg shrink-0"></i>
+                            <span class="whitespace-nowrap transition-all duration-300" :class="isCollapsed ? 'opacity-0 w-0 hidden' : 'opacity-100 w-auto'">Verifikasi Supir</span>
+                        </div>
+                        <span
+                            v-if="!isCollapsed && ($page.props.auth?.pending_driver_verifications_count || 0) > 0"
+                            class="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-500 text-white shrink-0"
+                        >
+                            {{ $page.props.auth.pending_driver_verifications_count }}
+                        </span>
+                    </Link>
+
                     <Link 
                         :href="route('settings.index')" 
                         :title="isCollapsed ? 'Pengaturan' : ''"
@@ -681,6 +703,29 @@ const transitionProps = computed(() => {
                     <Link 
                         :href="route('dokumentasi')" 
                         :title="isCollapsed ? 'Dokumentasi' : ''"
+                        class="flex items-center gap-3 px-3 py-3 rounded-lg font-medium transition"
+                        :class="route().current('dokumentasi') ? 'bg-primary text-white shadow-md shadow-primary/20 pointer-events-none' : 'text-gray-600 hover:bg-primary/10 hover:text-primary'"
+                    >
+                        <i class="ri-book-3-line text-lg shrink-0"></i>
+                        <span class="whitespace-nowrap transition-all duration-300" :class="isCollapsed ? 'opacity-0 w-0 hidden' : 'opacity-100 w-auto'">Panduan & SOP</span>
+                    </Link>
+                </template>
+
+                <!-- KHUSUS STAFF KEUANGAN -->
+                <template v-else-if="isKeuangan">
+                    <Link 
+                        :href="route('finance.index')" 
+                        :title="isCollapsed ? 'Keuangan' : ''"
+                        class="flex items-center gap-3 px-3 py-3 rounded-lg font-medium transition"
+                        :class="route().current('finance.*') ? 'bg-primary text-white shadow-md shadow-primary/20 pointer-events-none' : 'text-gray-600 hover:bg-primary/10 hover:text-primary'"
+                    >
+                        <i class="ri-wallet-3-fill text-lg shrink-0"></i>
+                        <span class="whitespace-nowrap transition-all duration-300" :class="isCollapsed ? 'opacity-0 w-0 hidden' : 'opacity-100 w-auto'">Keuangan</span>
+                    </Link>
+
+                    <Link 
+                        :href="route('dokumentasi')" 
+                        :title="isCollapsed ? 'Panduan & SOP' : ''"
                         class="flex items-center gap-3 px-3 py-3 rounded-lg font-medium transition"
                         :class="route().current('dokumentasi') ? 'bg-primary text-white shadow-md shadow-primary/20 pointer-events-none' : 'text-gray-600 hover:bg-primary/10 hover:text-primary'"
                     >
@@ -783,6 +828,34 @@ const transitionProps = computed(() => {
                     >
                         <i class="ri-truck-fill text-lg shrink-0"></i>
                         <span class="whitespace-nowrap transition-all duration-300" :class="isCollapsed ? 'opacity-0 w-0 hidden' : 'opacity-100 w-auto'">Pengiriman</span>
+                    </Link>
+
+                    <Link 
+                        :href="route('finance.index')" 
+                        :title="isCollapsed ? 'Keuangan' : ''"
+                        class="flex items-center gap-3 px-3 py-3 rounded-lg font-medium transition"
+                        :class="route().current('finance.*') ? 'bg-primary text-white shadow-md shadow-primary/20 pointer-events-none' : 'text-gray-600 hover:bg-primary/10 hover:text-primary'"
+                    >
+                        <i class="ri-wallet-3-fill text-lg shrink-0"></i>
+                        <span class="whitespace-nowrap transition-all duration-300" :class="isCollapsed ? 'opacity-0 w-0 hidden' : 'opacity-100 w-auto'">Keuangan</span>
+                    </Link>
+
+                    <Link
+                        :href="route('drivers.verification')"
+                        :title="isCollapsed ? 'Verifikasi Supir' : ''"
+                        class="flex items-center justify-between gap-2 px-3 py-3 rounded-lg font-medium transition"
+                        :class="route().current('drivers.verification') ? 'bg-primary text-white shadow-md shadow-primary/20 pointer-events-none' : 'text-gray-600 hover:bg-primary/10 hover:text-primary'"
+                    >
+                        <div class="flex items-center gap-3 min-w-0">
+                            <i class="ri-shield-user-line text-lg shrink-0"></i>
+                            <span class="whitespace-nowrap transition-all duration-300" :class="isCollapsed ? 'opacity-0 w-0 hidden' : 'opacity-100 w-auto'">Verifikasi Supir</span>
+                        </div>
+                        <span
+                            v-if="!isCollapsed && ($page.props.auth?.pending_driver_verifications_count || 0) > 0"
+                            class="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-500 text-white shrink-0"
+                        >
+                            {{ $page.props.auth.pending_driver_verifications_count }}
+                        </span>
                     </Link>
 
                     <Link 
@@ -1058,6 +1131,34 @@ const transitionProps = computed(() => {
                     </button>
                 </template>
 
+                <!-- KHUSUS STAFF KEUANGAN DI MOBILE -->
+                <template v-else-if="isKeuangan">
+                    <Link 
+                        :href="route('dashboard')" 
+                        class="flex flex-col items-center justify-center w-full h-full transition-all duration-200 relative py-1"
+                        :class="route().current('dashboard') ? 'text-primary font-bold' : 'text-gray-400 hover:text-gray-600'"
+                    >
+                        <i class="ri-dashboard-fill text-[22px]"></i>
+                        <span class="text-[10px] tracking-tight leading-none mt-1">Ringkasan</span>
+                    </Link>
+                    <Link 
+                        :href="route('finance.index')" 
+                        class="flex flex-col items-center justify-center w-full h-full transition-all duration-200 relative py-1"
+                        :class="route().current('finance.*') ? 'text-primary font-bold' : 'text-gray-400 hover:text-gray-600'"
+                    >
+                        <i class="ri-wallet-3-fill text-[22px]"></i>
+                        <span class="text-[10px] tracking-tight leading-none mt-1">Keuangan</span>
+                    </Link>
+                    <button 
+                        @click="showMobileMenu = true"
+                        class="flex flex-col items-center justify-center w-full h-full transition-all duration-200 relative py-1"
+                        :class="showMobileMenu ? 'text-primary font-bold' : 'text-gray-400 hover:text-gray-600'"
+                    >
+                        <i class="ri-menu-4-line text-[22px]"></i>
+                        <span class="text-[10px] tracking-tight leading-none mt-1">Lainnya</span>
+                    </button>
+                </template>
+
                 <!-- KHUSUS SUPIR PICKUP DI MOBILE -->
                 <template v-else-if="isDriverPickup">
                     <a 
@@ -1226,6 +1327,17 @@ const transitionProps = computed(() => {
                     
                     <div class="space-y-2">
                         <Link 
+                            v-if="!isDriver && !isGudang"
+                            :href="route('finance.index')" 
+                            class="w-full flex items-center gap-3 p-4 rounded-xl transition font-medium"
+                            :class="route().current('finance.*') ? 'bg-primary/10 text-primary border border-primary/20' : 'bg-gray-50 text-gray-700 hover:bg-gray-100'"
+                            @click="showMobileMenu = false"
+                        >
+                            <i class="ri-wallet-3-fill text-xl"></i>
+                            Keuangan & Tagihan
+                        </Link>
+
+                        <Link 
                             :href="route('dokumentasi')" 
                             class="w-full flex items-center gap-3 p-4 rounded-xl transition font-medium"
                             :class="route().current('dokumentasi') ? 'bg-primary/10 text-primary border border-primary/20' : 'bg-gray-50 text-gray-700 hover:bg-gray-100'"
@@ -1254,6 +1366,25 @@ const transitionProps = computed(() => {
                         >
                             <i class="ri-community-line text-xl"></i>
                             Ekspedisi (Agregator)
+                        </Link>
+
+                        <Link
+                            v-if="!isDriver && !isGudang"
+                            :href="route('drivers.verification')"
+                            class="w-full flex items-center justify-between p-4 rounded-xl transition font-medium"
+                            :class="route().current('drivers.verification') ? 'bg-primary/10 text-primary border border-primary/20' : 'bg-amber-50/70 text-amber-900 hover:bg-amber-100/70 border border-amber-200'"
+                            @click="showMobileMenu = false"
+                        >
+                            <div class="flex items-center gap-3">
+                                <i class="ri-shield-user-line text-xl text-amber-600"></i>
+                                <span>Verifikasi Pendaftar Supir</span>
+                            </div>
+                            <span
+                                v-if="($page.props.auth?.pending_driver_verifications_count || 0) > 0"
+                                class="px-2 py-0.5 rounded-full text-xs font-black bg-amber-500 text-white"
+                            >
+                                {{ $page.props.auth.pending_driver_verifications_count }}
+                            </span>
                         </Link>
 
                         <button

@@ -288,6 +288,7 @@ const form = useForm({
     destination_village: '',
     recipient_address: '',
     payment_type: 'COD',
+    freight_payer: 'SENDER',
     goods_value: '',
     freight_fee: '',
     
@@ -304,6 +305,7 @@ const totalKoliKeseluruhan = computed(() => {
 watch(() => form.payment_type, (newType) => {
     if (newType === 'PREPAID') {
         form.goods_value = '0';
+        form.freight_payer = 'SENDER';
     } else {
         if (form.goods_value === '0') {
             form.goods_value = '';
@@ -491,7 +493,10 @@ const newSenderForm = useForm({
     city: '',
     district: '',
     village: '',
-    maps_url: ''
+    maps_url: '',
+    bank_name: '',
+    bank_account_number: '',
+    bank_account_name: ''
 });
 
 // ID Jawa Tengah = '33', ID Jepara = '3320'
@@ -1071,10 +1076,13 @@ const financeSummary = computed(() => {
     if (!form.freight_fee) return null;
     const freightNum = Number(String(form.freight_fee).replace(/[^0-9]/g, '')) || 0;
     const goodsNum = form.payment_type === 'PREPAID' ? 0 : (Number(String(form.goods_value || 0).replace(/[^0-9]/g, '')) || 0);
-    const totalCodFormatted = new Intl.NumberFormat('id-ID').format(goodsNum + freightNum);
+    const totalCodNum = form.payment_type === 'COD'
+        ? (form.freight_payer === 'RECIPIENT' ? (goodsNum + freightNum) : goodsNum)
+        : 0;
+    const totalCodFormatted = new Intl.NumberFormat('id-ID').format(totalCodNum);
     return {
-        type: form.payment_type === 'PREPAID' ? 'Lunas (Prepaid)' : `COD Total Rp ${totalCodFormatted}`,
-        ongkir: `Ongkir Rp ${form.freight_fee}`
+        type: form.payment_type === 'PREPAID' ? 'Non-COD (Tanpa Tagihan Penerima)' : `COD Tagih Penerima Rp ${totalCodFormatted}`,
+        ongkir: `Ongkir Rp ${form.freight_fee} (${form.freight_payer === 'RECIPIENT' ? 'Ditanggung Penerima' : 'Urusan Pengirim'})`
     };
 });
 
@@ -1744,12 +1752,12 @@ const processRecipientWithAi = async () => {
                                 <div>
                                     <label class="block text-sm font-medium text-gray-700 mb-1">Tipe Pembayaran</label>
                                     <select v-model="form.payment_type" class="w-full bg-gray-50 border border-gray-200 text-gray-800 rounded-xl px-4 py-3 focus:bg-white focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-all">
-                                        <option value="COD">COD (Ditagih Supir)</option>
-                                        <option value="PREPAID">LUNAS (Prepaid)</option>
+                                        <option value="COD">COD (Tagihan dari Pengirim)</option>
+                                        <option value="PREPAID">Non-COD (Tanpa Tagihan Barang)</option>
                                     </select>
                                 </div>
                                 <div v-if="form.payment_type !== 'PREPAID'">
-                                    <label class="block text-sm font-medium text-gray-700 mb-1">Tagihan (Rp) <span class="text-red-500">*</span></label>
+                                    <label class="block text-sm font-medium text-gray-700 mb-1">Tagihan Pengirim (Rp) <span class="text-red-500">*</span></label>
                                     <input autocomplete='off' type="text" v-model="form.goods_value" @input="formatRupiahInput('goods_value')" placeholder="2.000.000" class="w-full bg-gray-50 border border-gray-200 text-gray-800 rounded-xl px-4 py-3 focus:bg-white focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-all">
                                 </div>
                                 <div>
@@ -1757,13 +1765,44 @@ const processRecipientWithAi = async () => {
                                     <input autocomplete='off' type="text" v-model="form.freight_fee" @input="formatRupiahInput('freight_fee')" placeholder="500.000" class="w-full bg-gray-50 border border-gray-200 text-gray-800 rounded-xl px-4 py-3 font-bold text-dark focus:bg-white focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-all">
                                 </div>
                             </div>
+                            <div v-if="form.payment_type === 'COD'" class="px-5 md:px-6 pb-5 pt-0">
+                                <label class="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">Penanggung Ongkos Kirim</label>
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <button
+                                        type="button"
+                                        @click="form.freight_payer = 'SENDER'"
+                                        class="text-left p-3 rounded-xl border-2 transition-all"
+                                        :class="form.freight_payer === 'SENDER' ? 'border-primary bg-primary/5' : 'border-gray-200 bg-gray-50/50 hover:border-gray-300'"
+                                    >
+                                        <div class="flex items-center justify-between">
+                                            <span class="font-bold text-sm text-gray-800">Ditanggung Pengirim (Default)</span>
+                                            <i v-if="form.freight_payer === 'SENDER'" class="ri-checkbox-circle-fill text-primary text-lg"></i>
+                                        </div>
+                                        <p class="text-[11px] text-gray-500 mt-0.5">Kurir hanya menagih nominal Tagihan ke penerima. Ongkir urusan ekspedisi & pengirim (bisa dipotong saat pencairan).</p>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        @click="form.freight_payer = 'RECIPIENT'"
+                                        class="text-left p-3 rounded-xl border-2 transition-all"
+                                        :class="form.freight_payer === 'RECIPIENT' ? 'border-primary bg-primary/5' : 'border-gray-200 bg-gray-50/50 hover:border-gray-300'"
+                                    >
+                                        <div class="flex items-center justify-between">
+                                            <span class="font-bold text-sm text-gray-800">Ditanggung Penerima (Ikut COD)</span>
+                                            <i v-if="form.freight_payer === 'RECIPIENT'" class="ri-checkbox-circle-fill text-primary text-lg"></i>
+                                        </div>
+                                        <p class="text-[11px] text-gray-500 mt-0.5">Kurir menagih Tagihan Pengirim + Ongkos Kirim sekaligus ke penerima.</p>
+                                    </button>
+                                </div>
+                            </div>
                         </div>
 
                         <!-- Ringkasan Total Tagihan COD -->
-                        <div v-if="form.payment_type === 'COD' && form.freight_fee" class="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl flex items-center justify-between">
+                        <div v-if="form.payment_type === 'COD' && form.freight_fee" class="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl flex items-center justify-between gap-4">
                             <div>
-                                <p class="text-xs font-bold text-emerald-900">Total Tagihan COD (Ditagih ke Penerima)</p>
-                                <p class="text-[11px] text-emerald-700">Tagihan Barang + Ongkos Kirim</p>
+                                <p class="text-xs font-bold text-emerald-900">Nominal Ditagih Kurir ke Penerima</p>
+                                <p class="text-[11px] text-emerald-700">
+                                    {{ form.freight_payer === 'RECIPIENT' ? 'Tagihan Pengirim + Ongkos Kirim' : 'Hanya Tagihan Pengirim (Ongkir ditagih/dipotong ke Pengirim)' }}
+                                </p>
                             </div>
                             <div class="text-right font-mono font-black text-lg text-emerald-800">
                                 {{ financeSummary?.type }}
@@ -1927,6 +1966,15 @@ const processRecipientWithAi = async () => {
                             <div>
                                 <label class="block text-xs font-medium text-gray-500 mb-1">Link Google Maps (Opsional)</label>
                                 <input type="url" v-model="newSenderForm.maps_url" placeholder="https://maps.app.goo.gl/..." class="w-full border border-gray-200 bg-gray-50 rounded-lg px-3 py-2 outline-none focus:bg-white focus:ring-2 focus:ring-primary/30 text-sm">
+                            </div>
+
+                            <div class="mt-3 pt-3 border-t border-gray-100">
+                                <p class="text-xs font-bold text-gray-600 mb-2">Rekening Pencairan Tagihan (Opsional)</p>
+                                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                    <input type="text" v-model="newSenderForm.bank_name" placeholder="Nama Bank (BCA/BRI)" class="w-full border border-gray-200 bg-gray-50 rounded-lg px-3 py-2 outline-none focus:bg-white focus:ring-2 focus:ring-primary/30 text-sm">
+                                    <input type="text" v-model="newSenderForm.bank_account_number" placeholder="No. Rekening" class="w-full border border-gray-200 bg-gray-50 rounded-lg px-3 py-2 outline-none focus:bg-white focus:ring-2 focus:ring-primary/30 text-sm">
+                                    <input type="text" v-model="newSenderForm.bank_account_name" placeholder="Atas Nama" class="w-full border border-gray-200 bg-gray-50 rounded-lg px-3 py-2 outline-none focus:bg-white focus:ring-2 focus:ring-primary/30 text-sm">
+                                </div>
                             </div>
                         </div>
                     </div>

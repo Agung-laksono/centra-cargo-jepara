@@ -2,10 +2,22 @@
 
 namespace App\Models;
 
+use App\Traits\BelongsToExpedition;
 use Illuminate\Database\Eloquent\Model;
 
 class Sender extends Model
 {
-    use \App\Traits\BelongsToExpedition;
+    use BelongsToExpedition;
+
     protected $guarded = [];
+
+    public function shipments()
+    {
+        return $this->hasMany(Shipment::class);
+    }
+
+    public function disbursements()
+    {
+        return $this->hasMany(SenderDisbursement::class)->orderByDesc('disbursed_at');
+    }
 }

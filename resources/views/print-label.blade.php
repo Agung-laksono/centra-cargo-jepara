@@ -276,7 +276,7 @@
             <!-- Footer / Payment Section -->
             @php
                 $codAmount = $shipment->payment_type === 'COD'
-                    ? ($shipment->total_cod > 0 ? $shipment->total_cod : ($shipment->goods_value + $shipment->freight_fee))
+                    ? (float) $shipment->total_cod
                     : 0;
             @endphp
             <div class="footer-section">

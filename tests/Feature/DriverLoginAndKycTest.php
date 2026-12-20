@@ -369,4 +369,91 @@ class DriverLoginAndKycTest extends TestCase
             ->postJson('/api/driver/claim-manifest', ['token' => $manifest->magic_link_token])
             ->assertOk();
     }
+
+    public function test_super_admin_and_expedition_admin_can_view_driver_verification_page_with_photos_and_counts(): void
+    {
+        Storage::fake('public');
+
+        $expedition = Expedition::create([
+            'name' => 'Ekspedisi Verif Test',
+            'domain_slug' => 'verif-test',
+            'partnership_token' => 'EXP-VERIF1',
+            'is_active' => true,
+        ]);
+
+        // Independent driver (no token)
+        $this->post('/register-driver', [
+            'name' => 'Supir Independen Foto',
+            'phone' => '085200110011',
+            'nik' => '3320010101950001',
+            'ktp_photo' => UploadedFile::fake()->image('ktp-ind.jpg', 800, 500),
+            'selfie_photo' => UploadedFile::fake()->image('selfie-ind.jpg', 600, 800),
+            'vehicle_name' => 'Canter K 1010 AA',
+            'role' => 'DRIVER_LINTAS',
+            'password' => 'secret123',
+            'password_confirmation' => 'secret123',
+        ])->assertRedirect('/supir/lintas');
+
+        $independentUser = auth()->user();
+
+        // Driver cannot access /verifikasi-supir
+        $this->actingAs($independentUser)
+            ->get('/verifikasi-supir')
+            ->assertForbidden();
+
+        auth()->logout();
+
+        // Partner driver (with token)
+        $this->post('/register-driver', [
+            'name' => 'Supir Mitra Foto',
+            'phone' => '085200220022',
+            'nik' => '3320010202960002',
+            'ktp_photo' => UploadedFile::fake()->image('ktp-prt.jpg', 800, 500),
+            'selfie_photo' => UploadedFile::fake()->image('selfie-prt.jpg', 600, 800),
+            'vehicle_name' => 'Grandmax K 2020 BB',
+            'role' => 'DRIVER_PICKUP',
+            'password' => 'secret123',
+            'password_confirmation' => 'secret123',
+            'pairing_token' => 'EXP-VERIF1',
+        ])->assertRedirect('/supir/pickup');
+
+        auth()->logout();
+
+        // Super Admin sees both drivers, photos, and pending independent count
+        $superAdmin = User::factory()->create([
+            'role' => 'ADMIN',
+            'expedition_id' => null,
+        ]);
+
+        $this->actingAs($superAdmin)
+            ->get('/verifikasi-supir')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('DriverVerification')
+                ->where('isSuperAdmin', true)
+                ->where('auth.pending_driver_verifications_count', 1)
+                ->has('drivers', 2)
+                ->where('drivers.0.ktp_photo_url', fn ($url) => str_starts_with($url, '/storage/driver-kyc/ktp/'))
+                ->where('drivers.0.selfie_photo_url', fn ($url) => str_starts_with($url, '/storage/driver-kyc/selfie/'))
+            );
+
+        // Expedition Admin only sees partner driver for their expedition
+        $expeditionAdmin = User::factory()->create([
+            'role' => 'ADMIN',
+            'expedition_id' => $expedition->id,
+        ]);
+
+        $this->actingAs($expeditionAdmin)
+            ->get('/verifikasi-supir')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('DriverVerification')
+                ->where('isSuperAdmin', false)
+                ->where('auth.pending_driver_verifications_count', 1)
+                ->has('drivers', 1)
+                ->where('drivers.0.name', 'Supir Mitra Foto')
+                ->where('drivers.0.ktp_photo_url', fn ($url) => str_starts_with($url, '/storage/driver-kyc/ktp/'))
+                ->where('drivers.0.selfie_photo_url', fn ($url) => str_starts_with($url, '/storage/driver-kyc/selfie/'))
+            );
+    }
 }

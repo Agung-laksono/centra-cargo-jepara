@@ -6,6 +6,7 @@ use App\Http\Controllers\BackupController;
 use App\Http\Controllers\BiometricAuthController;
 use App\Http\Controllers\DriverOnboardingController;
 use App\Http\Controllers\ExpeditionController;
+use App\Http\Controllers\FinanceController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\PushTokenController;
 use App\Http\Controllers\SenderController;
@@ -92,6 +93,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/api/expedition/partner-requests/{id}/status', [DriverOnboardingController::class, 'updatePartnerStatus'])->name('expedition.partner.update_status');
     Route::get('/api/super-admin/independent-drivers', [DriverOnboardingController::class, 'getIndependentDrivers'])->name('super_admin.independent_drivers.index');
     Route::post('/api/super-admin/independent-drivers/{driverId}/status', [DriverOnboardingController::class, 'updateIndependentDriverStatus'])->name('super_admin.independent_drivers.update_status');
+    Route::get('/verifikasi-supir', [DriverOnboardingController::class, 'verificationIndex'])->name('drivers.verification');
 
     // Push Notification Tokens (FCM)
     Route::post('/api/push-tokens', [PushTokenController::class, 'store'])->name('push-tokens.store');
@@ -490,8 +492,10 @@ Route::get('/supir/lintas', function (Request $request) {
             'tujuan' => $cityName.', '.$districtName,
             'alamat_lengkap' => $shipment->recipient_address,
             'status' => $shipment->current_status,
-            'isCod' => $shipment->payment_type === 'COD',
-            'tagihanCod' => $shipment->total_cod ?? 0,
+            'isCod' => $shipment->payment_type === 'COD' && (float) $shipment->total_cod > 0,
+            'tagihanCod' => (float) ($shipment->total_cod ?? 0),
+            'payment_status' => $shipment->payment_status,
+            'payment_method' => $shipment->payment_method,
             'kolis' => $kolis->map(function ($k) {
                 return [
                     'id' => $k->id,
@@ -728,9 +732,14 @@ Route::get('/dashboard', function (Request $request) {
         ->whereYear('created_at', now()->year)
         ->count();
 
-    $uangCodDiSupir = Shipment::where('current_status', 'Dalam Perjalanan')
-        ->where('payment_type', 'COD')
-        ->sum('total_cod');
+    $uangCodDiSupir = Shipment::where(function ($q) {
+        $q->where('payment_status', Shipment::PAYMENT_COLLECTED_BY_DRIVER)
+            ->orWhere(function ($sub) {
+                $sub->where('current_status', 'Dalam Perjalanan')
+                    ->where('payment_type', 'COD')
+                    ->where('payment_status', Shipment::PAYMENT_UNPAID);
+            });
+    })->sum('total_cod');
 
     return Inertia::render('Dashboard', [
         'is_super_admin' => false,
@@ -1588,6 +1597,14 @@ Route::middleware('auth')->group(function () {
     Route::get('/dokumentasi', function () {
         return Inertia::render('Dokumentasi');
     })->name('dokumentasi');
+
+    Route::get('/keuangan', [FinanceController::class, 'index'])->name('finance.index');
+    Route::post('/keuangan/verify-cod', [FinanceController::class, 'verifyCod'])->name('finance.verify-cod');
+    Route::post('/keuangan/verify-freight', [FinanceController::class, 'verifyFreight'])->name('finance.verify-freight');
+    Route::post('/keuangan/disburse', [FinanceController::class, 'disburse'])->name('finance.disburse');
+    Route::get('/keuangan/export', [FinanceController::class, 'exportCsv'])->name('finance.export');
+    Route::get('/keuangan/disbursements/{disbursement}/print', [FinanceController::class, 'printDisbursement'])->name('finance.disbursements.print');
+    Route::put('/senders/{sender}/bank', [SenderController::class, 'updateBank'])->name('senders.bank.update');
 
     Route::get('/settings/company', function () {
         return redirect()->route('settings.index');

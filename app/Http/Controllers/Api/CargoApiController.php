@@ -96,6 +96,7 @@ class CargoApiController extends Controller
             'destination_village' => 'nullable|string|max:255',
             'recipient_address' => 'nullable|string|max:1000',
             'payment_type' => 'required|in:COD,PREPAID',
+            'freight_payer' => 'nullable|in:SENDER,RECIPIENT',
             'goods_value' => 'nullable|numeric|min:0',
             'freight_fee' => 'required|numeric|min:0',
             'items' => 'required|array|min:1',
