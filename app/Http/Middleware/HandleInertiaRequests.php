@@ -7,6 +7,7 @@ use App\Models\Driver;
 use App\Models\DriverExpedition;
 use App\Models\Expedition;
 use App\Models\Manifest;
+use App\Models\ManifestReassignRequest;
 use App\Models\Setting;
 use App\Services\FcmService;
 use Illuminate\Http\Request;
@@ -87,6 +88,7 @@ class HandleInertiaRequests extends Middleware
         }
 
         $pendingDriverVerificationsCount = 0;
+        $pendingManifestReassignCount = 0;
         try {
             $authUser = $request->user();
             if ($authUser && ! in_array($authUser->role, ['DRIVER_PICKUP', 'DRIVER_LINTAS', 'GUDANG', 'KEUANGAN'], true)) {
@@ -101,6 +103,13 @@ class HandleInertiaRequests extends Middleware
                         ->where('status', 'PENDING')
                         ->count();
                 }
+            }
+            if ($authUser && ! in_array($authUser->role, ['DRIVER_PICKUP', 'DRIVER_LINTAS'], true)) {
+                $reassignQuery = ManifestReassignRequest::where('status', 'PENDING');
+                if ($authUser->expedition_id !== null) {
+                    $reassignQuery->where('expedition_id', $authUser->expedition_id);
+                }
+                $pendingManifestReassignCount = $reassignQuery->count();
             }
         } catch (\Throwable) {
         }
@@ -137,6 +146,7 @@ class HandleInertiaRequests extends Middleware
                 'driver_block' => $driverBlock,
                 'is_super_admin' => $request->user() ? ($request->user()->expedition_id === null) : false,
                 'pending_driver_verifications_count' => $pendingDriverVerificationsCount,
+                'pending_manifest_reassign_count' => $pendingManifestReassignCount,
             ],
             'app' => [
                 'name' => $appName,

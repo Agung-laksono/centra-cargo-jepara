@@ -8,6 +8,7 @@ use App\Http\Controllers\DriverOnboardingController;
 use App\Http\Controllers\DriverPortalController;
 use App\Http\Controllers\ExpeditionController;
 use App\Http\Controllers\FinanceController;
+use App\Http\Controllers\ManifestReassignController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\PushTokenController;
 use App\Http\Controllers\SenderController;
@@ -93,6 +94,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/api/driver/finance', [DriverPortalController::class, 'finance'])->name('driver.finance');
     Route::post('/api/driver/handshake', [DriverOnboardingController::class, 'connectHandshake'])->name('driver.handshake');
     Route::post('/api/driver/claim-manifest', [DriverOnboardingController::class, 'claimManifest'])->name('driver.claim.manifest');
+    Route::post('/api/driver/request-manifest-reassign', [ManifestReassignController::class, 'requestReassign'])->name('driver.manifest.reassign_request');
     Route::get('/api/driver/vehicles', [DriverOnboardingController::class, 'getVehicles'])->name('driver.vehicles.index');
     Route::post('/api/driver/vehicles', [DriverOnboardingController::class, 'storeVehicle'])->name('driver.vehicles.store');
     Route::post('/api/driver/vehicles/{id}/activate', [DriverOnboardingController::class, 'activateVehicle'])->name('driver.vehicles.activate');
@@ -101,6 +103,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/api/expedition/reset-qr', [DriverOnboardingController::class, 'resetExpeditionQr'])->name('expedition.reset.qr');
     Route::get('/api/expedition/partner-requests', [DriverOnboardingController::class, 'getPartnerRequests'])->name('expedition.partner.requests');
     Route::post('/api/expedition/partner-requests/{id}/status', [DriverOnboardingController::class, 'updatePartnerStatus'])->name('expedition.partner.update_status');
+    Route::get('/api/expedition/manifest-reassign-requests', [ManifestReassignController::class, 'index'])->name('expedition.manifest_reassign.index');
+    Route::post('/api/expedition/manifest-reassign-requests/{id}/status', [ManifestReassignController::class, 'updateStatus'])->name('expedition.manifest_reassign.update_status');
     Route::get('/api/super-admin/independent-drivers', [DriverOnboardingController::class, 'getIndependentDrivers'])->name('super_admin.independent_drivers.index');
     Route::post('/api/super-admin/independent-drivers/{driverId}/status', [DriverOnboardingController::class, 'updateIndependentDriverStatus'])->name('super_admin.independent_drivers.update_status');
     Route::post('/api/super-admin/drivers/{driverId}/block', [DriverOnboardingController::class, 'toggleDriverBlock'])->name('super_admin.drivers.block');

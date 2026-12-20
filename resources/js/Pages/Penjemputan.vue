@@ -7,7 +7,10 @@ import SwipeableTabs from '@/Components/SwipeableTabs.vue';
 import { useTabCache } from '@/Composables/useTabCache';
 import { useFilterCache } from '@/Composables/useFilterCache';
 import ManifestQrModal from '@/Components/ManifestQrModal.vue';
+import ManifestReassignModal from '@/Components/ManifestReassignModal.vue';
 import { useEcho } from '@/Composables/useEcho';
+
+const isPickupReassignModalOpen = ref(false);
 
 const { getEcho } = useEcho();
 let pickupEchoChannel = null;
@@ -23,7 +26,9 @@ onMounted(() => {
         pickupEchoChannel
             .listen('.manifest.handshaked', () => handleRealtimeUpdate())
             .listen('.pickup.completed', () => handleRealtimeUpdate())
-            .listen('.manifest.updated', () => handleRealtimeUpdate());
+            .listen('.manifest.updated', () => handleRealtimeUpdate())
+            .listen('.manifest.reassign_requested', () => router.reload({ only: ['auth'], preserveScroll: true, preserveState: true }))
+            .listen('.manifest.reassign_updated', () => handleRealtimeUpdate());
 
         echo.channel('shipments')
             .listen('.shipment.created', () => handleRealtimeUpdate())
@@ -552,6 +557,12 @@ const hasActiveFilters = computed(() => {
                 </div>
                 
                 <!-- Tombol Filter Toggle -->
+                <button @click="isPickupReassignModalOpen = true" class="relative flex items-center justify-center w-7 h-7 md:w-8 md:h-8 border rounded-full transition-all shadow-sm cursor-pointer" :class="($page.props.auth?.pending_manifest_reassign_count || 0) > 0 ? 'bg-amber-50 border-amber-300 text-amber-700' : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50 hover:text-primary'" title="Permintaan Pengalihan Pickup">
+                    <i class="ri-route-line text-xs md:text-base"></i>
+                    <span v-if="($page.props.auth?.pending_manifest_reassign_count || 0) > 0" class="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 bg-rose-500 text-white text-[9px] font-black rounded-full border border-white flex items-center justify-center">
+                        {{ $page.props.auth.pending_manifest_reassign_count }}
+                    </span>
+                </button>
                 <button @click="showFilters = !showFilters" class="relative flex items-center justify-center w-7 h-7 md:w-8 md:h-8 bg-white border border-gray-200 rounded-full text-gray-600 hover:bg-gray-50 hover:text-primary transition-all shadow-sm cursor-pointer" title="Filter">
                     <i class="ri-filter-3-line text-xs md:text-base"></i>
                     <span v-if="hasActiveFilters" class="absolute -top-0.5 -right-0.5 w-2 h-2 md:w-2.5 md:h-2.5 bg-red-500 rounded-full border-2 border-white shadow-sm"></span>
@@ -902,6 +913,15 @@ const hasActiveFilters = computed(() => {
             :manifest="selectedQrManifest"
             @close="isQrModalOpen = false"
             @handshaked="handleHandshakeSuccess"
+        />
+
+        <!-- MODAL PERSETUJUAN PENGALIHAN PICKUP -->
+        <ManifestReassignModal
+            :show="isPickupReassignModalOpen"
+            manifest-type="PICKUP"
+            :expedition-id="$page.props.auth?.user?.expedition_id"
+            @close="isPickupReassignModalOpen = false"
+            @updated="handleRealtimeUpdate()"
         />
 
     </AdminLayout>

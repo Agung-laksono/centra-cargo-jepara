@@ -28,4 +28,9 @@ class Manifest extends Model
     {
         return $this->belongsTo(Warehouse::class, 'destination_warehouse_id');
     }
+
+    public function reassignRequests()
+    {
+        return $this->hasMany(ManifestReassignRequest::class);
+    }
 }

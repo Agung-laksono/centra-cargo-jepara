@@ -14,9 +14,11 @@ use App\Models\DriverVehicle;
 use App\Models\Expedition;
 use App\Models\Koli;
 use App\Models\Manifest;
+use App\Models\ManifestReassignRequest;
 use App\Models\User;
 use App\Services\FcmService;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -478,41 +480,7 @@ class DriverOnboardingController extends Controller
         $rawToken = $this->parsePairingToken($request->token);
         $user = Auth::user();
 
-        $manifestId = null;
-        if (ctype_digit($rawToken)) {
-            $manifestId = (int) $rawToken;
-        } elseif (preg_match('/^(?:MNF|PICKUP|MANIFEST)-(\d+)$/i', $rawToken, $matches)) {
-            $manifestId = (int) $matches[1];
-        }
-
-        $manifest = Manifest::withoutGlobalScope('expedition')
-            ->with(['expedition', 'driver' => fn ($q) => $q->withoutGlobalScope('expedition')->with('user')])
-            ->where(function ($q) use ($rawToken, $manifestId) {
-                $q->where('magic_link_token', $rawToken);
-                if ($manifestId !== null) {
-                    $q->orWhere('id', $manifestId);
-                }
-            })
-            ->first();
-
-        // Jika belum ketemu, cek apakah supir men-scan barcode koli atau nomor resi yang tertera di surat jalan
-        if (! $manifest) {
-            $koli = Koli::withoutGlobalScope('expedition')
-                ->where('barcode_id', $rawToken)
-                ->orWhereHas('shipment', function ($q) use ($rawToken) {
-                    $q->withoutGlobalScope('expedition')->where('tracking_number', $rawToken);
-                })
-                ->first();
-
-            if ($koli) {
-                $manifest = $koli->manifests()
-                    ->withoutGlobalScope('expedition')
-                    ->with(['expedition', 'driver' => fn ($q) => $q->withoutGlobalScope('expedition')->with('user')])
-                    ->whereNotIn('status', ['SELESAI', 'COMPLETED', 'CANCELLED'])
-                    ->latest('id')
-                    ->first();
-            }
-        }
+        $manifest = $this->resolveManifestByScanCode($rawToken);
 
         if (! $manifest) {
             return response()->json([
@@ -559,87 +527,52 @@ class DriverOnboardingController extends Controller
             ]);
         }
 
-        // Cek kelayakan blokir, KYC & kemitraan supir sebelum diizinkan mengklaim surat jalan
-        if ($driver->isBlocked()) {
-            return $this->blockedDriverResponse($driver);
+        // Cek kelayakan blokir, KYC, kemitraan & status manifest sebelum mengklaim surat jalan
+        if ($eligibilityError = $this->validateDriverEligibilityForManifest($driver, $manifest)) {
+            return $eligibilityError;
         }
 
-        if ($driver->kyc_status === 'REJECTED') {
-            return response()->json([
-                'status' => 'error',
-                'message' => 'Verifikasi identitas (KYC) akun Anda ditolak. Silakan hubungi admin atau ajukan ulang kemitraan.',
-            ], 403);
-        }
-
-        $existingPartnership = $manifest->expedition_id
-            ? DriverExpedition::where('driver_id', $driver->id)
-                ->where('expedition_id', $manifest->expedition_id)
-                ->first()
-            : null;
-
-        if ($existingPartnership && $existingPartnership->status !== 'ACTIVE') {
-            $expName = $manifest->expedition?->name ?? 'ekspedisi';
-            $statusMsg = match ($existingPartnership->status) {
-                'PENDING' => "Permohonan kemitraan Anda di {$expName} masih menunggu persetujuan admin gudang.",
-                'REJECTED' => "Permohonan kemitraan Anda di {$expName} ditolak.",
-                'INACTIVE' => "Kemitraan Anda di {$expName} sedang dinonaktifkan oleh admin gudang.",
-                default => "Status kemitraan Anda di {$expName} belum aktif.",
-            };
-
-            return response()->json([
-                'status' => 'error',
-                'message' => $statusMsg,
-            ], 403);
-        }
-
-        $requiresKycApproval = filled($driver->nik) || filled($driver->ktp_photo_path) || $driver->expedition_id === null;
-        if ($requiresKycApproval && $driver->kyc_status !== 'VERIFIED') {
-            return response()->json([
-                'status' => 'error',
-                'message' => 'Akun Anda masih menunggu verifikasi identitas (KYC) sebelum dapat mengambil surat tugas.',
-            ], 403);
-        }
-
-        if ($manifest->expedition_id && ! $existingPartnership && (int) $driver->expedition_id !== (int) $manifest->expedition_id) {
-            $expName = $manifest->expedition?->name ?? 'ekspedisi pemilik surat jalan';
-
-            return response()->json([
-                'status' => 'error',
-                'message' => "Anda belum bermitra aktif dengan {$expName}. Scan QR kemitraan ekspedisi tersebut di menu Profil terlebih dahulu.",
-            ], 403);
-        }
-
-        if ($manifest->status === 'SELESAI' || $manifest->status === 'COMPLETED' || $manifest->status === 'CANCELLED') {
-            return response()->json([
-                'status' => 'error',
-                'message' => 'Surat Jalan #'.$manifest->id.' sudah selesai atau dibatalkan.',
-            ], 422);
-        }
-
-        // Cek apakah manifest ini sebelumnya sudah ditugaskan ke supir lain
-        if ($manifest->driver_id && $manifest->driver_id !== $driver->id) {
+        // Opsi 1 + 2: Jika surat jalan sudah ditugaskan ke supir lain, blokir ambil alih sepihak dan arahkan pengajuan ke Admin
+        if ($manifest->driver_id && (int) $manifest->driver_id !== (int) $driver->id) {
             $existingDriver = $manifest->driver;
-            $forceReassign = $request->boolean('force_reassign');
+            $docName = $manifest->manifest_type === 'PICKUP' ? 'Surat Tugas Pickup' : 'Surat Jalan';
+            $existingDriverName = $existingDriver?->name ?? 'Supir Lain';
+            $existingVehicle = $existingDriver?->vehicle_name ?? 'Armada Terdaftar';
+            $isInTransit = $manifest->status === 'IN_TRANSIT';
 
-            if (! $forceReassign) {
-                $docName = $manifest->manifest_type === 'PICKUP' ? 'Surat Tugas Pickup' : 'Surat Jalan';
-                $existingDriverName = $existingDriver?->name ?? 'Supir Lain';
-                $existingVehicle = $existingDriver?->vehicle_name ?? 'Armada Terdaftar';
+            $pendingRequest = ManifestReassignRequest::where('manifest_id', $manifest->id)
+                ->where('to_driver_id', $driver->id)
+                ->where('status', 'PENDING')
+                ->latest('id')
+                ->first();
 
-                return response()->json([
-                    'status' => 'confirm_reassign',
-                    'message' => "{$docName} #{$manifest->id} sebelumnya ditugaskan ke {$existingDriverName} ({$existingVehicle}). Apakah Anda ingin mengambil alih tugas ini?",
-                    'current_driver' => [
-                        'name' => $existingDriverName,
-                        'vehicle_name' => $existingVehicle,
-                    ],
-                    'manifest' => [
-                        'id' => $manifest->id,
-                        'manifest_type' => $manifest->manifest_type,
-                        'token' => $manifest->magic_link_token,
-                    ],
-                ], 200);
-            }
+            $message = $isInTransit
+                ? "{$docName} #{$manifest->id} sedang aktif dijalankan oleh {$existingDriverName} ({$existingVehicle}). Pengambilan alih sepihak diblokir; pengalihan memerlukan persetujuan Admin Ekspedisi."
+                : "{$docName} #{$manifest->id} sudah dijadwalkan untuk {$existingDriverName} ({$existingVehicle}). Ajukan permintaan pengalihan ke Admin Ekspedisi untuk mengambil alih tugas ini.";
+
+            return response()->json([
+                'status' => 'requires_admin_approval',
+                'is_in_transit' => $isInTransit,
+                'manifest_status' => $manifest->status,
+                'message' => $message,
+                'current_driver' => [
+                    'id' => $existingDriver?->id,
+                    'name' => $existingDriverName,
+                    'vehicle_name' => $existingVehicle,
+                ],
+                'manifest' => [
+                    'id' => $manifest->id,
+                    'manifest_type' => $manifest->manifest_type,
+                    'status' => $manifest->status,
+                    'token' => $manifest->magic_link_token,
+                ],
+                'pending_request' => $pendingRequest ? [
+                    'id' => $pendingRequest->id,
+                    'status' => $pendingRequest->status,
+                    'reason' => $pendingRequest->reason,
+                    'created_at' => $pendingRequest->created_at?->format('d/m/Y H:i'),
+                ] : null,
+            ], 200);
         }
 
         // Pasangkan supir dengan manifest ini (Handshake!)
@@ -1660,6 +1593,118 @@ class DriverOnboardingController extends Controller
     /**
      * Helper untuk menemukan data driver terkait user saat ini.
      */
+    /**
+     * Temukan manifest dari token magic link, ID numerik, format MANIFEST-XX, barcode koli, atau resi.
+     */
+    public function resolveManifestByScanCode(string $rawInput): ?Manifest
+    {
+        $rawToken = $this->parsePairingToken($rawInput);
+        if ($rawToken === '') {
+            return null;
+        }
+
+        $manifestId = null;
+        if (ctype_digit($rawToken)) {
+            $manifestId = (int) $rawToken;
+        } elseif (preg_match('/^(?:MNF|PICKUP|MANIFEST)-(\d+)$/i', $rawToken, $matches)) {
+            $manifestId = (int) $matches[1];
+        }
+
+        $manifest = Manifest::withoutGlobalScope('expedition')
+            ->with(['expedition', 'driver' => fn ($q) => $q->withoutGlobalScope('expedition')->with('user')])
+            ->where(function ($q) use ($rawToken, $manifestId) {
+                $q->where('magic_link_token', $rawToken);
+                if ($manifestId !== null) {
+                    $q->orWhere('id', $manifestId);
+                }
+            })
+            ->first();
+
+        if (! $manifest) {
+            $koli = Koli::withoutGlobalScope('expedition')
+                ->where('barcode_id', $rawToken)
+                ->orWhereHas('shipment', function ($q) use ($rawToken) {
+                    $q->withoutGlobalScope('expedition')->where('tracking_number', $rawToken);
+                })
+                ->first();
+
+            if ($koli) {
+                $manifest = $koli->manifests()
+                    ->withoutGlobalScope('expedition')
+                    ->with(['expedition', 'driver' => fn ($q) => $q->withoutGlobalScope('expedition')->with('user')])
+                    ->whereNotIn('status', ['SELESAI', 'COMPLETED', 'CANCELLED'])
+                    ->latest('id')
+                    ->first();
+            }
+        }
+
+        return $manifest;
+    }
+
+    /**
+     * Validasi kelayakan supir (blokir, KYC, kemitraan aktif) dan status manifest sebelum klaim / pengajuan pengalihan.
+     */
+    public function validateDriverEligibilityForManifest(Driver $driver, Manifest $manifest): ?JsonResponse
+    {
+        if ($driver->isBlocked()) {
+            return $this->blockedDriverResponse($driver);
+        }
+
+        if ($driver->kyc_status === 'REJECTED') {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Verifikasi identitas (KYC) akun Anda ditolak. Silakan hubungi admin atau ajukan ulang kemitraan.',
+            ], 403);
+        }
+
+        $existingPartnership = $manifest->expedition_id
+            ? DriverExpedition::where('driver_id', $driver->id)
+                ->where('expedition_id', $manifest->expedition_id)
+                ->first()
+            : null;
+
+        if ($existingPartnership && $existingPartnership->status !== 'ACTIVE') {
+            $expName = $manifest->expedition?->name ?? 'ekspedisi';
+            $statusMsg = match ($existingPartnership->status) {
+                'PENDING' => "Permohonan kemitraan Anda di {$expName} masih menunggu persetujuan admin gudang.",
+                'REJECTED' => "Permohonan kemitraan Anda di {$expName} ditolak.",
+                'INACTIVE' => "Kemitraan Anda di {$expName} sedang dinonaktifkan oleh admin gudang.",
+                default => "Status kemitraan Anda di {$expName} belum aktif.",
+            };
+
+            return response()->json([
+                'status' => 'error',
+                'message' => $statusMsg,
+            ], 403);
+        }
+
+        $requiresKycApproval = filled($driver->nik) || filled($driver->ktp_photo_path) || $driver->expedition_id === null;
+        if ($requiresKycApproval && $driver->kyc_status !== 'VERIFIED') {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Akun Anda masih menunggu verifikasi identitas (KYC) sebelum dapat mengambil surat tugas.',
+            ], 403);
+        }
+
+        if ($manifest->expedition_id && ! $existingPartnership && (int) $driver->expedition_id !== (int) $manifest->expedition_id) {
+            $expName = $manifest->expedition?->name ?? 'ekspedisi pemilik surat jalan';
+
+            return response()->json([
+                'status' => 'error',
+                'message' => "Anda belum bermitra aktif dengan {$expName}. Scan QR kemitraan ekspedisi tersebut di menu Profil terlebih dahulu.",
+            ], 403);
+        }
+
+        if ($manifest->status === 'SELESAI' || $manifest->status === 'COMPLETED' || $manifest->status === 'CANCELLED') {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Surat Jalan #'.$manifest->id.' sudah selesai atau dibatalkan.',
+            ], 422);
+        }
+
+        return null;
+    }
+
     protected function resolveDriver(User $user): ?Driver
     {
         return self::findDriverForUser($user);

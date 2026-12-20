@@ -15,6 +15,7 @@ import DriverStandbyActivityFeed from '@/Components/DriverStandbyActivityFeed.vu
 import DriverActivityLogModal from '@/Components/DriverActivityLogModal.vue';
 import DriverHistoryModal from '@/Components/DriverHistoryModal.vue';
 import DriverFinanceModal from '@/Components/DriverFinanceModal.vue';
+import ManifestReassignBlockedModal from '@/Components/ManifestReassignBlockedModal.vue';
 import { useDriverTheme } from '@/Composables/useDriverTheme';
 import { useDriverHardwareBack, useBackHandler } from '@/Composables/useDriverBackHandler';
 import { BarcodeScanner as NativeBarcodeScanner, BarcodeFormat } from '@capacitor-mlkit/barcode-scanning';
@@ -217,10 +218,14 @@ const reassignModal = ref({
     driverName: '',
     vehicleName: '',
     manifestId: '',
+    manifestType: 'DELIVERY',
+    manifestToken: '',
+    isInTransit: true,
     message: '',
+    pendingRequest: null,
 });
 
-const handleClaimManifest = async (scannedCode, forceReassign = false) => {
+const handleClaimManifest = async (scannedCode) => {
     const code = (scannedCode || manualManifestCode.value || reassignModal.value.code).trim();
     if (!code) return;
 
@@ -230,20 +235,24 @@ const handleClaimManifest = async (scannedCode, forceReassign = false) => {
 
         const res = await axios.post('/api/driver/claim-manifest', {
             token: code,
-            force_reassign: forceReassign,
         });
 
-        if (res.data.status === 'confirm_reassign') {
+        if (res.data.status === 'requires_admin_approval' || res.data.status === 'confirm_reassign') {
             reassignModal.value = {
                 show: true,
                 code: code,
                 driverName: res.data.current_driver?.name || 'Supir Lain',
                 vehicleName: res.data.current_driver?.vehicle_name || 'Armada Terdaftar',
                 manifestId: res.data.manifest?.id || '',
+                manifestType: res.data.manifest?.manifest_type || 'DELIVERY',
+                manifestToken: res.data.manifest?.token || code,
+                isInTransit: Boolean(res.data.is_in_transit),
                 message: res.data.message || '',
+                pendingRequest: res.data.pending_request || null,
             };
             isManifestScannerOpen.value = false;
             showManualManifestInput.value = false;
+            if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
             return;
         }
 
@@ -274,8 +283,11 @@ const handleClaimManifest = async (scannedCode, forceReassign = false) => {
     }
 };
 
-const confirmReassign = () => {
-    handleClaimManifest(reassignModal.value.code, true);
+const onReassignRequestSubmitted = (data) => {
+    if (data?.message) {
+        showNativeToast(data.message, 'success');
+    }
+    fetchStandbyLogs();
 };
 
 const onManifestQrScanned = (scannedText) => {
@@ -1047,6 +1059,34 @@ const setupDriverPageEcho = () => {
             if (e.driverId === user.driver?.id || e.driverId === user.id) {
                 if (navigator.vibrate) navigator.vibrate([150, 80, 150]);
                 playDriverBeep(true);
+                router.reload({
+                    preserveScroll: true,
+                    onSuccess: () => initializeOfflineDB(),
+                });
+            }
+        })
+        .listen('.manifest.reassign_updated', (e) => {
+            const myDriverId = driverProfile.value?.id || user.driver?.id;
+            if (!myDriverId) return;
+
+            if (Number(e.toDriverId) === Number(myDriverId) || Number(e.toUserId) === Number(user.id)) {
+                if (e.status === 'APPROVED') {
+                    reassignModal.value.show = false;
+                    claimSuccessMessage.value = e.message || 'Admin menyetujui pengalihan surat jalan!';
+                    playDriverBeep(true);
+                    setTimeout(() => {
+                        if (e.redirectUrl) {
+                            window.location.href = e.redirectUrl;
+                        } else {
+                            window.location.reload();
+                        }
+                    }, 600);
+                } else if (e.status === 'REJECTED') {
+                    reassignModal.value.show = false;
+                    showNativeToast(e.message || 'Permintaan pengalihan ditolak oleh admin.', 'error');
+                }
+            } else if (Number(e.fromDriverId) === Number(myDriverId) && e.status === 'APPROVED') {
+                showNativeToast(e.message || 'Surat jalan telah dialihkan admin ke supir lain.', 'info');
                 router.reload({
                     preserveScroll: true,
                     onSuccess: () => initializeOfflineDB(),
@@ -2489,47 +2529,20 @@ onUnmounted(() => {
         </div>
     </Teleport>
 
-    <!-- Modal Konfirmasi Ambil Alih Tugas (Reassignment) -->
-    <Teleport to="body">
-        <div v-if="reassignModal.show" class="fixed inset-0 z-[250] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 animate-fadeIn">
-            <div class="bg-white dark:bg-[#1B1E24] w-full max-w-sm rounded-3xl p-5 shadow-2xl border border-gray-100 dark:border-white/10">
-                <div class="w-12 h-12 rounded-2xl bg-amber-100 dark:bg-amber-500/15 text-amber-700 dark:text-amber-400 flex items-center justify-center text-2xl mx-auto mb-3 shadow-inner">
-                    <i class="ri-alert-fill"></i>
-                </div>
-                <h4 class="font-black text-center text-base text-gray-900 dark:text-white leading-tight">
-                    Konfirmasi Pengalihan Tugas
-                </h4>
-                <p class="text-xs text-gray-500 dark:text-gray-400 text-center mt-2 leading-relaxed">
-                    Surat jalan ini sebelumnya telah dijadwalkan untuk:
-                </p>
-                <div class="mt-2.5 p-3 rounded-2xl bg-gray-50 dark:bg-[#121417] border border-gray-200 dark:border-white/10 text-center">
-                    <p class="text-xs font-black text-gray-900 dark:text-white">{{ reassignModal.driverName }}</p>
-                    <p class="text-[11px] font-semibold text-gray-500 dark:text-gray-400 mt-0.5"><i class="ri-truck-line text-gray-400"></i> {{ reassignModal.vehicleName }}</p>
-                </div>
-                <p class="text-[11px] text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-500/15 p-2.5 rounded-xl border border-amber-200 dark:border-amber-500/30 mt-3 text-center leading-snug font-medium">
-                    Apakah Anda supir pengganti resmi yang akan mengambil alih muatan ini?
-                </p>
-                <div class="mt-4 flex gap-2">
-                    <button
-                        type="button"
-                        @click="reassignModal.show = false"
-                        class="flex-1 py-2.5 rounded-xl border border-gray-200 dark:border-white/15 text-xs font-bold text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5 active:scale-95 transition cursor-pointer"
-                    >
-                        Batal
-                    </button>
-                    <button
-                        type="button"
-                        @click="confirmReassign"
-                        :disabled="isClaimingManifest"
-                        class="flex-1 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-md shadow-amber-600/20 active:scale-95 transition flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                    >
-                        <i v-if="isClaimingManifest" class="ri-loader-4-line animate-spin"></i>
-                        <span>{{ isClaimingManifest ? 'Memproses...' : 'Ya, Ambil Alih' }}</span>
-                    </button>
-                </div>
-            </div>
-        </div>
-    </Teleport>
+    <!-- Modal Blokir Ambil Alih Sepihak & Ajukan Pengalihan ke Admin -->
+    <ManifestReassignBlockedModal
+        :show="reassignModal.show"
+        :manifest-id="reassignModal.manifestId"
+        :manifest-type="reassignModal.manifestType"
+        :manifest-token="reassignModal.manifestToken"
+        :is-in-transit="reassignModal.isInTransit"
+        :driver-name="reassignModal.driverName"
+        :vehicle-name="reassignModal.vehicleName"
+        :message="reassignModal.message"
+        :pending-request="reassignModal.pendingRequest"
+        @close="reassignModal.show = false"
+        @submitted="onReassignRequestSubmitted"
+    />
 
     <!-- Toast Sukses Ambil Manifest -->
     <Transition

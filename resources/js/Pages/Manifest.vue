@@ -7,6 +7,7 @@ import { stopAllActiveCameraStreams } from '@/Composables/useCameraManager';
 import axios from 'axios';
 import localforage from 'localforage';
 import ManifestQrModal from '@/Components/ManifestQrModal.vue';
+import ManifestReassignModal from '@/Components/ManifestReassignModal.vue';
 import { useEcho } from '@/Composables/useEcho';
 
 // ---------------------------------------------------------
@@ -29,6 +30,7 @@ const loadingMore = ref(false);
 const hasMoreManifests = ref(props.manifests.length >= 10);
 const selectedQrManifest = ref(null);
 const isQrModalOpen = ref(false);
+const isReassignModalOpen = ref(false);
 
 const { getEcho } = useEcho();
 let manifestsEchoChannel = null;
@@ -55,6 +57,12 @@ onMounted(() => {
                 router.reload({ preserveScroll: true, preserveState: true });
             })
             .listen('.manifest.updated', () => {
+                router.reload({ preserveScroll: true, preserveState: true });
+            })
+            .listen('.manifest.reassign_requested', () => {
+                router.reload({ only: ['auth'], preserveScroll: true, preserveState: true });
+            })
+            .listen('.manifest.reassign_updated', () => {
                 router.reload({ preserveScroll: true, preserveState: true });
             });
 
@@ -943,6 +951,18 @@ const handleScan = (decodedText) => {
 
                 <!-- Kanan: Search & Filter Actions (mepet ke kanan) -->
                 <div class="flex items-center gap-1 shrink-0">
+                    <button
+                        type="button"
+                        @click="isReassignModalOpen = true"
+                        class="relative w-7 h-7 bg-white border rounded-full transition-all shadow-2xs flex items-center justify-center cursor-pointer"
+                        :class="($page.props.auth?.pending_manifest_reassign_count || 0) > 0 ? 'border-amber-300 bg-amber-50 text-amber-700' : 'border-gray-200 text-gray-600 hover:bg-gray-50 hover:text-primary'"
+                        title="Permintaan Pengalihan Surat Jalan"
+                    >
+                        <i class="ri-route-line text-xs"></i>
+                        <span v-if="($page.props.auth?.pending_manifest_reassign_count || 0) > 0" class="absolute -top-1 -right-1 min-w-[14px] h-[14px] px-0.5 bg-rose-500 text-white text-[9px] font-black rounded-full flex items-center justify-center border border-white">
+                            {{ $page.props.auth.pending_manifest_reassign_count }}
+                        </span>
+                    </button>
                     <button 
                         type="button"
                         @click="isSearchExpanded = true" 
@@ -1998,6 +2018,15 @@ const handleScan = (decodedText) => {
             :manifest="selectedQrManifest"
             @close="isQrModalOpen = false"
             @handshaked="handleHandshakeSuccess"
+        />
+
+        <!-- MODAL PERSETUJUAN PENGALIHAN SURAT JALAN -->
+        <ManifestReassignModal
+            :show="isReassignModalOpen"
+            manifest-type="DELIVERY"
+            :expedition-id="$page.props.auth?.user?.expedition_id"
+            @close="isReassignModalOpen = false"
+            @updated="router.reload({ preserveScroll: true, preserveState: true })"
         />
 
     </div>
