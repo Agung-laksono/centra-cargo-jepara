@@ -7,6 +7,7 @@ import { useBiometricAuth } from '@/Composables/useBiometricAuth';
 import BarcodeScanner from '@/Components/BarcodeScanner.vue';
 import { BarcodeScanner as NativeBarcodeScanner, BarcodeFormat } from '@capacitor-mlkit/barcode-scanning';
 import { Capacitor } from '@capacitor/core';
+import DriverAvatar from '@/Components/DriverAvatar.vue';
 
 const props = defineProps({
     show: {
@@ -388,9 +389,11 @@ const handleLogout = async () => {
                         
                         <!-- Kartu Profil Utama -->
                         <div class="bg-white p-4 rounded-xl border border-gray-200 flex items-center gap-3.5">
-                            <div class="w-12 h-12 rounded-xl bg-primary text-white font-bold text-lg flex items-center justify-center shrink-0">
-                                {{ driverName.substring(0, 2).toUpperCase() }}
-                            </div>
+                            <DriverAvatar
+                                :src="driverProfile?.selfie_photo_url"
+                                :name="driverName"
+                                variant="modal"
+                            />
                             <div class="flex-1 min-w-0">
                                 <h4 class="font-bold text-base text-gray-900 truncate leading-snug">{{ driverName }}</h4>
                                 <p class="text-xs text-gray-500 truncate">{{ roleLabel }}</p>

@@ -526,6 +526,7 @@ const selesaikanJemput = (auto = false, force = false) => {
 import { useEcho } from '@/Composables/useEcho';
 import { useDriverPartnershipSync, getPartnershipStatusMeta, getDriverOnboardingState, formatShortDriverName } from '@/Composables/useDriverPartnershipSync';
 import DriverVerificationWaitingCard from '@/Components/DriverVerificationWaitingCard.vue';
+import DriverAvatar from '@/Components/DriverAvatar.vue';
 const { getEcho } = useEcho();
 const { startSync, stopSync, reloadDriverPageProps, partnerships, driverProfile } = useDriverPartnershipSync();
 const activePartnerships = computed(() => partnerships.value.filter(p => p.status === 'ACTIVE' || !p.status));
@@ -631,10 +632,14 @@ onUnmounted(() => {
                     <button
                         type="button"
                         @click="isProfileModalOpen = true"
-                        class="flex items-center gap-2 bg-[#1D2127] hover:bg-[#252A31] px-3.5 py-2 rounded-xl border border-[#2E343D] text-white text-xs font-bold active:scale-95 transition whitespace-nowrap shrink-0"
+                        class="flex items-center gap-2 bg-[#1D2127] hover:bg-[#252A31] px-3 py-1.5 rounded-xl border border-[#2E343D] text-white text-xs font-bold active:scale-95 transition whitespace-nowrap shrink-0"
                         title="Profil Supir, Armada & Kunci Layar HP"
                     >
-                        <i class="ri-user-line text-gray-300 shrink-0 text-sm"></i>
+                        <DriverAvatar
+                            :src="driverProfile?.selfie_photo_url"
+                            :name="page.props.auth?.user?.name || activeManifest.driver_name"
+                            variant="header"
+                        />
                         <span class="max-w-[210px] truncate">{{ formatShortDriverName(page.props.auth?.user?.name || activeManifest.driver_name) }}</span>
                         <i v-if="biometricRegisteredUser" class="ri-fingerprint-line text-emerald-400 text-xs shrink-0" title="Kunci Layar HP Aktif"></i>
                     </button>
@@ -643,7 +648,7 @@ onUnmounted(() => {
                 <!-- Area Bidik QR Utama (Tap-to-Scan) + Ketik Manual tepat di bawahnya -->
                 <div class="flex flex-col items-center justify-center my-auto py-5">
                     <div
-                        v-if="registrationFlashSuccess"
+                        v-if="registrationFlashSuccess && onboardingState.tone !== 'pending'"
                         class="w-full mb-4 p-3 rounded-xl bg-emerald-950/70 border border-emerald-700/70 text-emerald-100 text-xs flex items-start gap-2"
                     >
                         <i class="ri-checkbox-circle-fill text-emerald-400 text-base shrink-0 mt-0.5"></i>
@@ -733,7 +738,7 @@ onUnmounted(() => {
                         <span>{{ claimSuccessMessage }}</span>
                     </div>
 
-                    <div class="flex items-center justify-center gap-2 pt-1 text-[11px] font-medium text-gray-400">
+                    <div v-if="onboardingState.tone !== 'pending'" class="flex items-center justify-center gap-2 pt-1 text-[11px] font-medium text-gray-400">
                         <span
                             class="w-2 h-2 rounded-full"
                             :class="onboardingState.canScanManifest ? 'bg-emerald-500' : (onboardingState.tone === 'rejected' ? 'bg-red-500' : 'bg-amber-400')"
@@ -758,7 +763,11 @@ onUnmounted(() => {
                         class="flex items-center gap-2 bg-[#1D2127] hover:bg-[#252A31] px-3 py-1.5 rounded-xl border border-[#2E343D] text-white text-xs font-bold active:scale-95 transition whitespace-nowrap"
                         title="Profil Supir, Armada & Kunci Layar HP"
                     >
-                        <i class="ri-user-line text-gray-300 shrink-0"></i>
+                        <DriverAvatar
+                            :src="driverProfile?.selfie_photo_url"
+                            :name="page.props.auth?.user?.name || activeManifest.driver_name"
+                            variant="header"
+                        />
                         <span class="max-w-[160px] truncate">{{ formatShortDriverName(page.props.auth?.user?.name || activeManifest.driver_name) }}</span>
                         <i v-if="biometricRegisteredUser" class="ri-fingerprint-line text-emerald-400 text-xs shrink-0"></i>
                     </button>

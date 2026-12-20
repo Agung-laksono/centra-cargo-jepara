@@ -10,17 +10,9 @@ const emit = defineEmits(['open-profile']);
 </script>
 
 <template>
-    <div
-        class="w-full max-w-sm rounded-3xl border p-6 text-center space-y-5 shadow-2xl"
-        :class="{
-            'bg-[#171B22] border-amber-500/30': onboardingState.tone === 'pending',
-            'bg-[#1C1618] border-red-500/35': onboardingState.tone === 'rejected',
-            'bg-[#151A24] border-blue-500/35': onboardingState.tone === 'needs_expedition',
-        }"
-    >
+    <div class="w-full max-w-xs py-6 text-center flex flex-col items-center gap-4">
         <!-- Ilustrasi Animasi -->
         <div class="relative mx-auto w-36 h-36 flex items-center justify-center">
-            <!-- Radar / Halo Rings -->
             <span
                 class="absolute inset-2 rounded-full animate-ping opacity-20"
                 :class="{
@@ -39,27 +31,22 @@ const emit = defineEmits(['open-profile']);
                 }"
             ></span>
 
-            <!-- Ilustrasi SVG: Dokumen & Verifikasi -->
+            <!-- Animasi Menunggu Verifikasi Data -->
             <svg
                 v-if="onboardingState.tone === 'pending'"
                 viewBox="0 0 120 120"
                 class="relative z-10 w-28 h-28 drop-shadow-lg"
                 fill="none"
             >
-                <!-- Kartu Identitas Supir -->
                 <rect x="18" y="28" width="72" height="52" rx="10" fill="#232934" stroke="#F59E0B" stroke-opacity="0.55" stroke-width="2" />
-                <!-- Foto Avatar di KTP -->
                 <rect x="26" y="38" width="20" height="24" rx="4" fill="#334155" />
                 <circle cx="36" cy="46" r="4.5" fill="#94A3B8" />
                 <path d="M29 59C29 55.5 32 53.5 36 53.5C40 53.5 43 55.5 43 59" fill="#94A3B8" />
-                <!-- Baris Teks Data -->
                 <rect x="52" y="40" width="28" height="4.5" rx="2.25" fill="#CBD5E1" fill-opacity="0.85" />
                 <rect x="52" y="49" width="22" height="4" rx="2" fill="#64748B" />
                 <rect x="52" y="57" width="16" height="4" rx="2" fill="#64748B" />
-                <!-- Garis Scanner Animasi di Kartu -->
                 <rect x="22" y="32" width="64" height="2.5" rx="1.25" fill="#FBBF24" fill-opacity="0.8" class="animate-verify-sweep" />
 
-                <!-- Badge Jam / Pemeriksaan Mengambang -->
                 <g class="animate-verify-float">
                     <circle cx="88" cy="78" r="18" fill="#F59E0B" />
                     <circle cx="88" cy="78" r="14.5" stroke="#171B22" stroke-opacity="0.2" stroke-width="1.5" />
@@ -67,7 +54,7 @@ const emit = defineEmits(['open-profile']);
                 </g>
             </svg>
 
-            <!-- Ilustrasi SVG: Ditolak -->
+            <!-- Animasi Ditolak -->
             <svg
                 v-else-if="onboardingState.tone === 'rejected'"
                 viewBox="0 0 120 120"
@@ -84,7 +71,7 @@ const emit = defineEmits(['open-profile']);
                 </g>
             </svg>
 
-            <!-- Ilustrasi SVG: Perlu Hubungkan Ekspedisi -->
+            <!-- Animasi Perlu Hubungkan Ekspedisi -->
             <svg
                 v-else
                 viewBox="0 0 120 120"
@@ -104,67 +91,27 @@ const emit = defineEmits(['open-profile']);
             </svg>
         </div>
 
-        <!-- Judul & Penjelasan -->
-        <div class="space-y-1.5">
-            <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold"
-                :class="{
-                    'bg-amber-500/15 text-amber-300 border border-amber-500/30': onboardingState.tone === 'pending',
-                    'bg-red-500/15 text-red-300 border border-red-500/30': onboardingState.tone === 'rejected',
-                    'bg-blue-500/15 text-blue-300 border border-blue-500/30': onboardingState.tone === 'needs_expedition',
-                }"
-            >
-                <span
-                    class="w-1.5 h-1.5 rounded-full animate-pulse"
-                    :class="{
-                        'bg-amber-400': onboardingState.tone === 'pending',
-                        'bg-red-400': onboardingState.tone === 'rejected',
-                        'bg-blue-400': onboardingState.tone === 'needs_expedition',
-                    }"
-                ></span>
-                <span>{{ onboardingState.badgeText || 'Status Akun' }}</span>
-            </div>
+        <!-- Teks Status Sederhana -->
+        <p v-if="onboardingState.tone === 'pending'" class="text-sm font-bold text-gray-200 tracking-wide">
+            Menunggu verifikasi data
+        </p>
 
-            <h3 class="text-base font-extrabold text-white leading-snug pt-1">
+        <template v-else>
+            <p class="text-sm font-bold text-white">
                 {{ onboardingState.title }}
-            </h3>
-            <p class="text-xs text-gray-300 leading-relaxed">
-                {{ onboardingState.message }}
             </p>
-        </div>
-
-        <!-- Tahapan Status (khusus saat menunggu konfirmasi) -->
-        <div
-            v-if="onboardingState.tone === 'pending'"
-            class="grid grid-cols-3 gap-1.5 pt-1 text-[10px] font-semibold"
-        >
-            <div class="rounded-xl bg-emerald-500/10 border border-emerald-500/25 py-2 px-1.5 text-emerald-300 flex flex-col items-center gap-1">
-                <i class="ri-checkbox-circle-fill text-sm text-emerald-400"></i>
-                <span>Data Terkirim</span>
-            </div>
-            <div class="rounded-xl bg-amber-500/15 border border-amber-500/35 py-2 px-1.5 text-amber-200 flex flex-col items-center gap-1">
-                <i class="ri-loader-4-line text-sm text-amber-400 animate-spin"></i>
-                <span>Konfirmasi</span>
-            </div>
-            <div class="rounded-xl bg-white/5 border border-white/10 py-2 px-1.5 text-gray-400 flex flex-col items-center gap-1">
-                <i class="ri-truck-line text-sm text-gray-500"></i>
-                <span>Siap Tugas</span>
-            </div>
-        </div>
-
-        <!-- Tombol Aksi Profil / Scan QR Ekspedisi -->
-        <button
-            type="button"
-            @click="emit('open-profile')"
-            class="w-full py-3 px-4 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition active:scale-[0.98]"
-            :class="{
-                'bg-amber-500 hover:bg-amber-400 text-[#121417]': onboardingState.tone === 'pending',
-                'bg-red-600 hover:bg-red-500 text-white': onboardingState.tone === 'rejected',
-                'bg-blue-600 hover:bg-blue-500 text-white': onboardingState.tone === 'needs_expedition',
-            }"
-        >
-            <i class="ri-qr-scan-2-line text-sm"></i>
-            <span>{{ onboardingState.tone === 'needs_expedition' ? 'Scan QR Ekspedisi Mitra' : 'Buka Profil &amp; Status Mitra' }}</span>
-        </button>
+            <button
+                type="button"
+                @click="emit('open-profile')"
+                class="px-4 py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition active:scale-[0.98]"
+                :class="onboardingState.tone === 'rejected'
+                    ? 'bg-red-600 hover:bg-red-500 text-white'
+                    : 'bg-blue-600 hover:bg-blue-500 text-white'"
+            >
+                <i class="ri-qr-scan-2-line text-sm"></i>
+                <span>{{ onboardingState.tone === 'needs_expedition' ? 'Scan QR Ekspedisi Mitra' : 'Buka Profil' }}</span>
+            </button>
+        </template>
     </div>
 </template>
 
