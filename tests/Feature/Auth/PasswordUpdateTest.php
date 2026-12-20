@@ -48,4 +48,31 @@ class PasswordUpdateTest extends TestCase
             ->assertSessionHasErrors('current_password')
             ->assertRedirect('/profile');
     }
+
+    public function test_driver_can_update_password_via_json_request(): void
+    {
+        $driverUser = User::factory()->create([
+            'role' => 'DRIVER_PICKUP',
+        ]);
+
+        $this->actingAs($driverUser)
+            ->putJson('/password', [
+                'current_password' => 'wrong-password',
+                'password' => 'DriverBaru123!',
+                'password_confirmation' => 'DriverBaru123!',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('current_password');
+
+        $this->actingAs($driverUser)
+            ->putJson('/password', [
+                'current_password' => 'password',
+                'password' => 'DriverBaru123!',
+                'password_confirmation' => 'DriverBaru123!',
+            ])
+            ->assertOk()
+            ->assertJsonPath('status', 'success');
+
+        $this->assertTrue(Hash::check('DriverBaru123!', $driverUser->refresh()->password));
+    }
 }

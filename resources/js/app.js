@@ -9,6 +9,7 @@ import { Fullscreen } from '@boengli/capacitor-fullscreen';
 
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
+import { handleModalBackStack } from './Composables/useDriverBackHandler';
 
 const hideAndroidNavigationBar = () => {
     if (typeof window !== 'undefined' && Capacitor.isNativePlatform()) {
@@ -191,10 +192,18 @@ try {
         }
     });
 
-    // 3. Disable tombol back fisik/navigasi utama HP secara global
-    CapacitorApp.addListener('backButton', ({ canGoBack }) => {
-        // Blok tombol back utama Android agar tidak menutup/keluar dari aplikasi secara tak sengaja
-        console.log('Hardware back button disabled globally');
+    // 3. Tutup modal teratas saat tombol Back fisik ditekan; jika tidak ada modal, tahan agar tidak keluar tak sengaja
+    CapacitorApp.addListener('backButton', () => {
+        handleModalBackStack();
+    });
+
+    // 4. Segarkan token CSRF/sesi diam-diam saat aplikasi kembali aktif dari background
+    let lastActiveTs = Date.now();
+    CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+        if (isActive && (Date.now() - lastActiveTs) > 5 * 60 * 1000) {
+            window.refreshCsrfToken?.();
+        }
+        lastActiveTs = Date.now();
     });
 } catch (e) {
     console.log('Capacitor App plugin not running on native/supported env');
@@ -277,6 +286,27 @@ router.on('navigate', (event) => {
 router.on('finish', () => {
     setTimeout(disableAutocompleteGlobally, 50);
 });
+
+router.on('invalid', (event) => {
+    if (event?.detail?.response?.status === 419) {
+        event.preventDefault();
+        window.refreshCsrfToken?.().then(() => {
+            router.reload({ preserveScroll: true, preserveState: true });
+        });
+    }
+});
+
+if (typeof document !== 'undefined') {
+    let lastVisibleTs = Date.now();
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+            if ((Date.now() - lastVisibleTs) > 5 * 60 * 1000) {
+                window.refreshCsrfToken?.();
+            }
+            lastVisibleTs = Date.now();
+        }
+    });
+}
 
 createInertiaApp({
     title: (title) => `${title} - ${appName}`,

@@ -898,7 +898,11 @@ const transitionProps = computed(() => {
 
             <!-- Profil Admin (Bawah Sidebar) -->
             <div class="p-3 border-t border-gray-100 bg-gray-100/70 mt-auto overflow-hidden flex justify-between items-center group">
-                <div class="flex items-center gap-2 flex-1 min-w-0">
+                <Link
+                    :href="route('profile.edit')"
+                    class="flex items-center gap-2 flex-1 min-w-0 rounded-lg hover:bg-white/60 p-1 -m-1 transition"
+                    title="Profil &amp; Ubah Kata Sandi"
+                >
                     <div class="w-9 h-9 rounded-full bg-white border border-gray-200 flex items-center justify-center text-primary font-bold shadow-sm shrink-0 text-sm">
                         {{ $page.props.auth.user.name.substring(0,2).toUpperCase() }}
                     </div>
@@ -908,7 +912,7 @@ const transitionProps = computed(() => {
                             {{ $page.props.auth.is_super_admin ? 'Super Admin (Agregator)' : ($page.props.auth.user.expedition?.name || 'Ekspedisi') }}
                         </p>
                     </div>
-                </div>
+                </Link>
                 <!-- Tombol QR Kemitraan Armada Supir -->
                 <button
                     v-if="!isCollapsed"

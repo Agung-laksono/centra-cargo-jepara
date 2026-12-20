@@ -1,11 +1,21 @@
 import { watch, onUnmounted } from 'vue';
-import { App as CapacitorApp } from '@capacitor/app';
-import { Capacitor } from '@capacitor/core';
 
 const modalBackStack = [];
-let backButtonHandle = null;
-let listenerMountCount = 0;
 let seq = 0;
+
+/**
+ * Tutup modal teratas bila ada. Mengembalikan true jika ada modal yang ditutup.
+ */
+export function handleModalBackStack() {
+    if (modalBackStack.length > 0) {
+        const top = modalBackStack[modalBackStack.length - 1];
+        try {
+            top.close?.();
+        } catch (e) {}
+        return true;
+    }
+    return false;
+}
 
 /**
  * Daftarkan modal/sheet agar tombol Back fisik Android menutup modal teratas terlebih dahulu.
@@ -44,49 +54,9 @@ export function useBackHandler(isOpenSource, onClose) {
     });
 }
 
-/**
- * Pasang listener tombol Back hardware Android di halaman utama supir.
- */
 export function useDriverHardwareBack() {
-    const mountHardwareBack = async () => {
-        listenerMountCount += 1;
-        if (!Capacitor.isNativePlatform() || backButtonHandle) return;
-
-        try {
-            backButtonHandle = await CapacitorApp.addListener('backButton', ({ canGoBack }) => {
-                if (modalBackStack.length > 0) {
-                    const top = modalBackStack[modalBackStack.length - 1];
-                    try {
-                        top.close?.();
-                    } catch (e) {}
-                    return;
-                }
-
-                if (canGoBack && window.history.length > 1) {
-                    window.history.back();
-                } else {
-                    CapacitorApp.minimizeApp().catch(() => {});
-                }
-            });
-        } catch (e) {}
-    };
-
-    const unmountHardwareBack = () => {
-        if (listenerMountCount > 0) {
-            listenerMountCount -= 1;
-        }
-        if (listenerMountCount > 0) return;
-
-        if (backButtonHandle && typeof backButtonHandle.remove === 'function') {
-            try {
-                backButtonHandle.remove();
-            } catch (e) {}
-            backButtonHandle = null;
-        }
-    };
-
     return {
-        mountHardwareBack,
-        unmountHardwareBack,
+        mountHardwareBack: () => {},
+        unmountHardwareBack: () => {},
     };
 }

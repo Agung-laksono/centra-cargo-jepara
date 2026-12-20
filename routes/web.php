@@ -42,6 +42,10 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 
+Route::get('/csrf-token', function () {
+    return response()->json(['token' => csrf_token()]);
+})->name('csrf.token');
+
 Route::get('/', function (Request $request) {
     if (auth()->check()) {
         return redirect()->route('dashboard');

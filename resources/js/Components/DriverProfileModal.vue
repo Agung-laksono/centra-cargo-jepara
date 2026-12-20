@@ -39,26 +39,6 @@ const driverName = computed(() => {
     return props.manifest?.driver_name || currentUser.value?.name || 'Supir Cargo';
 });
 
-const activeExpeditionName = computed(() => {
-    if (props.manifest?.expedition_name) return props.manifest.expedition_name;
-    if (partnerships.value.length > 0) {
-        return activePartnerships.value[0]?.name || null;
-    }
-    return currentUser.value?.expedition?.name || page.props.company?.name || null;
-});
-
-const expeditionName = computed(() => {
-    return activeExpeditionName.value || 'Belum ada mitra aktif';
-});
-
-const activePartnerships = computed(() => {
-    return partnerships.value.filter(p => p.status === 'ACTIVE' || !p.status);
-});
-
-const isMultiExpedition = computed(() => {
-    return activePartnerships.value.length > 1;
-});
-
 const roleLabel = computed(() => {
     const role = props.driverRole || currentUser.value?.role;
     if (role === 'DRIVER_PICKUP') return 'Supir Jemput (Lokal)';
@@ -345,6 +325,82 @@ useBackHandler(showBiometricRemoveConfirm, () => {
     if (!isRemovingBiometric.value) showBiometricRemoveConfirm.value = false;
 });
 
+// Ubah Kata Sandi Handler
+const showPasswordModal = ref(false);
+const passwordForm = ref({
+    current_password: '',
+    password: '',
+    password_confirmation: '',
+});
+const showPwdCurrent = ref(false);
+const showPwdNew = ref(false);
+const isUpdatingPassword = ref(false);
+const passwordMsg = ref(null);
+const passwordErrors = ref({});
+
+const openPasswordModal = () => {
+    passwordForm.value = { current_password: '', password: '', password_confirmation: '' };
+    passwordMsg.value = null;
+    passwordErrors.value = {};
+    showPwdCurrent.value = false;
+    showPwdNew.value = false;
+    showPasswordModal.value = true;
+};
+
+const closePasswordModal = () => {
+    if (isUpdatingPassword.value) return;
+    showPasswordModal.value = false;
+};
+
+useBackHandler(showPasswordModal, closePasswordModal);
+
+const submitPasswordUpdate = async () => {
+    if (isUpdatingPassword.value) return;
+    passwordErrors.value = {};
+    passwordMsg.value = null;
+
+    if (!passwordForm.value.current_password) {
+        passwordErrors.value.current_password = 'Kata sandi saat ini wajib diisi.';
+        return;
+    }
+    if (!passwordForm.value.password || passwordForm.value.password.length < 8) {
+        passwordErrors.value.password = 'Kata sandi baru minimal 8 karakter.';
+        return;
+    }
+    if (passwordForm.value.password !== passwordForm.value.password_confirmation) {
+        passwordErrors.value.password_confirmation = 'Konfirmasi kata sandi baru tidak cocok.';
+        return;
+    }
+
+    try {
+        isUpdatingPassword.value = true;
+        const res = await axios.put('/password', passwordForm.value);
+        passwordMsg.value = {
+            type: 'success',
+            text: res.data?.message || 'Kata sandi berhasil diperbarui.',
+        };
+        passwordForm.value = { current_password: '', password: '', password_confirmation: '' };
+        setTimeout(() => {
+            showPasswordModal.value = false;
+            passwordMsg.value = null;
+        }, 1200);
+    } catch (err) {
+        const errors = err.response?.data?.errors;
+        if (errors) {
+            passwordErrors.value = Object.fromEntries(
+                Object.entries(errors).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v])
+            );
+        } else {
+            passwordMsg.value = {
+                type: 'error',
+                text: err.response?.data?.message || 'Gagal memperbarui kata sandi.',
+            };
+        }
+    } finally {
+        isUpdatingPassword.value = false;
+    }
+};
+
 // Logout Handler
 const isLoggingOut = ref(false);
 const showLogoutConfirm = ref(false);
@@ -445,20 +501,6 @@ const handleLogout = async () => {
                                 <div class="flex-1 min-w-0">
                                     <h4 class="font-bold text-base text-gray-900 dark:text-white truncate leading-snug">{{ driverName }}</h4>
                                     <p class="text-xs text-gray-500 dark:text-gray-400 truncate">{{ roleLabel }}</p>
-
-                                    <div v-if="isMultiExpedition" class="mt-1.5 flex flex-wrap gap-1">
-                                        <span
-                                            v-for="p in activePartnerships"
-                                            :key="p.id"
-                                            class="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded bg-gray-100 dark:bg-white/10 text-gray-700 dark:text-gray-200"
-                                        >
-                                            <span class="w-1.5 h-1.5 rounded-full shrink-0" :style="{ backgroundColor: p.theme_color || '#8B5A2B' }"></span>
-                                            <span class="truncate max-w-[110px]">{{ p.name }}</span>
-                                        </span>
-                                    </div>
-                                    <p v-else class="text-xs text-gray-400 dark:text-gray-500 truncate mt-0.5">
-                                        {{ activeExpeditionName || expeditionName }}
-                                    </p>
                                 </div>
 
                                 <button
@@ -679,6 +721,23 @@ const handleLogout = async () => {
                                 </div>
                                 <i class="ri-arrow-right-s-line text-lg text-gray-400 shrink-0"></i>
                             </button>
+
+                            <button
+                                type="button"
+                                @click="openPasswordModal"
+                                class="w-full px-4 py-3.5 hover:bg-gray-50 dark:hover:bg-white/[0.03] flex items-center justify-between gap-3 text-left transition active:scale-[0.99]"
+                            >
+                                <div class="flex items-center gap-3 min-w-0">
+                                    <div class="w-9 h-9 rounded-lg bg-gray-100 dark:bg-white/10 text-gray-700 dark:text-gray-200 flex items-center justify-center shrink-0">
+                                        <i class="ri-lock-password-line text-base"></i>
+                                    </div>
+                                    <div class="min-w-0">
+                                        <h5 class="font-bold text-xs text-gray-900 dark:text-white">Ubah Kata Sandi</h5>
+                                        <p class="text-[11px] text-gray-500 dark:text-gray-400 truncate">Perbarui sandi masuk akun Anda</p>
+                                    </div>
+                                </div>
+                                <i class="ri-arrow-right-s-line text-lg text-gray-400 shrink-0"></i>
+                            </button>
                         </div>
 
                         <!-- Pengaturan Tampilan (Dark / Light / Auto) khusus di Detail Profil -->
@@ -871,6 +930,133 @@ const handleLogout = async () => {
                         </button>
                     </div>
                 </div>
+            </div>
+        </Transition>
+
+        <!-- MODAL UBAH KATA SANDI -->
+        <Transition
+            enter-active-class="transition duration-200 ease-out"
+            enter-from-class="opacity-0"
+            enter-to-class="opacity-100"
+            leave-active-class="transition duration-150 ease-in"
+            leave-from-class="opacity-100"
+            leave-to-class="opacity-0"
+        >
+            <div
+                v-if="showPasswordModal"
+                class="fixed inset-0 z-[260] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
+                @click.self="closePasswordModal"
+            >
+                <form
+                    @submit.prevent="submitPasswordUpdate"
+                    class="bg-white dark:bg-[#1A1D22] w-full max-w-sm rounded-3xl p-5 shadow-2xl border border-gray-100 dark:border-[#2A3039] space-y-4 animate-fadeIn"
+                >
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2.5">
+                            <div class="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center text-lg">
+                                <i class="ri-lock-password-line"></i>
+                            </div>
+                            <div>
+                                <h4 class="font-bold text-sm text-gray-900 dark:text-white">Ubah Kata Sandi</h4>
+                                <p class="text-[11px] text-gray-500 dark:text-gray-400">Masukkan sandi lama dan sandi baru</p>
+                            </div>
+                        </div>
+                        <button
+                            type="button"
+                            @click="closePasswordModal"
+                            :disabled="isUpdatingPassword"
+                            class="w-8 h-8 rounded-lg hover:bg-gray-100 dark:hover:bg-white/10 text-gray-400 flex items-center justify-center"
+                        >
+                            <i class="ri-close-line text-lg"></i>
+                        </button>
+                    </div>
+
+                    <div
+                        v-if="passwordMsg"
+                        class="p-2.5 rounded-xl text-xs font-medium flex items-center gap-2"
+                        :class="passwordMsg.type === 'success'
+                            ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30'
+                            : 'bg-red-50 dark:bg-red-500/15 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-500/30'"
+                    >
+                        <i :class="passwordMsg.type === 'success' ? 'ri-checkbox-circle-fill' : 'ri-error-warning-fill'"></i>
+                        <span>{{ passwordMsg.text }}</span>
+                    </div>
+
+                    <div class="space-y-3">
+                        <div>
+                            <label class="block text-[11px] font-semibold text-gray-600 dark:text-gray-300 mb-1">Kata Sandi Saat Ini</label>
+                            <div class="relative">
+                                <input
+                                    v-model="passwordForm.current_password"
+                                    :type="showPwdCurrent ? 'text' : 'password'"
+                                    autocomplete="current-password"
+                                    placeholder="Masukkan sandi saat ini"
+                                    class="w-full px-3 py-2.5 pr-9 rounded-xl border border-gray-200 dark:border-[#2E343D] bg-white dark:bg-[#121417] text-xs text-gray-900 dark:text-white focus:border-primary focus:ring-1 focus:ring-primary"
+                                />
+                                <button
+                                    type="button"
+                                    @click="showPwdCurrent = !showPwdCurrent"
+                                    class="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+                                >
+                                    <i :class="showPwdCurrent ? 'ri-eye-off-line' : 'ri-eye-line'"></i>
+                                </button>
+                            </div>
+                            <p v-if="passwordErrors.current_password" class="text-[11px] text-red-600 dark:text-red-400 mt-1">{{ passwordErrors.current_password }}</p>
+                        </div>
+
+                        <div>
+                            <label class="block text-[11px] font-semibold text-gray-600 dark:text-gray-300 mb-1">Kata Sandi Baru</label>
+                            <div class="relative">
+                                <input
+                                    v-model="passwordForm.password"
+                                    :type="showPwdNew ? 'text' : 'password'"
+                                    autocomplete="new-password"
+                                    placeholder="Minimal 8 karakter"
+                                    class="w-full px-3 py-2.5 pr-9 rounded-xl border border-gray-200 dark:border-[#2E343D] bg-white dark:bg-[#121417] text-xs text-gray-900 dark:text-white focus:border-primary focus:ring-1 focus:ring-primary"
+                                />
+                                <button
+                                    type="button"
+                                    @click="showPwdNew = !showPwdNew"
+                                    class="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+                                >
+                                    <i :class="showPwdNew ? 'ri-eye-off-line' : 'ri-eye-line'"></i>
+                                </button>
+                            </div>
+                            <p v-if="passwordErrors.password" class="text-[11px] text-red-600 dark:text-red-400 mt-1">{{ passwordErrors.password }}</p>
+                        </div>
+
+                        <div>
+                            <label class="block text-[11px] font-semibold text-gray-600 dark:text-gray-300 mb-1">Ulangi Kata Sandi Baru</label>
+                            <input
+                                v-model="passwordForm.password_confirmation"
+                                :type="showPwdNew ? 'text' : 'password'"
+                                autocomplete="new-password"
+                                placeholder="Ketik ulang sandi baru"
+                                class="w-full px-3 py-2.5 rounded-xl border border-gray-200 dark:border-[#2E343D] bg-white dark:bg-[#121417] text-xs text-gray-900 dark:text-white focus:border-primary focus:ring-1 focus:ring-primary"
+                            />
+                            <p v-if="passwordErrors.password_confirmation" class="text-[11px] text-red-600 dark:text-red-400 mt-1">{{ passwordErrors.password_confirmation }}</p>
+                        </div>
+                    </div>
+
+                    <div class="flex gap-2.5 pt-1">
+                        <button
+                            type="button"
+                            @click="closePasswordModal"
+                            :disabled="isUpdatingPassword"
+                            class="flex-1 py-2.5 px-3 rounded-xl bg-gray-100 dark:bg-[#242931] hover:bg-gray-200 dark:hover:bg-[#2E343D] text-gray-700 dark:text-gray-200 font-bold text-xs transition disabled:opacity-50"
+                        >
+                            Batal
+                        </button>
+                        <button
+                            type="submit"
+                            :disabled="isUpdatingPassword"
+                            class="flex-1 py-2.5 px-3 rounded-xl bg-primary hover:bg-primaryDark text-white font-bold text-xs transition flex items-center justify-center gap-1.5 disabled:opacity-75"
+                        >
+                            <i v-if="isUpdatingPassword" class="ri-loader-4-line animate-spin"></i>
+                            <span>{{ isUpdatingPassword ? 'Menyimpan...' : 'Simpan Sandi' }}</span>
+                        </button>
+                    </div>
+                </form>
             </div>
         </Transition>
 
