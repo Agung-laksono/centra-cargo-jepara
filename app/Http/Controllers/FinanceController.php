@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\FinanceUpdated;
 use App\Models\PaymentSettlement;
 use App\Models\Sender;
 use App\Models\SenderDisbursement;
@@ -11,6 +12,7 @@ use App\Models\Shipment;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -434,6 +436,12 @@ class FinanceController extends Controller
             }
         });
 
+        try {
+            broadcast(new FinanceUpdated('cod_verified', auth()->user()?->expedition_id, "{$verifiedCount} resi COD diverifikasi."));
+        } catch (\Throwable $e) {
+            Log::warning('Broadcast FinanceUpdated (verifyCod) failed: '.$e->getMessage());
+        }
+
         return back()->with('success', "{$verifiedCount} resi berhasil diverifikasi masuk kas (Clear / Lunas).");
     }
 
@@ -484,6 +492,12 @@ class FinanceController extends Controller
                 $verifiedCount++;
             }
         });
+
+        try {
+            broadcast(new FinanceUpdated('freight_verified', auth()->user()?->expedition_id, "Ongkos kirim {$verifiedCount} resi dilunaskan."));
+        } catch (\Throwable $e) {
+            Log::warning('Broadcast FinanceUpdated (verifyFreight) failed: '.$e->getMessage());
+        }
 
         return back()->with('success', "Ongkos kirim {$verifiedCount} resi berhasil diverifikasi lunas.");
     }
@@ -607,6 +621,12 @@ class FinanceController extends Controller
 
             return $disbursement->load(['sender', 'items.shipment']);
         });
+
+        try {
+            broadcast(new FinanceUpdated('disbursed', $disbursement->expedition_id, "Pencairan {$disbursement->reference_number} dicatat."));
+        } catch (\Throwable $e) {
+            Log::warning('Broadcast FinanceUpdated (disburse) failed: '.$e->getMessage());
+        }
 
         return back()->with([
             'success' => "Pencairan {$disbursement->reference_number} ke {$sender->business_name} sebesar Rp ".number_format($disbursement->net_amount, 0, ',', '.').' berhasil dicatat!',

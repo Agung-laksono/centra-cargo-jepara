@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\FinanceUpdated;
 use App\Models\Sender;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 
 class SenderController extends Controller
 {
@@ -46,6 +48,12 @@ class SenderController extends Controller
         ]);
 
         $sender->update($validated);
+
+        try {
+            broadcast(new FinanceUpdated('bank_updated', $sender->expedition_id ?? auth()->user()?->expedition_id, "Rekening {$sender->business_name} diperbarui."));
+        } catch (\Throwable $e) {
+            Log::warning('Broadcast FinanceUpdated (updateBank) failed: '.$e->getMessage());
+        }
 
         return back()->with('success', "Data rekening pengirim {$sender->business_name} berhasil diperbarui.");
     }

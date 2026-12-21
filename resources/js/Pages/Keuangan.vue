@@ -1,7 +1,8 @@
 <script setup>
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { router, useForm, usePage, Link } from '@inertiajs/vue3';
 import AdminLayout from '@/Layouts/AdminLayout.vue';
+import { useEcho } from '@/Composables/useEcho';
 
 const props = defineProps({
     summary: Object,
@@ -19,6 +20,14 @@ const props = defineProps({
 const page = usePage();
 const activeTab = ref(props.filters?.tab || 'summary');
 const showMobileFilters = ref(false);
+const isRefreshing = ref(false);
+const { getEcho, connectionState } = useEcho();
+
+let searchDebounceTimer = null;
+let realtimeReloadTimer = null;
+let skipNextSearchWatch = false;
+let subscribedChannels = [];
+let visibilityHandler = null;
 
 const filterForm = ref({
     search: props.filters?.search || '',
@@ -41,7 +50,10 @@ const activeFilterCount = computed(() => {
     return count;
 });
 
+const hasAnyFilter = computed(() => activeFilterCount.value > 0 || Boolean(filterForm.value.search?.trim()));
+
 const applyFilters = () => {
+    clearTimeout(searchDebounceTimer);
     router.get(route('finance.index'), {
         tab: activeTab.value,
         ...filterForm.value,
@@ -53,6 +65,7 @@ const applyFilters = () => {
 };
 
 const resetFilters = () => {
+    skipNextSearchWatch = true;
     filterForm.value = {
         search: '',
         cod_status: 'ALL',
@@ -67,6 +80,7 @@ const resetFilters = () => {
 
 const quickFilterAll = (overrides = {}) => {
     activeTab.value = 'all';
+    skipNextSearchWatch = true;
     filterForm.value = {
         search: '',
         cod_status: 'ALL',
@@ -79,6 +93,100 @@ const quickFilterAll = (overrides = {}) => {
     };
     applyFilters();
 };
+
+const clearSearch = () => {
+    skipNextSearchWatch = true;
+    filterForm.value.search = '';
+    applyFilters();
+};
+
+watch(() => filterForm.value.search, () => {
+    if (skipNextSearchWatch) {
+        skipNextSearchWatch = false;
+        return;
+    }
+    clearTimeout(searchDebounceTimer);
+    searchDebounceTimer = setTimeout(() => {
+        applyFilters();
+    }, 350);
+});
+
+const triggerRealtimeReload = () => {
+    if (verifyForm.processing || disburseForm.processing || bankForm.processing) {
+        return;
+    }
+    isRefreshing.value = true;
+    router.reload({
+        preserveState: true,
+        preserveScroll: true,
+        onFinish: () => {
+            isRefreshing.value = false;
+        },
+    });
+};
+
+const scheduleRealtimeReload = () => {
+    clearTimeout(realtimeReloadTimer);
+    realtimeReloadTimer = setTimeout(() => {
+        triggerRealtimeReload();
+    }, 300);
+};
+
+onMounted(() => {
+    const echo = getEcho();
+    if (echo) {
+        const expId = page.props.auth?.user?.expedition_id;
+
+        const financeChannel = echo.channel('finance');
+        financeChannel.listen('.finance.updated', scheduleRealtimeReload);
+        subscribedChannels.push('finance');
+
+        const shipmentsChannel = echo.channel('shipments');
+        shipmentsChannel
+            .listen('.shipment.created', scheduleRealtimeReload)
+            .listen('.shipment.delivered', scheduleRealtimeReload)
+            .listen('.shipment.status_updated', scheduleRealtimeReload);
+        subscribedChannels.push('shipments');
+
+        if (expId) {
+            const expChannelName = `expedition.${expId}`;
+            const expChannel = echo.channel(expChannelName);
+            expChannel
+                .listen('.finance.updated', scheduleRealtimeReload)
+                .listen('.shipment.created', scheduleRealtimeReload)
+                .listen('.shipment.delivered', scheduleRealtimeReload)
+                .listen('.shipment.status_updated', scheduleRealtimeReload);
+            subscribedChannels.push(expChannelName);
+        }
+    }
+
+    if (typeof document !== 'undefined') {
+        visibilityHandler = () => {
+            if (document.visibilityState === 'visible') {
+                scheduleRealtimeReload();
+            }
+        };
+        document.addEventListener('visibilitychange', visibilityHandler);
+    }
+});
+
+onUnmounted(() => {
+    clearTimeout(searchDebounceTimer);
+    clearTimeout(realtimeReloadTimer);
+    if (typeof document !== 'undefined' && visibilityHandler) {
+        document.removeEventListener('visibilitychange', visibilityHandler);
+        visibilityHandler = null;
+    }
+    try {
+        const echo = getEcho();
+        if (echo) {
+            subscribedChannels.forEach((name) => {
+                echo.leave(name);
+            });
+        }
+    } catch (e) {}
+    subscribedChannels = [];
+});
 
 const exportCsvUrl = computed(() => {
     const params = new URLSearchParams();
@@ -464,16 +572,31 @@ watch(activeTab, () => {
             </nav>
         </template>
 
-        <!-- HEADER QUICK ACTIONS (Export CSV) -->
+        <!-- HEADER QUICK ACTIONS (Live Status + Refresh + Export CSV) -->
         <template #header_actions>
-            <a
-                :href="exportCsvUrl"
-                class="inline-flex items-center justify-center gap-1.5 w-7 h-7 sm:w-auto sm:h-auto sm:px-3 sm:py-1.5 rounded-full sm:rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition shrink-0"
-                title="Export Laporan CSV"
-            >
-                <i class="ri-file-excel-2-line text-sm sm:text-base"></i>
-                <span class="hidden sm:inline">Export CSV</span>
-            </a>
+            <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                <button
+                    type="button"
+                    @click="triggerRealtimeReload"
+                    class="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-full sm:rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-[10px] sm:text-xs font-bold text-gray-700 transition shrink-0"
+                    :title="connectionState === 'connected' ? 'Realtime aktif · Klik untuk muat ulang' : 'Klik untuk muat ulang data'"
+                >
+                    <span
+                        class="w-2 h-2 rounded-full shrink-0"
+                        :class="connectionState === 'connected' ? 'bg-emerald-500 animate-pulse' : 'bg-gray-300'"
+                    ></span>
+                    <span class="hidden md:inline">{{ connectionState === 'connected' ? 'Live' : 'Sync' }}</span>
+                    <i class="ri-refresh-line text-xs" :class="{ 'animate-spin text-primary': isRefreshing }"></i>
+                </button>
+                <a
+                    :href="exportCsvUrl"
+                    class="inline-flex items-center justify-center gap-1.5 w-7 h-7 sm:w-auto sm:h-auto sm:px-3 sm:py-1.5 rounded-full sm:rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition shrink-0"
+                    title="Export Laporan CSV"
+                >
+                    <i class="ri-file-excel-2-line text-sm sm:text-base"></i>
+                    <span class="hidden sm:inline">Export CSV</span>
+                </a>
+            </div>
         </template>
 
         <div class="space-y-3.5 sm:space-y-5 pb-20 lg:pb-6">
@@ -760,9 +883,9 @@ watch(activeTab, () => {
             <!-- TAB 1: MONITORING SEMUA RESI                              -->
             <!-- ========================================================= -->
             <div v-if="activeTab === 'all'" class="space-y-3 sm:space-y-4">
-                <!-- Filter Bar (Compact on Mobile, Full Grid on Desktop) -->
-                <div class="bg-white rounded-xl sm:rounded-2xl border border-gray-200 p-3 sm:p-4 shadow-sm space-y-2.5 sm:space-y-3">
-                    <!-- Search + Mobile Filter Toggle Row -->
+                <!-- Filter Bar (Live Search + Clean Responsive Layout) -->
+                <div class="bg-white rounded-xl sm:rounded-2xl border border-gray-200/90 p-3 sm:p-4 shadow-sm space-y-2.5">
+                    <!-- Top Row: Live Search + Actions -->
                     <div class="flex items-center gap-2">
                         <div class="relative flex-1 min-w-0">
                             <i class="ri-search-line absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm"></i>
@@ -770,17 +893,20 @@ watch(activeTab, () => {
                                 type="text"
                                 v-model="filterForm.search"
                                 @keyup.enter="applyFilters"
-                                placeholder="Cari resi, pengirim, penerima..."
-                                class="w-full rounded-xl border border-gray-200 bg-gray-50 pl-9 pr-3 py-2 text-xs sm:text-sm focus:bg-white focus:border-primary outline-none"
+                                placeholder="Cari no. resi, pengirim, atau penerima..."
+                                class="w-full rounded-xl border border-gray-200 bg-gray-50 pl-9 pr-8 py-2 text-xs sm:text-sm focus:bg-white focus:border-primary focus:ring-1 focus:ring-primary/30 outline-none transition"
                             />
+                            <button
+                                v-if="filterForm.search"
+                                type="button"
+                                @click="clearSearch"
+                                class="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 w-5 h-5 rounded-full flex items-center justify-center"
+                                title="Hapus pencarian"
+                            >
+                                <i class="ri-close-circle-fill text-sm"></i>
+                            </button>
                         </div>
-                        <button
-                            type="button"
-                            @click="applyFilters"
-                            class="md:hidden px-3 py-2 rounded-xl bg-gray-900 text-white text-xs font-bold shrink-0"
-                        >
-                            Cari
-                        </button>
+
                         <button
                             type="button"
                             @click="showMobileFilters = !showMobileFilters"
@@ -789,101 +915,112 @@ watch(activeTab, () => {
                         >
                             <i class="ri-filter-3-line"></i>
                             <span>Filter</span>
-                            <span v-if="activeFilterCount > 0" class="px-1.5 py-0.2 rounded-full bg-primary text-white text-[10px] font-black">
+                            <span v-if="activeFilterCount > 0" class="px-1.5 rounded-full bg-primary text-white text-[10px] font-black">
                                 {{ activeFilterCount }}
                             </span>
                         </button>
+
+                        <button
+                            v-if="hasAnyFilter"
+                            type="button"
+                            @click="resetFilters"
+                            class="hidden md:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-gray-200 bg-gray-50 hover:bg-gray-100 text-gray-700 font-bold text-xs transition shrink-0"
+                        >
+                            <i class="ri-restart-line text-sm"></i>
+                            <span>Reset</span>
+                        </button>
                     </div>
 
-                    <!-- Quick Filter Chips (Mobile & Desktop) -->
-                    <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-                        <button
-                            type="button"
-                            @click="quickFilterAll()"
-                            class="px-2.5 py-1 rounded-full text-[11px] font-bold border whitespace-nowrap transition shrink-0"
-                            :class="activeFilterCount === 0 && !filterForm.search ? 'bg-gray-900 text-white border-gray-900' : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'"
-                        >
-                            Semua
-                        </button>
-                        <button
-                            type="button"
-                            @click="quickFilterAll({ cod_status: 'COLLECTED_BY_DRIVER' })"
-                            class="px-2.5 py-1 rounded-full text-[11px] font-bold border whitespace-nowrap transition shrink-0"
-                            :class="filterForm.cod_status === 'COLLECTED_BY_DRIVER' ? 'bg-amber-500 text-white border-amber-500' : 'bg-amber-50 text-amber-800 border-amber-200'"
-                        >
-                            Di Kurir
-                        </button>
-                        <button
-                            type="button"
-                            @click="quickFilterAll({ cod_status: 'PENDING_VERIFICATION' })"
-                            class="px-2.5 py-1 rounded-full text-[11px] font-bold border whitespace-nowrap transition shrink-0"
-                            :class="filterForm.cod_status === 'PENDING_VERIFICATION' ? 'bg-sky-600 text-white border-sky-600' : 'bg-sky-50 text-sky-800 border-sky-200'"
-                        >
-                            Cek Mutasi
-                        </button>
-                        <button
-                            type="button"
-                            @click="quickFilterAll({ freight_status: 'UNPAID' })"
-                            class="px-2.5 py-1 rounded-full text-[11px] font-bold border whitespace-nowrap transition shrink-0"
-                            :class="filterForm.freight_status === 'UNPAID' ? 'bg-orange-500 text-white border-orange-500' : 'bg-orange-50 text-orange-800 border-orange-200'"
-                        >
-                            Ongkir Belum Lunas
-                        </button>
-                        <button
-                            type="button"
-                            @click="quickFilterAll({ disbursement_status: 'UNPAID_TO_SENDER' })"
-                            class="px-2.5 py-1 rounded-full text-[11px] font-bold border whitespace-nowrap transition shrink-0"
-                            :class="filterForm.disbursement_status === 'UNPAID_TO_SENDER' ? 'bg-purple-600 text-white border-purple-600' : 'bg-purple-50 text-purple-800 border-purple-200'"
-                        >
-                            Belum Cair
-                        </button>
+                    <!-- Quick Filter Chips + Total Counter -->
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 flex-1">
+                            <button
+                                type="button"
+                                @click="quickFilterAll()"
+                                class="px-2.5 py-1 rounded-full text-[11px] font-bold border whitespace-nowrap transition shrink-0"
+                                :class="!hasAnyFilter ? 'bg-gray-900 text-white border-gray-900' : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'"
+                            >
+                                Semua
+                            </button>
+                            <button
+                                type="button"
+                                @click="quickFilterAll({ cod_status: 'COLLECTED_BY_DRIVER' })"
+                                class="px-2.5 py-1 rounded-full text-[11px] font-bold border whitespace-nowrap transition shrink-0"
+                                :class="filterForm.cod_status === 'COLLECTED_BY_DRIVER' ? 'bg-amber-500 text-white border-amber-500' : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100/70'"
+                            >
+                                Di Kurir
+                            </button>
+                            <button
+                                type="button"
+                                @click="quickFilterAll({ cod_status: 'PENDING_VERIFICATION' })"
+                                class="px-2.5 py-1 rounded-full text-[11px] font-bold border whitespace-nowrap transition shrink-0"
+                                :class="filterForm.cod_status === 'PENDING_VERIFICATION' ? 'bg-sky-600 text-white border-sky-600' : 'bg-sky-50 text-sky-800 border-sky-200 hover:bg-sky-100/70'"
+                            >
+                                Cek Mutasi
+                            </button>
+                            <button
+                                type="button"
+                                @click="quickFilterAll({ freight_status: 'UNPAID' })"
+                                class="px-2.5 py-1 rounded-full text-[11px] font-bold border whitespace-nowrap transition shrink-0"
+                                :class="filterForm.freight_status === 'UNPAID' ? 'bg-orange-500 text-white border-orange-500' : 'bg-orange-50 text-orange-800 border-orange-200 hover:bg-orange-100/70'"
+                            >
+                                Ongkir Belum Lunas
+                            </button>
+                            <button
+                                type="button"
+                                @click="quickFilterAll({ disbursement_status: 'UNPAID_TO_SENDER' })"
+                                class="px-2.5 py-1 rounded-full text-[11px] font-bold border whitespace-nowrap transition shrink-0"
+                                :class="filterForm.disbursement_status === 'UNPAID_TO_SENDER' ? 'bg-purple-600 text-white border-purple-600' : 'bg-purple-50 text-purple-800 border-purple-200 hover:bg-purple-100/70'"
+                            >
+                                Belum Cair
+                            </button>
+                        </div>
+                        <span class="hidden sm:inline text-[11px] font-semibold text-gray-400 shrink-0 tabular-nums">
+                            {{ shipments?.total || 0 }} resi
+                        </span>
                     </div>
 
                     <!-- Detailed Filters (Always shown on md+, collapsible on mobile) -->
-                    <div :class="showMobileFilters ? 'block' : 'hidden md:block'" class="space-y-2.5 pt-1 border-t border-gray-100 md:border-t-0 md:pt-0">
-                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-                            <select v-model="filterForm.cod_status" @change="applyFilters" class="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-xs sm:text-sm focus:bg-white focus:border-primary outline-none">
-                                <option value="ALL">Semua Status Uang Masuk COD</option>
-                                <option value="UNPAID">Belum Dibayar / Tempo</option>
-                                <option value="COLLECTED_BY_DRIVER">Tunai di Kurir (Belum Setor)</option>
-                                <option value="PENDING_VERIFICATION">Menunggu Cek Mutasi</option>
-                                <option value="PAID">Sudah Diterima Bos (Clear)</option>
+                    <div :class="showMobileFilters ? 'block' : 'hidden md:block'" class="space-y-2 pt-2 border-t border-gray-100">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2">
+                            <select v-model="filterForm.cod_status" @change="applyFilters" class="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-xs font-medium text-gray-700 focus:bg-white focus:border-primary outline-none">
+                                <option value="ALL">COD: Semua Status</option>
+                                <option value="UNPAID">COD: Belum Dibayar / Tempo</option>
+                                <option value="COLLECTED_BY_DRIVER">COD: Tunai di Kurir</option>
+                                <option value="PENDING_VERIFICATION">COD: Menunggu Cek Mutasi</option>
+                                <option value="PAID">COD: Diterima (Clear)</option>
                                 <option value="NOT_APPLICABLE">Non-COD</option>
                             </select>
-                            <select v-model="filterForm.freight_status" @change="applyFilters" class="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-xs sm:text-sm focus:bg-white focus:border-primary outline-none">
-                                <option value="ALL">Semua Status Ongkos Kirim</option>
-                                <option value="UNPAID">Ongkir Belum Lunas</option>
-                                <option value="PENDING_VERIFICATION">Cek Mutasi Ongkir</option>
-                                <option value="PAID">Ongkir Lunas</option>
+                            <select v-model="filterForm.freight_status" @change="applyFilters" class="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-xs font-medium text-gray-700 focus:bg-white focus:border-primary outline-none">
+                                <option value="ALL">Ongkir: Semua Status</option>
+                                <option value="UNPAID">Ongkir: Belum Lunas</option>
+                                <option value="PENDING_VERIFICATION">Ongkir: Cek Mutasi</option>
+                                <option value="PAID">Ongkir: Lunas</option>
                             </select>
-                            <select v-model="filterForm.disbursement_status" @change="applyFilters" class="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-xs sm:text-sm focus:bg-white focus:border-primary outline-none">
-                                <option value="ALL">Semua Status Pencairan Pengirim</option>
-                                <option value="UNPAID_TO_SENDER">Belum Diteruskan ke Pengirim</option>
-                                <option value="DISBURSED">Sudah Diteruskan ke Pengirim</option>
-                                <option value="NOT_APPLICABLE">Tanpa Tagihan Pengirim</option>
+                            <select v-model="filterForm.disbursement_status" @change="applyFilters" class="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-xs font-medium text-gray-700 focus:bg-white focus:border-primary outline-none">
+                                <option value="ALL">Pencairan: Semua</option>
+                                <option value="UNPAID_TO_SENDER">Pencairan: Belum Diteruskan</option>
+                                <option value="DISBURSED">Pencairan: Sudah Diteruskan</option>
+                                <option value="NOT_APPLICABLE">Pencairan: Tanpa Tagihan</option>
                             </select>
-                            <select v-model="filterForm.sender_id" @change="applyFilters" class="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-xs sm:text-sm focus:bg-white focus:border-primary outline-none">
-                                <option value="">Semua Pengirim</option>
+                            <select v-model="filterForm.sender_id" @change="applyFilters" class="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-xs font-medium text-gray-700 focus:bg-white focus:border-primary outline-none">
+                                <option value="">Pengirim: Semua</option>
                                 <option v-for="s in senders" :key="s.id" :value="s.id">{{ s.business_name }}</option>
                             </select>
+                            <div class="flex items-center gap-1.5 rounded-xl border border-gray-200 bg-gray-50 px-2.5 py-1.5 focus-within:bg-white focus-within:border-primary">
+                                <span class="text-[10px] font-bold text-gray-400 uppercase shrink-0">Dari</span>
+                                <input type="date" v-model="filterForm.date_from" @change="applyFilters" class="w-full bg-transparent border-0 p-0 text-xs font-medium text-gray-700 focus:ring-0 outline-none" />
+                            </div>
+                            <div class="flex items-center gap-1.5 rounded-xl border border-gray-200 bg-gray-50 px-2.5 py-1.5 focus-within:bg-white focus-within:border-primary">
+                                <span class="text-[10px] font-bold text-gray-400 uppercase shrink-0">S/d</span>
+                                <input type="date" v-model="filterForm.date_to" @change="applyFilters" class="w-full bg-transparent border-0 p-0 text-xs font-medium text-gray-700 focus:ring-0 outline-none" />
+                            </div>
                         </div>
-                        <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 items-center">
-                            <div>
-                                <label class="block md:hidden text-[10px] font-bold text-gray-400 mb-0.5">Dari Tanggal</label>
-                                <input type="date" v-model="filterForm.date_from" @change="applyFilters" class="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-xs sm:text-sm focus:bg-white focus:border-primary outline-none" />
-                            </div>
-                            <div>
-                                <label class="block md:hidden text-[10px] font-bold text-gray-400 mb-0.5">Sampai Tanggal</label>
-                                <input type="date" v-model="filterForm.date_to" @change="applyFilters" class="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-xs sm:text-sm focus:bg-white focus:border-primary outline-none" />
-                            </div>
-                            <div class="col-span-2 flex gap-2">
-                                <button @click="applyFilters" class="flex-1 px-4 py-2 rounded-xl bg-gray-900 hover:bg-gray-800 text-white font-bold text-xs sm:text-sm transition">
-                                    Terapkan Filter
-                                </button>
-                                <button @click="resetFilters" class="px-4 py-2 rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-100 font-bold text-xs sm:text-sm transition">
-                                    Reset
-                                </button>
-                            </div>
+
+                        <div v-if="hasAnyFilter" class="flex md:hidden justify-end">
+                            <button @click="resetFilters" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-100 font-bold text-xs transition">
+                                <i class="ri-restart-line"></i> Reset Filter
+                            </button>
                         </div>
                     </div>
                 </div>
@@ -928,11 +1065,18 @@ watch(activeTab, () => {
                         <!-- Financial 2x2 Summary Grid -->
                         <div class="grid grid-cols-2 gap-2 bg-gray-50 rounded-xl p-2.5 border border-gray-100">
                             <div>
-                                <div class="text-[10px] font-bold text-gray-400 uppercase">Tagihan Pengirim</div>
-                                <div class="font-black text-sm text-gray-900 tabular-nums">{{ formatRupiah(s.goods_value) }}</div>
-                                <div class="text-[10px] text-gray-500">
-                                    {{ s.payment_type === 'COD' ? `COD: ${formatRupiah(s.total_cod)}` : 'Non-COD' }}
-                                </div>
+                                <div class="text-[10px] font-bold text-gray-400 uppercase">Tagihan di Resi</div>
+                                <template v-if="s.payment_type === 'COD'">
+                                    <div class="font-black text-sm text-gray-900 tabular-nums">{{ formatRupiah(s.total_cod) }}</div>
+                                    <div class="text-[10px] text-gray-500">
+                                        Barang: {{ formatRupiah(s.goods_value) }}
+                                        <span v-if="s.freight_payer === 'RECIPIENT'"> (+Ongkir)</span>
+                                    </div>
+                                </template>
+                                <template v-else>
+                                    <div class="font-black text-sm text-gray-900 tabular-nums">{{ formatRupiah(s.freight_fee) }}</div>
+                                    <div class="text-[10px] text-gray-500">Non-COD (Ongkir)</div>
+                                </template>
                             </div>
 
                             <div>
@@ -1019,13 +1163,13 @@ watch(activeTab, () => {
                     <div class="overflow-x-auto">
                         <table class="w-full text-left border-collapse text-sm">
                             <thead>
-                                <tr class="bg-gray-50 border-b border-gray-200 text-[11px] uppercase tracking-wider text-gray-500 font-bold">
-                                    <th class="p-4">Resi &amp; Pengirim</th>
-                                    <th class="p-4">Tagihan Pengirim</th>
-                                    <th class="p-4">Uang Masuk (COD)</th>
-                                    <th class="p-4">Ongkos Kirim</th>
-                                    <th class="p-4">Teruskan ke Pengirim</th>
-                                    <th class="p-4 text-right">Aksi Cepat</th>
+                                <tr class="bg-gray-50/90 border-b border-gray-200 text-[11px] uppercase tracking-wider text-gray-500 font-bold">
+                                    <th class="px-3.5 py-3 whitespace-nowrap">Resi &amp; Pengirim</th>
+                                    <th class="px-3.5 py-3 whitespace-nowrap">Tagihan Pengirim (Resi)</th>
+                                    <th class="px-3.5 py-3 whitespace-nowrap">Uang Masuk (COD)</th>
+                                    <th class="px-3.5 py-3 whitespace-nowrap">Ongkos Kirim</th>
+                                    <th class="px-3.5 py-3 whitespace-nowrap">Pencairan Pengirim</th>
+                                    <th class="px-3.5 py-3 text-right whitespace-nowrap">Aksi Cepat</th>
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-gray-100">
@@ -1035,19 +1179,21 @@ watch(activeTab, () => {
                                     </td>
                                 </tr>
                                 <tr v-for="s in shipments.data" :key="s.id" class="hover:bg-gray-50/70 transition">
-                                    <td class="p-4 align-top">
-                                        <div class="font-mono font-black text-gray-900">{{ s.tracking_number }}</div>
+                                    <td class="px-3.5 py-3 align-top min-w-[200px]">
+                                        <div class="flex items-center gap-2 flex-wrap">
+                                            <span class="font-mono font-black text-gray-900">{{ s.tracking_number }}</span>
+                                            <span class="px-1.5 py-0.5 rounded bg-gray-100 text-gray-700 text-[10px] font-semibold whitespace-nowrap">{{ s.current_status }}</span>
+                                        </div>
                                         <div class="text-xs font-bold text-primary mt-0.5">{{ s.sender?.business_name || '-' }}</div>
                                         <div class="text-xs text-gray-500 mt-0.5">Penerima: {{ s.recipient_name }}</div>
-                                        <div class="text-[11px] text-gray-400 mt-1 flex flex-wrap items-center gap-2">
+                                        <div class="text-[11px] text-gray-400 mt-1 flex items-center gap-2">
                                             <span>{{ s.created_at }}</span>
-                                            <span class="px-1.5 py-0.5 rounded bg-gray-100 text-gray-700 font-semibold">{{ s.current_status }}</span>
                                             <button
                                                 v-if="s.pod_photo_url"
                                                 @click="previewImageUrl = s.pod_photo_url"
-                                                class="text-emerald-700 hover:underline font-bold inline-flex items-center gap-1"
+                                                class="text-emerald-700 hover:underline font-bold inline-flex items-center gap-1 whitespace-nowrap"
                                             >
-                                                <i class="ri-camera-fill"></i> Foto POD
+                                                <i class="ri-camera-fill"></i> POD
                                             </button>
                                         </div>
                                         <div v-if="s.received_by_name" class="text-[11px] text-emerald-700 font-medium mt-0.5">
@@ -1055,22 +1201,38 @@ watch(activeTab, () => {
                                         </div>
                                     </td>
 
-                                    <td class="p-4 align-top">
-                                        <div class="font-black text-gray-900">{{ formatRupiah(s.goods_value) }}</div>
-                                        <div class="text-[11px] text-gray-500 mt-0.5">
-                                            {{ s.payment_type === 'COD' ? `Ditagih COD: ${formatRupiah(s.total_cod)}` : 'Non-COD' }}
-                                        </div>
+                                    <td class="px-3.5 py-3 align-top whitespace-nowrap">
+                                        <template v-if="s.payment_type === 'COD'">
+                                            <div class="font-black text-gray-900 tabular-nums">{{ formatRupiah(s.total_cod) }}</div>
+                                            <div class="flex items-center gap-1.5 mt-1">
+                                                <span class="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-bold">COD Resi</span>
+                                                <span class="text-[11px] text-gray-500">
+                                                    Barang: {{ formatRupiah(s.goods_value) }}
+                                                </span>
+                                            </div>
+                                            <div v-if="s.freight_payer === 'RECIPIENT'" class="text-[10px] text-amber-700 font-semibold mt-0.5">
+                                                Termasuk ongkir {{ formatRupiah(s.freight_fee) }}
+                                            </div>
+                                        </template>
+                                        <template v-else>
+                                            <div class="font-black text-gray-900 tabular-nums">{{ formatRupiah(s.freight_fee) }}</div>
+                                            <div class="flex items-center gap-1.5 mt-1">
+                                                <span class="px-1.5 py-0.5 rounded bg-gray-100 border border-gray-200 text-gray-600 text-[10px] font-bold">Non-COD</span>
+                                                <span class="text-[11px] text-gray-400">Tanpa tagihan barang</span>
+                                            </div>
+                                        </template>
                                     </td>
 
-                                    <td class="p-4 align-top space-y-1">
-                                        <span class="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold border" :class="codStatusMeta(s.payment_status).cls">
+                                    <td class="px-3.5 py-3 align-top space-y-1 min-w-[175px]">
+                                        <span class="inline-flex items-center px-2.5 py-0.5 rounded-lg text-[11px] font-bold border whitespace-nowrap" :class="codStatusMeta(s.payment_status).cls">
                                             {{ codStatusMeta(s.payment_status).label }}
                                         </span>
                                         <div v-if="s.driver_collector_name && s.payment_status === 'COLLECTED_BY_DRIVER'" class="text-[11px] text-amber-700 font-medium">
                                             Kurir: {{ s.driver_collector_name }}
                                         </div>
-                                        <div v-if="s.payment_verifier_name && s.payment_status === 'PAID'" class="text-[11px] text-emerald-700">
-                                            Clear oleh {{ s.payment_verifier_name }} ({{ s.payment_verified_at }})
+                                        <div v-if="s.payment_verifier_name && s.payment_status === 'PAID'" class="text-[11px] text-emerald-700 leading-snug">
+                                            <div>Oleh {{ s.payment_verifier_name }}</div>
+                                            <div v-if="s.payment_verified_at" class="text-[10px] text-emerald-600/80">{{ s.payment_verified_at }}</div>
                                         </div>
                                         <div v-if="s.payment_notes" class="text-[11px] text-gray-500 italic">
                                             "{{ s.payment_notes }}"
@@ -1078,61 +1240,64 @@ watch(activeTab, () => {
                                         <button
                                             v-if="s.payment_proof_url"
                                             @click="previewImageUrl = s.payment_proof_url"
-                                            class="text-[11px] font-bold text-sky-700 hover:underline inline-flex items-center gap-1"
+                                            class="text-[11px] font-bold text-sky-700 hover:underline inline-flex items-center gap-1 whitespace-nowrap"
                                         >
                                             <i class="ri-image-line"></i> Lihat Bukti Bayar
                                         </button>
                                     </td>
 
-                                    <td class="p-4 align-top space-y-1">
-                                        <div class="font-bold text-gray-800">{{ formatRupiah(s.freight_fee) }}</div>
-                                        <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold border" :class="freightStatusMeta(s.freight_status).cls">
-                                            {{ freightStatusMeta(s.freight_status).label }}
+                                    <td class="px-3.5 py-3 align-top space-y-1 whitespace-nowrap">
+                                        <div class="font-bold text-gray-900 tabular-nums">{{ formatRupiah(s.freight_fee) }}</div>
+                                        <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold border whitespace-nowrap" :class="freightStatusMeta(s.freight_status).cls">
+                                            {{ freightStatusMeta(s.freight_status).shortLabel }}
                                         </span>
                                         <div class="text-[11px] text-gray-500">
-                                            {{ s.freight_payer === 'RECIPIENT' ? 'Ditanggung Penerima' : 'Urusan Pengirim' }}
+                                            {{ s.freight_payer === 'RECIPIENT' ? 'Ikut COD Penerima' : 'Urusan Pengirim' }}
                                         </div>
                                     </td>
 
-                                    <td class="p-4 align-top space-y-1">
-                                        <span class="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-bold border" :class="disbursementStatusMeta(s.disbursement_status).cls">
+                                    <td class="px-3.5 py-3 align-top space-y-1 whitespace-nowrap">
+                                        <span class="inline-flex items-center px-2.5 py-0.5 rounded-lg text-[11px] font-bold border whitespace-nowrap" :class="disbursementStatusMeta(s.disbursement_status).cls">
                                             {{ disbursementStatusMeta(s.disbursement_status).label }}
                                         </span>
                                         <div v-if="s.disbursement_reference" class="text-[11px] font-mono text-gray-600">
-                                            Ref: {{ s.disbursement_reference }} ({{ s.disbursed_at }})
+                                            <div>{{ s.disbursement_reference }}</div>
+                                            <div v-if="s.disbursed_at" class="text-[10px] text-gray-400">{{ s.disbursed_at }}</div>
                                         </div>
                                     </td>
 
-                                    <td class="p-4 align-top text-right space-y-1.5 whitespace-nowrap">
-                                        <button
-                                            v-if="s.payment_type === 'COD' && s.total_cod > 0 && s.payment_status !== 'PAID'"
-                                            @click="openVerifyCodModal([s], s.payment_status === 'COLLECTED_BY_DRIVER' ? 'CASH_DRIVER_SETTLEMENT' : 'TRANSFER_BOSS')"
-                                            class="block w-full px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition"
-                                        >
-                                            Verifikasi COD Masuk
-                                        </button>
-                                        <button
-                                            v-if="s.freight_fee > 0 && s.freight_status !== 'PAID'"
-                                            @click="openVerifyFreightModal([s])"
-                                            class="block w-full px-3 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold transition"
-                                        >
-                                            Lunaskan Ongkir
-                                        </button>
-                                        <button
-                                            v-if="s.disbursement_status === 'UNPAID_TO_SENDER'"
-                                            @click="activeTab = 'disbursement'"
-                                            class="block w-full px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold transition"
-                                        >
-                                            Teruskan Dana
-                                        </button>
-                                        <a
-                                            v-if="s.disbursement_id"
-                                            :href="route('finance.disbursements.print', s.disbursement_id)"
-                                            target="_blank"
-                                            class="inline-flex items-center justify-center gap-1 w-full px-3 py-1.5 rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-100 text-xs font-bold transition"
-                                        >
-                                            <i class="ri-printer-line"></i> Slip Pencairan
-                                        </a>
+                                    <td class="px-3.5 py-3 align-top text-right whitespace-nowrap">
+                                        <div class="inline-flex flex-col items-stretch gap-1.5 min-w-[128px]">
+                                            <button
+                                                v-if="s.payment_type === 'COD' && s.total_cod > 0 && s.payment_status !== 'PAID'"
+                                                @click="openVerifyCodModal([s], s.payment_status === 'COLLECTED_BY_DRIVER' ? 'CASH_DRIVER_SETTLEMENT' : 'TRANSFER_BOSS')"
+                                                class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition text-center"
+                                            >
+                                                Verifikasi COD
+                                            </button>
+                                            <button
+                                                v-if="s.freight_fee > 0 && s.freight_status !== 'PAID'"
+                                                @click="openVerifyFreightModal([s])"
+                                                class="px-3 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold transition text-center"
+                                            >
+                                                Lunaskan Ongkir
+                                            </button>
+                                            <button
+                                                v-if="s.disbursement_status === 'UNPAID_TO_SENDER'"
+                                                @click="activeTab = 'disbursement'"
+                                                class="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold transition text-center"
+                                            >
+                                                Teruskan Dana
+                                            </button>
+                                            <a
+                                                v-if="s.disbursement_id"
+                                                :href="route('finance.disbursements.print', s.disbursement_id)"
+                                                target="_blank"
+                                                class="inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-100 text-xs font-bold transition"
+                                            >
+                                                <i class="ri-printer-line"></i> Slip Pencairan
+                                            </a>
+                                        </div>
                                     </td>
                                 </tr>
                             </tbody>
