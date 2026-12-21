@@ -454,7 +454,7 @@ onUnmounted(async () => {
             v-if="showClose" 
             @click="handleClose" 
             type="button" 
-            class="absolute top-2 right-2.5 z-50 bg-black/75 hover:bg-black text-white w-8 h-8 rounded-full flex items-center justify-center transition-all backdrop-blur-md border border-white/20 shadow-lg active:scale-90 pointer-events-auto cursor-pointer"
+            class="absolute top-[max(0.5rem,env(safe-area-inset-top,0px))] right-2.5 z-50 bg-black/75 hover:bg-black text-white w-8 h-8 rounded-full flex items-center justify-center transition-all backdrop-blur-md border border-white/20 shadow-lg active:scale-90 pointer-events-auto cursor-pointer"
             title="Tutup & Matikan Kamera"
         >
             <i class="ri-close-line text-lg leading-none"></i>
@@ -463,7 +463,7 @@ onUnmounted(async () => {
         <!-- Camera Selector Button (Pojok Kiri Atas - HANYA ICON KAMERA SAJA) -->
         <div 
             v-if="availableCameras.length > 0" 
-            class="absolute top-2 left-2.5 z-50 pointer-events-auto"
+            class="absolute top-[max(0.5rem,env(safe-area-inset-top,0px))] left-2.5 z-50 pointer-events-auto"
             title="Ganti Lensa Kamera"
         >
             <div class="relative w-8 h-8 rounded-full bg-black/75 hover:bg-black text-white flex items-center justify-center transition-all backdrop-blur-md border border-white/20 shadow-lg active:scale-90 cursor-pointer overflow-hidden">

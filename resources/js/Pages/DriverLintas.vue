@@ -1351,10 +1351,12 @@ const isKoliScannerFullscreen = computed(() => isKoliValidatorOpen.value && isSc
 const syncKoliScannerStatusBar = (hideTopBar) => {
     if (typeof window === 'undefined' || !window.Capacitor?.isNativePlatform?.()) return;
     if (hideTopBar) {
+        StatusBar.setOverlaysWebView({ overlay: true }).catch(() => {});
         StatusBar.hide().catch(() => {});
         window.Capacitor?.Plugins?.SystemBars?.hide?.({ bar: 'StatusBar' }).catch(() => {});
         window.Capacitor?.Plugins?.SystemBars?.hide?.({ bar: 'NavigationBar' }).catch(() => {});
     } else {
+        StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
         StatusBar.show().catch(() => {});
         window.Capacitor?.Plugins?.SystemBars?.show?.({ bar: 'StatusBar' }).catch(() => {});
         window.Capacitor?.Plugins?.SystemBars?.hide?.({ bar: 'NavigationBar' }).catch(() => {});
@@ -2485,8 +2487,7 @@ onUnmounted(() => {
                         <!-- 1. Live Camera Preview (Ketika Scanner Aktif) -->
                         <div
                             v-if="isScannerOpen"
-                            class="w-full bg-black relative"
-                            style="height: calc(215px + env(safe-area-inset-top, 0px)); padding-top: env(safe-area-inset-top, 0px);"
+                            class="w-full h-[230px] bg-black relative"
                         >
                             <BarcodeScanner
                                 :cleanView="true"
