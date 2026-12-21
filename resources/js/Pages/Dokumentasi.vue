@@ -59,6 +59,19 @@
                         </button>
                         <button
                             type="button"
+                            @click="activeMainTab = 'finance'"
+                            :class="[
+                                'flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all duration-200',
+                                activeMainTab === 'finance'
+                                    ? 'bg-white text-dark shadow-sm scale-[1.02]'
+                                    : 'text-gray-600 hover:text-dark hover:bg-white/40'
+                            ]"
+                        >
+                            <i class="ri-wallet-3-line text-base sm:text-lg text-emerald-600"></i>
+                            <span>Panduan Keuangan (Story)</span>
+                        </button>
+                        <button
+                            type="button"
                             @click="activeMainTab = 'dev'"
                             :class="[
                                 'flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all duration-200',
@@ -469,6 +482,203 @@
                     </div>
                 </div>
 
+            </div>
+
+            <!-- ========================================================================= -->
+            <!-- TAB 1B: PANDUAN KEUANGAN (STORYTELLING & SOP REKONSILIASI)                -->
+            <!-- ========================================================================= -->
+            <div v-if="activeMainTab === 'finance'" class="space-y-6 sm:space-y-8">
+                <!-- Hero Analogi: Tiga Amplop Titipan -->
+                <div class="bg-gradient-to-br from-emerald-900 via-slate-900 to-slate-800 text-white rounded-3xl p-6 sm:p-8 shadow-lg relative overflow-hidden">
+                    <div class="absolute -right-10 -top-10 w-64 h-64 bg-emerald-400/10 rounded-full blur-3xl pointer-events-none"></div>
+                    <div class="relative z-10 space-y-4">
+                        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-200 text-xs font-bold uppercase tracking-wider">
+                            <i class="ri-book-open-line"></i> Storytelling &amp; Analogi Keuangan
+                        </div>
+                        <h3 class="text-xl sm:text-3xl font-black leading-tight">
+                            Kisah "Tiga Amplop Titipan" di Meja Kasir Kargo Mebel
+                        </h3>
+                        <p class="text-xs sm:text-sm text-slate-200 max-w-3xl leading-relaxed">
+                            Uang yang berputar di bisnis ekspedisi mebel <strong>bukan semuanya milik ekspedisi</strong>. Supaya uang pengirim, uang ongkos truk, dan uang yang masih di kantong supir tidak pernah tercampur, bayangkan setiap 1 resi melahirkan <strong>3 Amplop Berbeda</strong> di atas meja kasir:
+                        </p>
+
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4 pt-2">
+                            <div class="bg-white/10 backdrop-blur-sm border border-white/15 rounded-2xl p-4 space-y-1.5">
+                                <div class="flex items-center justify-between">
+                                    <span class="text-xs font-black text-amber-300 uppercase">Amplop 1 · Uang Masuk</span>
+                                    <i class="ri-hand-coin-line text-amber-300 text-lg"></i>
+                                </div>
+                                <div class="font-bold text-sm text-white">Tagihan COD dari Penerima</div>
+                                <p class="text-xs text-slate-300 leading-relaxed">
+                                    Menjawab pertanyaan: <em>"Uang dari penerima sudah sampai mana?"</em> (Masih tempo, masih di dompet supir, baru klaim transfer, atau sudah masuk kas Bos/Clear).
+                                </p>
+                            </div>
+
+                            <div class="bg-white/10 backdrop-blur-sm border border-white/15 rounded-2xl p-4 space-y-1.5">
+                                <div class="flex items-center justify-between">
+                                    <span class="text-xs font-black text-orange-300 uppercase">Amplop 2 · Hak Ekspedisi</span>
+                                    <i class="ri-truck-line text-orange-300 text-lg"></i>
+                                </div>
+                                <div class="font-bold text-sm text-white">Ongkos Kirim Truk</div>
+                                <p class="text-xs text-slate-300 leading-relaxed">
+                                    Pendapatan asli ekspedisi kita. Bisa dibayar pengirim langsung, ikut ditagihkan COD ke penerima, atau dipotong otomatis saat pencairan dana.
+                                </p>
+                            </div>
+
+                            <div class="bg-white/10 backdrop-blur-sm border border-white/15 rounded-2xl p-4 space-y-1.5">
+                                <div class="flex items-center justify-between">
+                                    <span class="text-xs font-black text-purple-300 uppercase">Amplop 3 · Hak Pengirim</span>
+                                    <i class="ri-send-plane-2-line text-purple-300 text-lg"></i>
+                                </div>
+                                <div class="font-bold text-sm text-white">Teruskan Dana ke Pengirim</div>
+                                <p class="text-xs text-slate-300 leading-relaxed">
+                                    Harga barang milik pengirim yang harus kita transfer balik, setelah Amplop 1 berstatus <strong>Clear</strong> dan potongan ongkir (jika ada) dihitung bersih.
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="bg-amber-400/15 border border-amber-300/30 rounded-2xl p-3.5 text-xs text-amber-100 flex items-start gap-2.5">
+                            <i class="ri-lightbulb-flash-line text-lg text-amber-300 shrink-0 mt-0.5"></i>
+                            <span>
+                                <strong>Aturan Emas Kasir:</strong> Jangan hitung Amplop 1 sebelum uang mendarat di laci/rekening Bos (<em>Clear</em>), jangan campur Amplop 2 dengan Amplop 3, dan jangan bagikan Amplop 3 sebelum Amplop 1 <em>Clear</em> (kecuali Bos sengaja memberi <strong>Talangan</strong>).
+                            </span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Babak 1 - 4 Storytelling Alur -->
+                <div class="bg-white rounded-3xl shadow-sm border border-gray-100 overflow-hidden">
+                    <div class="px-6 py-5 border-b border-gray-100 bg-gray-50/60">
+                        <span class="text-xs font-bold text-emerald-600 uppercase tracking-wider">Babak Demi Babak</span>
+                        <h3 class="font-black text-lg text-dark mt-0.5">Perjalanan Satu Set Meja Makan Rp 5.000.000 dari Tahunan ke Jakarta</h3>
+                    </div>
+
+                    <div class="p-6 sm:p-8 space-y-6">
+                        <div class="relative pl-6 sm:pl-8 border-l-2 border-emerald-200 space-y-6">
+                            <!-- Babak 1 -->
+                            <div class="relative">
+                                <div class="absolute -left-[35px] sm:-left-[43px] top-0 w-8 h-8 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-xs ring-4 ring-blue-50">1</div>
+                                <div class="bg-slate-50 rounded-2xl p-5 border border-slate-100 space-y-2">
+                                    <h4 class="font-bold text-base text-dark">Babak 1: Resi Lahir di Loket (<code class="text-xs bg-white px-1.5 py-0.5 rounded border">/buat-resi</code>)</h4>
+                                    <p class="text-xs sm:text-sm text-gray-600 leading-relaxed">
+                                        Pak Hendra (<em>CV Jati Pesona Ukir</em>) mengirim meja makan Rp 5.000.000 ke Pak Budi di Jakarta dengan ongkir Rp 1.000.000. Di Langkah 4, Admin menentukan isi Amplop 1 &amp; 2:
+                                    </p>
+                                    <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5 pt-1 text-xs">
+                                        <div class="bg-white p-3 rounded-xl border border-gray-200">
+                                            <span class="font-bold text-emerald-700 block">A. COD · Ongkir Urusan Pengirim</span>
+                                            <span class="text-gray-600">Kurir tagih ke penerima <strong>Rp 5.000.000</strong>. Ongkir Rp 1.000.000 ditagih ke pengirim / dipotong saat pencairan.</span>
+                                        </div>
+                                        <div class="bg-white p-3 rounded-xl border border-gray-200">
+                                            <span class="font-bold text-sky-700 block">B. COD · Ongkir Ikut Penerima</span>
+                                            <span class="text-gray-600">Kurir tagih sekaligus <strong>Rp 6.000.000</strong>. Saat COD masuk kas, ongkir Rp 1.000.000 otomatis ikut lunas.</span>
+                                        </div>
+                                        <div class="bg-white p-3 rounded-xl border border-gray-200">
+                                            <span class="font-bold text-gray-700 block">C. Non-COD (PREPAID)</span>
+                                            <span class="text-gray-600">Tagihan barang Rp 0. Kurir tidak menagih barang, hanya ongkir Rp 1.000.000 yang perlu dilunasi.</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Babak 2 -->
+                            <div class="relative">
+                                <div class="absolute -left-[35px] sm:-left-[43px] top-0 w-8 h-8 rounded-full bg-amber-500 text-white flex items-center justify-center font-bold text-xs ring-4 ring-amber-50">2</div>
+                                <div class="bg-slate-50 rounded-2xl p-5 border border-slate-100 space-y-2">
+                                    <h4 class="font-bold text-base text-dark">Babak 2: Di Jakarta, Supir Melapor Pembayaran (<code class="text-xs bg-white px-1.5 py-0.5 rounded border">/supir/lintas</code>)</h4>
+                                    <p class="text-xs sm:text-sm text-gray-600 leading-relaxed">
+                                        Begitu barang diturunkan dan supir menekan <strong>Selesaikan Antaran</strong>, sistem langsung mengabarkan ke halaman <code class="bg-white px-1 rounded border">/keuangan</code> secara <strong>realtime</strong> sesuai kondisi nyata di lokasi:
+                                    </p>
+                                    <ul class="text-xs text-gray-700 space-y-1.5 list-disc list-inside">
+                                        <li><strong>Tunai di Kurir (<code>CASH_DRIVER</code>):</strong> Uang sudah di dompet supir, <em>belum sampai kantor</em> → masuk tab <strong>Setoran &amp; Mutasi</strong> bagian <em>Setoran Tunai Kurir</em>.</li>
+                                        <li><strong>Transfer ke Bos (<code>TRANSFER_BOSS</code>):</strong> Penerima transfer &amp; supir upload foto bukti → masuk bagian <em>Verifikasi Mutasi Transfer ke Bos</em>.</li>
+                                        <li><strong>Tempo (<code>TEMPO</code>):</strong> Toko janji bayar nanti → tetap berstatus <em>Belum Dibayar</em> &amp; masuk KPI <em>Piutang COD</em>.</li>
+                                    </ul>
+                                </div>
+                            </div>
+
+                            <!-- Babak 3 -->
+                            <div class="relative">
+                                <div class="absolute -left-[35px] sm:-left-[43px] top-0 w-8 h-8 rounded-full bg-emerald-600 text-white flex items-center justify-center font-bold text-xs ring-4 ring-emerald-50">3</div>
+                                <div class="bg-slate-50 rounded-2xl p-5 border border-slate-100 space-y-2">
+                                    <h4 class="font-bold text-base text-dark">Babak 3: Meja Kasir Memverifikasi Kas Masuk (<code class="text-xs bg-white px-1.5 py-0.5 rounded border">Setoran &amp; Mutasi</code>)</h4>
+                                    <p class="text-xs sm:text-sm text-gray-600 leading-relaxed">
+                                        Uang dari lapangan <strong>tidak pernah otomatis dianggap Clear</strong> sebelum Mbak Siti (Keuangan) atau Bos memverifikasi fisiknya:
+                                    </p>
+                                    <ul class="text-xs text-gray-700 space-y-1.5 list-disc list-inside">
+                                        <li>Saat supir pulang &amp; menyerahkan uang tunai: centang resi → klik <strong>Terima Setoran</strong> → status resmi <strong>Clear (PAID)</strong>.</li>
+                                        <li>Saat cek m-banking mutasi rekening Bos cocok dengan bukti transfer: klik <strong>Konfirmasi Mutasi Sudah Masuk</strong> → status resmi <strong>Clear (PAID)</strong>.</li>
+                                    </ul>
+                                </div>
+                            </div>
+
+                            <!-- Babak 4 -->
+                            <div class="relative">
+                                <div class="absolute -left-[35px] sm:-left-[43px] top-0 w-8 h-8 rounded-full bg-purple-600 text-white flex items-center justify-center font-bold text-xs ring-4 ring-purple-50">4</div>
+                                <div class="bg-slate-50 rounded-2xl p-5 border border-slate-100 space-y-2">
+                                    <h4 class="font-bold text-base text-dark">Babak 4: Menyerahkan Hak Pengirim (<code class="text-xs bg-white px-1.5 py-0.5 rounded border">Cairkan Dana</code>)</h4>
+                                    <p class="text-xs sm:text-sm text-gray-600 leading-relaxed">
+                                        Resi yang belum diteruskan ke pengirim dikumpulkan per nama pengirim. Saat tombol <strong>Cairkan</strong> ditekan:
+                                    </p>
+                                    <ul class="text-xs text-gray-700 space-y-1.5 list-disc list-inside">
+                                        <li><strong>Proteksi Anti-Bocor:</strong> Jika COD belum <em>Clear</em>, sistem menolak pencairan kecuali Bos sengaja mencentang <strong>Talangi / Cairkan Duluan</strong> (slip otomatis ditandai <em>Talangan</em>).</li>
+                                        <li><strong>Potong Ongkir Otomatis:</strong> Jika dicentang, ongkir yang belum lunas (<em>Urusan Pengirim</em>) otomatis dipotong dari nilai barang dan langsung melunasi ongkirnya.</li>
+                                        <li><strong>Slip &amp; WhatsApp 1 Klik:</strong> Setelah disimpan, muncul tombol <strong>Cetak Slip Pencairan</strong> dan <strong>Kirim Rincian via WhatsApp</strong> berisi rekap resi, potongan, dan nominal netto ke nomor pengirim.</li>
+                                    </ul>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Peta 5 Tab & SOP Harian -->
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <div class="bg-white rounded-3xl shadow-sm border border-gray-100 p-6 space-y-4">
+                        <h3 class="font-black text-base text-dark flex items-center gap-2">
+                            <i class="ri-layout-grid-line text-primary"></i> Peta Fungsi 5 Tab di Halaman /keuangan
+                        </h3>
+                        <div class="space-y-2.5 text-xs">
+                            <div class="p-3 rounded-xl bg-gray-50 border border-gray-100">
+                                <strong class="text-dark">1. Ringkasan:</strong> 6 kartu KPI utama (bisa diketuk untuk pintasan) + 5 riwayat uang masuk &amp; pencairan terbaru.
+                            </div>
+                            <div class="p-3 rounded-xl bg-gray-50 border border-gray-100">
+                                <strong class="text-dark">2. Semua Resi:</strong> Pencarian live, chip filter cepat, filter tanggal/pengirim, kolom Tagihan di Resi, &amp; Export Laporan CSV.
+                            </div>
+                            <div class="p-3 rounded-xl bg-gray-50 border border-gray-100">
+                                <strong class="text-dark">3. Setoran &amp; Mutasi:</strong> Pintu masuk uang kas (Setoran Tunai Kurir, Cek Mutasi Transfer, Pelunasan Ongkir).
+                            </div>
+                            <div class="p-3 rounded-xl bg-gray-50 border border-gray-100">
+                                <strong class="text-dark">4. Cairkan Dana:</strong> Penerusan dana tagihan per pengirim, edit rekening bank, hitung potongan, cetak slip &amp; kirim WA.
+                            </div>
+                            <div class="p-3 rounded-xl bg-gray-50 border border-gray-100">
+                                <strong class="text-dark">5. Riwayat:</strong> Jejak audit permanen seluruh pencairan (DISB-...) &amp; verifikasi uang masuk beserta bukti foto.
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="bg-white rounded-3xl shadow-sm border border-gray-100 p-6 space-y-4">
+                        <h3 class="font-black text-base text-dark flex items-center gap-2">
+                            <i class="ri-checkbox-multiple-line text-emerald-600"></i> Checklist Rutin Staff Keuangan (SOP 5 Menit)
+                        </h3>
+                        <div class="space-y-2.5 text-xs text-gray-700">
+                            <div class="p-3 rounded-xl bg-emerald-50/60 border border-emerald-100">
+                                <strong class="text-emerald-900 block">08:30 · Cek Tab Ringkasan</strong>
+                                Pantau nominal <em>Menunggu Cek Mutasi</em> dan daftar <em>Piutang Tempo</em> yang jatuh tempo hari ini.
+                            </div>
+                            <div class="p-3 rounded-xl bg-sky-50/60 border border-sky-100">
+                                <strong class="text-sky-900 block">09:00 · Cek Mutasi Bank</strong>
+                                Buka tab <em>Setoran &amp; Mutasi</em>, cocokkan bukti transfer supir dengan mutasi m-banking Bos lalu klik Clear.
+                            </div>
+                            <div class="p-3 rounded-xl bg-amber-50/60 border border-amber-100">
+                                <strong class="text-amber-900 block">Siang/Sore · Terima Setoran Truk Pulang</strong>
+                                Hitung uang fisik dari supir lintas, centang resi di <em>Setoran Tunai Kurir</em>, lalu terima setoran.
+                            </div>
+                            <div class="p-3 rounded-xl bg-purple-50/60 border border-purple-100">
+                                <strong class="text-purple-900 block">16:00 · Cairkan Hak Pengirim</strong>
+                                Buka <em>Cairkan Dana</em>, transfer ke rekening pengirim untuk resi yang sudah Clear, cetak slip &amp; kirim rincian WA.
+                            </div>
+                        </div>
+                    </div>
+                </div>
             </div>
 
             <!-- ========================================================================= -->

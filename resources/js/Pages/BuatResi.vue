@@ -1230,18 +1230,22 @@ const processRecipientWithAi = async () => {
         <template #header_tabs>
             <nav class="flex bg-gray-100/80 p-0.5 md:p-1 rounded-lg md:rounded-xl border border-gray-200/50 items-center shrink-0" aria-label="Tabs">
                 <button 
+                    type="button"
                     @click="activeTab = 'form'" 
-                    class="px-2 md:px-4 py-1 md:py-1.5 rounded-md md:rounded-lg font-bold text-[10px] md:text-xs transition-all flex items-center gap-1"
+                    class="px-2.5 md:px-4 py-1 md:py-1.5 rounded-md md:rounded-lg font-bold text-[10px] md:text-xs transition-all flex items-center gap-1 whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                     :class="activeTab === 'form' ? 'bg-primary text-white shadow-md shadow-primary/30' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-200/50'"
                 >
-                    <i class="ri-add-box-line text-xs md:text-sm"></i> <span class="hidden sm:inline">Form Input</span><span class="sm:hidden">Form</span>
+                    <i class="ri-add-box-line text-xs md:text-sm"></i>
+                    <span>Input Resi</span>
                 </button>
                 <button 
+                    type="button"
                     @click="activeTab = 'list'" 
-                    class="px-2 md:px-4 py-1 md:py-1.5 rounded-md md:rounded-lg font-bold text-[10px] md:text-xs transition-all flex items-center gap-1"
+                    class="px-2.5 md:px-4 py-1 md:py-1.5 rounded-md md:rounded-lg font-bold text-[10px] md:text-xs transition-all flex items-center gap-1 whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                     :class="activeTab === 'list' ? 'bg-primary text-white shadow-md shadow-primary/30' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-200/50'"
                 >
-                    <i class="ri-list-check text-xs md:text-sm"></i> <span class="hidden sm:inline">Daftar Resi</span><span class="sm:hidden">Daftar</span>
+                    <i class="ri-history-line text-xs md:text-sm"></i>
+                    <span class="hidden sm:inline">Riwayat Resi</span><span class="sm:hidden">Riwayat</span>
                 </button>
             </nav>
         </template>
@@ -1259,93 +1263,70 @@ const processRecipientWithAi = async () => {
             <form autocomplete='off' @submit.prevent="simpanResi" class="space-y-4 md:space-y-6">
                 
                 <!-- ==========================================
-                     STEPPER PROGRESS BAR DENGAN INFO RINGKASAN
+                     BREADCRUMB STEPPER 1 BARIS + STRIP RINGKASAN
                      ========================================== -->
-                <div class="grid grid-cols-2 lg:grid-cols-4 gap-2 md:gap-3 mb-6">
-                    <button 
-                        v-for="step in steps" 
-                        :key="step.num"
-                        type="button"
-                        @click="step.num <= maxStepReached && goToStep(step.num)"
-                        :disabled="step.num > maxStepReached"
-                        class="p-3 md:p-3.5 rounded-2xl border text-left transition-all duration-200 relative group flex flex-col justify-between"
-                        :class="[
-                            currentStep === step.num 
-                                ? 'bg-white border-[#8B5E34] shadow-md ring-2 ring-[#8B5E34]/20' 
-                                : (step.num <= maxStepReached && isStepComplete(step.num))
-                                    ? 'bg-white border-green-200 hover:border-green-400 hover:shadow-sm cursor-pointer'
-                                    : 'bg-gray-50/70 border-gray-200/60 opacity-60 cursor-not-allowed'
-                        ]"
+                <div class="space-y-1.5 mb-3 md:mb-4">
+                    <nav
+                        aria-label="Langkah Pembuatan Resi"
+                        class="bg-white rounded-xl border border-gray-200/80 px-2 py-1.5 sm:px-3.5 sm:py-2 shadow-sm flex items-center justify-between gap-0.5 sm:gap-2 overflow-x-auto no-scrollbar"
                     >
-                        <!-- Baris Atas: Badge Nomor/Centang + Nama Langkah + Status Ubah -->
-                        <div class="flex items-center justify-between gap-1.5 mb-1.5">
-                            <div class="flex items-center gap-2 min-w-0">
-                                <span class="w-6 h-6 rounded-lg flex items-center justify-center text-xs font-bold shrink-0 transition-colors"
+                        <template v-for="(step, idx) in steps" :key="step.num">
+                            <button
+                                type="button"
+                                @click="step.num <= maxStepReached && goToStep(step.num)"
+                                :disabled="step.num > maxStepReached"
+                                class="inline-flex items-center gap-1 sm:gap-1.5 px-1.5 sm:px-2.5 py-1 rounded-lg text-[11px] sm:text-xs font-bold whitespace-nowrap transition shrink-0"
+                                :class="[
+                                    currentStep === step.num
+                                        ? 'bg-primary/10 text-primary'
+                                        : (step.num <= maxStepReached && isStepComplete(step.num))
+                                            ? 'text-gray-800 hover:bg-gray-100 cursor-pointer'
+                                            : 'text-gray-400 opacity-60 cursor-not-allowed'
+                                ]"
+                            >
+                                <span
+                                    class="w-4 h-4 sm:w-5 sm:h-5 rounded-full flex items-center justify-center text-[10px] font-black shrink-0 transition-colors"
                                     :class="[
-                                        currentStep === step.num 
-                                            ? 'bg-[#8B5E34] text-white shadow-sm' 
+                                        currentStep === step.num
+                                            ? 'bg-primary text-white shadow-sm'
                                             : (step.num <= maxStepReached && isStepComplete(step.num))
-                                                ? 'bg-green-600 text-white' 
+                                                ? 'bg-emerald-600 text-white'
                                                 : 'bg-gray-200 text-gray-500'
                                     ]"
                                 >
-                                    <i v-if="(step.num <= maxStepReached && isStepComplete(step.num)) && currentStep !== step.num" class="ri-check-line text-sm font-bold"></i>
+                                    <i v-if="(step.num <= maxStepReached && isStepComplete(step.num)) && currentStep !== step.num" class="ri-check-line text-[11px]"></i>
                                     <span v-else>{{ step.num }}</span>
                                 </span>
-                                <span class="font-bold text-xs md:text-sm truncate"
-                                    :class="currentStep === step.num ? 'text-[#8B5E34]' : ((step.num <= maxStepReached && isStepComplete(step.num)) ? 'text-gray-800' : 'text-gray-400')"
-                                >
-                                    {{ step.title }}
-                                </span>
-                            </div>
-                            
-                            <!-- Indikator Ubah / Titik Aktif -->
-                            <span v-if="(step.num <= maxStepReached && isStepComplete(step.num)) && currentStep !== step.num" 
-                                  class="text-[10px] font-bold text-primary group-hover:underline flex items-center gap-0.5 shrink-0 bg-primary/5 px-1.5 py-0.5 rounded-md">
-                                <i class="ri-edit-line text-[10px]"></i> Ubah
-                            </span>
-                            <span v-else-if="currentStep === step.num" class="w-2 h-2 rounded-full bg-[#8B5E34] animate-pulse shrink-0"></span>
-                        </div>
+                                <span>{{ step.title }}</span>
+                            </button>
+                            <i
+                                v-if="idx < steps.length - 1"
+                                class="ri-arrow-right-s-line text-gray-300 text-sm shrink-0"
+                            ></i>
+                        </template>
+                    </nav>
 
-                        <!-- Baris Bawah: Informasi yang Sudah Diinput -->
-                        <div class="text-[11px] leading-tight truncate pl-8">
-                            <!-- Langkah 1: Pengirim -->
-                            <template v-if="step.num === 1">
-                                <span v-if="senderSummary" class="text-gray-600 font-medium truncate block" :title="senderSummary.name + ' · ' + senderSummary.metode">
-                                    <i class="ri-store-2-line text-primary/70"></i> {{ senderSummary.name }}
-                                </span>
-                                <span v-else-if="currentStep === 1" class="text-primary font-medium">Sedang diisi...</span>
-                                <span v-else class="text-gray-400">Belum diisi</span>
-                            </template>
-
-                            <!-- Langkah 2: Penerima -->
-                            <template v-else-if="step.num === 2">
-                                <span v-if="recipientSummary" class="text-gray-600 font-medium truncate block" :title="recipientSummary.name + ' · ' + [recipientSummary.district, recipientSummary.city].filter(Boolean).join(', ')">
-                                    <i class="ri-user-location-line text-blue-500"></i> {{ recipientSummary.name }} <span class="text-gray-400">· {{ recipientSummary.district || recipientSummary.city }}</span>
-                                </span>
-                                <span v-else-if="currentStep === 2" class="text-primary font-medium">Sedang diisi...</span>
-                                <span v-else class="text-gray-400">Belum diisi</span>
-                            </template>
-
-                            <!-- Langkah 3: Barang -->
-                            <template v-else-if="step.num === 3">
-                                <span v-if="itemsSummary && totalKoliKeseluruhan > 0" class="text-gray-600 font-medium truncate block" :title="itemsSummary">
-                                    <i class="ri-box-3-line text-orange-500"></i> {{ totalKoliKeseluruhan }} Koli <span class="text-gray-400">({{ form.items[0]?.name || 'Barang' }})</span>
-                                </span>
-                                <span v-else-if="currentStep === 3" class="text-primary font-medium">Sedang diisi...</span>
-                                <span v-else class="text-gray-400">Belum diisi</span>
-                            </template>
-
-                            <!-- Langkah 4: Keuangan -->
-                            <template v-else-if="step.num === 4">
-                                <span v-if="financeSummary" class="text-gray-600 font-medium truncate block">
-                                    <i class="ri-wallet-3-line text-emerald-500"></i> {{ financeSummary.type }}
-                                </span>
-                                <span v-else-if="currentStep === 4" class="text-primary font-medium">Sedang diisi...</span>
-                                <span v-else class="text-gray-400">Belum diisi</span>
-                            </template>
-                        </div>
-                    </button>
+                    <!-- Strip Ringkasan 1 Baris (Muncul saat sudah melewati Langkah 1) -->
+                    <div
+                        v-if="currentStep > 1 && (senderSummary || recipientSummary || totalKoliKeseluruhan > 0)"
+                        class="px-2.5 py-1 rounded-lg bg-gray-100/80 border border-gray-200/60 text-[11px] text-gray-600 flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap"
+                    >
+                        <span v-if="senderSummary" class="font-semibold text-gray-800 inline-flex items-center gap-1">
+                            <i class="ri-store-2-line text-primary/70"></i>{{ senderSummary.name }}
+                        </span>
+                        <span v-if="senderSummary && recipientSummary" class="text-gray-400">›</span>
+                        <span v-if="recipientSummary" class="inline-flex items-center gap-1">
+                            <i class="ri-user-location-line text-blue-500"></i>{{ recipientSummary.name }}<span v-if="recipientSummary.district || recipientSummary.city" class="text-gray-400"> ({{ recipientSummary.district || recipientSummary.city }})</span>
+                        </span>
+                        <span v-if="totalKoliKeseluruhan > 0 && currentStep >= 3" class="text-gray-400">·</span>
+                        <span v-if="totalKoliKeseluruhan > 0 && currentStep >= 3" class="font-semibold text-gray-700 inline-flex items-center gap-1">
+                            <i class="ri-box-3-line text-orange-500"></i>{{ totalKoliKeseluruhan }} Koli
+                        </span>
+                        <span v-if="financeSummary && currentStep === 4" class="text-gray-400">·</span>
+                        <span v-if="financeSummary && currentStep === 4" class="font-semibold text-emerald-700 inline-flex items-center gap-1">
+                            <i class="ri-wallet-3-line"></i>{{ financeSummary.type }}
+                        </span>
+                    </div>
                 </div>
 
                 <!-- ==========================================
@@ -2218,5 +2199,13 @@ const processRecipientWithAi = async () => {
 .step-form-leave-to {
     opacity: 0;
     transform: translateY(12px);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+    display: none;
+}
+.no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
 }
 </style>
