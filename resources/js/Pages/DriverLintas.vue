@@ -1346,6 +1346,26 @@ const topStatusBarClass = computed(() => {
     return 'bg-[#121417] dark:bg-[#1C2026]';
 });
 
+const isKoliScannerFullscreen = computed(() => isKoliValidatorOpen.value && isScannerOpen.value);
+
+const syncKoliScannerStatusBar = (hideTopBar) => {
+    if (typeof window === 'undefined' || !window.Capacitor?.isNativePlatform?.()) return;
+    if (hideTopBar) {
+        StatusBar.hide().catch(() => {});
+        window.Capacitor?.Plugins?.SystemBars?.hide?.({ bar: 'StatusBar' }).catch(() => {});
+        window.Capacitor?.Plugins?.SystemBars?.hide?.({ bar: 'NavigationBar' }).catch(() => {});
+    } else {
+        StatusBar.show().catch(() => {});
+        window.Capacitor?.Plugins?.SystemBars?.show?.({ bar: 'StatusBar' }).catch(() => {});
+        window.Capacitor?.Plugins?.SystemBars?.hide?.({ bar: 'NavigationBar' }).catch(() => {});
+        syncStatusBar();
+    }
+};
+
+watch(isKoliScannerFullscreen, (active) => {
+    syncKoliScannerStatusBar(active);
+});
+
 watch(statusBarAppearance, ({ forceDark, bgColor }) => {
     setStatusBarForceDark(forceDark, bgColor);
 }, { immediate: true });
@@ -1443,7 +1463,11 @@ onUnmounted(() => {
     <Head title="Surat Jalan" />
 
     <!-- Latar Belakang Status Bar Android -->
-    <div class="fixed top-0 left-0 right-0 max-w-md mx-auto h-[35px] transition-colors duration-200 z-[100]" :class="topStatusBarClass"></div>
+    <div
+        v-if="!isKoliScannerFullscreen"
+        class="fixed top-0 left-0 right-0 max-w-md mx-auto h-[35px] transition-colors duration-200 z-[100]"
+        :class="topStatusBarClass"
+    ></div>
 
     <!-- Indikator Pull-to-Refresh (Seperti Chrome Mobile) -->
     <div
@@ -1630,10 +1654,14 @@ onUnmounted(() => {
             >
             <div class="overflow-hidden">
             <header
-                class="bg-[#121417] dark:bg-[#1C2026] dark:border-b dark:border-[#2D333D] text-white px-4 pb-5 rounded-b-2xl relative z-10"
+                class="bg-[#121417] dark:bg-[#1C2026] dark:border-b dark:border-[#2D333D] text-white px-4 rounded-b-2xl relative z-10"
+                :class="(operationalManifestEntries.length > 1 || (!isWarehouseDrop && totalTagihanCod > 0)) ? 'pb-5' : 'pb-7'"
                 style="padding-top: calc(35px + 0.9rem);"
             >
-                <div class="flex justify-between items-center gap-3 mb-3">
+                <div
+                    class="flex justify-between items-center gap-3"
+                    :class="{ 'mb-3': operationalManifestEntries.length > 1 || (!isWarehouseDrop && totalTagihanCod > 0) }"
+                >
                     <button
                         type="button"
                         @click="isProfileModalOpen = true"
@@ -1662,36 +1690,10 @@ onUnmounted(() => {
                     </button>
                 </div>
 
-                <div class="flex flex-col items-start gap-2.5">
-                    <div class="flex items-center gap-2 w-full">
-                        <span
-                            v-if="isAllScopeMode"
-                            class="text-[11px] font-mono font-bold text-emerald-300 bg-[#1D2127] dark:bg-[#252A33] px-2 py-0.5 rounded border border-emerald-500/30 shrink-0"
-                        >
-                            {{ operationalManifestEntries.length }} SJ
-                        </span>
-                        <span
-                            v-else-if="activeManifest.id"
-                            class="text-[11px] font-mono font-bold text-gray-200 bg-[#1D2127] dark:bg-[#252A33] px-2 py-0.5 rounded border border-[#2E343D] dark:border-[#363D4A] shrink-0"
-                        >
-                            #{{ activeManifest.id }}
-                        </span>
-                        <h2 class="text-lg font-extrabold tracking-tight text-white leading-tight truncate">
-                            <template v-if="isWarehouseDrop">
-                                Antar ke {{ destinationWarehouse.name }}
-                            </template>
-                            <template v-else-if="sisaTitik === 0">
-                                Semua Paket Terkirim
-                            </template>
-                            <template v-else-if="selesaiTitik === 0">
-                                {{ totalTitik }} Titik Siap Kirim
-                            </template>
-                            <template v-else>
-                                Sisa {{ sisaTitik }} dari {{ totalTitik }} Titik
-                            </template>
-                        </h2>
-                    </div>
-
+                <div
+                    v-if="operationalManifestEntries.length > 1 || (!isWarehouseDrop && totalTagihanCod > 0)"
+                    class="flex flex-col items-start gap-2.5"
+                >
                     <!-- Switcher Multi-Surat Jalan + Mode Rute Gabungan -->
                     <div v-if="operationalManifestEntries.length > 1" class="w-full flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
                         <button
@@ -2481,7 +2483,11 @@ onUnmounted(() => {
                     <!-- Area Scanner Atas (Sama seperti Halaman Muat Mode Scanner Aktif) -->
                     <div class="bg-white dark:bg-[#1A1D22] shrink-0">
                         <!-- 1. Live Camera Preview (Ketika Scanner Aktif) -->
-                        <div v-if="isScannerOpen" class="w-full h-[250px] pt-[35px] bg-black relative">
+                        <div
+                            v-if="isScannerOpen"
+                            class="w-full bg-black relative"
+                            style="height: calc(215px + env(safe-area-inset-top, 0px)); padding-top: env(safe-area-inset-top, 0px);"
+                        >
                             <BarcodeScanner
                                 :cleanView="true"
                                 :showClose="true"

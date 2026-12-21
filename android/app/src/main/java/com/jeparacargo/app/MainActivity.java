@@ -68,7 +68,7 @@ public class MainActivity extends BridgeActivity {
 
     /**
      * Sembunyikan navigasi bawah Android (Home/Back/Recent) secara persisten
-     * namun tetap menampilkan status bar atas (jam, baterai, notifikasi).
+     * tanpa memaksa status bar atas tampil kembali saat mode scanner fullscreen aktif.
      */
     @SuppressWarnings("deprecation")
     private void hideAndroidNavigationBar() {
@@ -81,7 +81,6 @@ public class MainActivity extends BridgeActivity {
                     WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             );
             windowInsetsController.hide(WindowInsetsCompat.Type.navigationBars());
-            windowInsetsController.show(WindowInsetsCompat.Type.statusBars());
         }
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
