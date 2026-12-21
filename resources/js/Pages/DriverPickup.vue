@@ -19,6 +19,7 @@ import DriverRouteMapModal from '@/Components/DriverRouteMapModal.vue';
 import ManifestReassignBlockedModal from '@/Components/ManifestReassignBlockedModal.vue';
 import { useDriverTheme } from '@/Composables/useDriverTheme';
 import { useDriverHardwareBack, useBackHandler } from '@/Composables/useDriverBackHandler';
+import { usePullToRefresh } from '@/Composables/usePullToRefresh';
 import { BarcodeScanner as NativeBarcodeScanner, BarcodeFormat } from '@capacitor-mlkit/barcode-scanning';
 import { Capacitor } from '@capacitor/core';
 
@@ -1017,6 +1018,42 @@ watch(statusBarAppearance, ({ forceDark, bgColor }) => {
     setStatusBarForceDark(forceDark, bgColor);
 }, { immediate: true });
 
+const {
+    pullDistance: ptrPullDistance,
+    isRefreshing: ptrIsRefreshing,
+    hasReachedThreshold: ptrReady,
+    indicatorStyle: ptrIndicatorStyle,
+    iconRotation: ptrIconRotation,
+} = usePullToRefresh({
+    isDisabled: () =>
+        isReordering.value ||
+        isProfileModalOpen.value ||
+        isPartnershipModalOpen.value ||
+        isHistoryModalOpen.value ||
+        isFinanceModalOpen.value ||
+        isActivityLogModalOpen.value ||
+        isRouteMapOpen.value ||
+        isModalOpen.value ||
+        isManifestScannerOpen.value ||
+        showManualManifestInput.value,
+    onRefresh: () => new Promise((resolve) => {
+        router.reload({
+            preserveScroll: true,
+            onSuccess: async () => {
+                await initializeOfflineDB();
+                fetchStandbyLogs();
+                showNativeToast('Data berhasil dimuat ulang', 'success');
+            },
+            onError: () => {
+                showNativeToast('Gagal memuat ulang. Periksa koneksi internet.', 'error');
+            },
+            onFinish: () => {
+                resolve();
+            },
+        });
+    }),
+});
+
 onMounted(() => {
     mountDriverTheme();
     mountHardwareBack();
@@ -1055,6 +1092,24 @@ onUnmounted(() => {
 
     <!-- Latar Belakang Status Bar Android / iOS (Top Notch) Sesuai Warna Theme -->
     <div class="fixed top-0 left-0 right-0 max-w-md mx-auto h-[35px] transition-colors duration-200 z-[100]" :class="topStatusBarClass"></div>
+
+    <!-- Indikator Pull-to-Refresh (Seperti Chrome Mobile) -->
+    <div
+        v-show="ptrPullDistance > 2 || ptrIsRefreshing"
+        class="fixed top-0 left-1/2 z-[130] pointer-events-none"
+        :style="ptrIndicatorStyle"
+    >
+        <div
+            class="w-10 h-10 rounded-full bg-white dark:bg-[#242933] border shadow-lg flex items-center justify-center transition-colors"
+            :class="(ptrReady || ptrIsRefreshing) ? 'border-primary/40 text-primary' : 'border-gray-200 dark:border-[#343B46] text-gray-500 dark:text-gray-300'"
+        >
+            <i
+                class="ri-refresh-line text-lg leading-none"
+                :class="{ 'animate-spin': ptrIsRefreshing }"
+                :style="!ptrIsRefreshing ? { transform: `rotate(${ptrIconRotation}deg)` } : undefined"
+            ></i>
+        </div>
+    </div>
 
     <div
         class="min-h-[100dvh] font-sans antialiased text-gray-800 dark:text-gray-100 max-w-md mx-auto shadow-2xl relative selection:bg-primary/20 flex flex-col"
