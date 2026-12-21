@@ -41,7 +41,7 @@ const isFinanceModalOpen = ref(false);
 const isActivityLogModalOpen = ref(false);
 const standbyLogs = ref([]);
 const isLoadingStandbyLogs = ref(false);
-const { mountDriverTheme, unmountDriverTheme, setStatusBarForceDark, syncStatusBar } = useDriverTheme();
+const { mountDriverTheme, unmountDriverTheme, setStatusBarForceDark, syncStatusBar, isDark: isDriverDark } = useDriverTheme();
 const { mountHardwareBack, unmountHardwareBack } = useDriverHardwareBack();
 const nativeToast = ref(null);
 let nativeToastTimer = null;
@@ -561,7 +561,7 @@ const initPickupSortable = () => {
         handle: '.drag-handle',
         disabled: !isReordering.value,
         forceFallback: true,
-        fallbackClass: 'shadow-2xl ring-2 ring-primary bg-white opacity-90',
+        fallbackClass: 'shadow-2xl ring-2 ring-primary opacity-95',
         ghostClass: 'opacity-30',
         onEnd: (evt) => {
             if (evt.oldIndex === evt.newIndex) return;
@@ -588,10 +588,14 @@ watch(isReordering, (val) => {
 
 const togglePickupReordering = async () => {
     isReordering.value = !isReordering.value;
-    if (!isReordering.value) {
-        await localforage.setItem(DB_STORE_KEY, titikJemput.value);
-        await localforage.setItem(DB_ROUTE_ORDER_KEY, titikJemput.value.map(t => t.uid));
+    if (isReordering.value) {
+        if (typeof window !== 'undefined' && window.scrollY > 20) {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+        return;
     }
+    await localforage.setItem(DB_STORE_KEY, titikJemput.value);
+    await localforage.setItem(DB_ROUTE_ORDER_KEY, titikJemput.value.map(t => t.uid));
 };
 
 const totalTitikSemua = computed(() => visiblePickups.value.length);
@@ -929,10 +933,16 @@ useBackHandler(isModalOpen, () => {
 useBackHandler(() => reassignModal.value.show, () => {
     reassignModal.value.show = false;
 });
+useBackHandler(isReordering, () => {
+    togglePickupReordering();
+});
 
-const shouldUseDarkStatusBar = computed(() => {
-    if (isDriverBlocked.value || isManifestScannerOpen.value) {
-        return true;
+const statusBarAppearance = computed(() => {
+    if (isDriverBlocked.value) {
+        return { forceDark: true, bgColor: '#121417' };
+    }
+    if (isManifestScannerOpen.value) {
+        return { forceDark: true, bgColor: '#111827' };
     }
     const hasAdaptiveHeaderModal =
         isProfileModalOpen.value ||
@@ -940,14 +950,20 @@ const shouldUseDarkStatusBar = computed(() => {
         isHistoryModalOpen.value ||
         isFinanceModalOpen.value ||
         isActivityLogModalOpen.value;
-    if (hasAdaptiveHeaderModal) {
-        return false;
+    if (hasAdaptiveHeaderModal || isReordering.value) {
+        return { forceDark: false, bgColor: null };
     }
-    return (!isStandby.value && titikJemput.value.length > 0) || isSticky.value;
+    if (isSticky.value) {
+        return { forceDark: true, bgColor: null };
+    }
+    if (!isStandby.value && titikJemput.value.length > 0) {
+        return { forceDark: true, bgColor: isDriverDark.value ? '#1C2026' : '#121417' };
+    }
+    return { forceDark: false, bgColor: null };
 });
 
-watch(shouldUseDarkStatusBar, (forceDark) => {
-    setStatusBarForceDark(forceDark);
+watch(statusBarAppearance, ({ forceDark, bgColor }) => {
+    setStatusBarForceDark(forceDark, bgColor);
 }, { immediate: true });
 
 onMounted(() => {
@@ -987,11 +1003,11 @@ onUnmounted(() => {
     <Head title="Tugas Penjemputan Supir" />
 
     <!-- Latar Belakang Status Bar Android / iOS (Top Notch) Sesuai Warna Theme -->
-    <div class="fixed top-0 left-0 right-0 h-[35px] transition-colors duration-300 z-[100]" :class="isSticky ? 'bg-primary' : 'bg-transparent'"></div>
+    <div class="fixed top-0 left-0 right-0 h-[35px] transition-colors duration-300 z-[100]" :class="(isSticky && !isReordering) ? 'bg-primary' : 'bg-transparent'"></div>
 
     <div
         class="min-h-[100dvh] font-sans antialiased text-gray-800 dark:text-gray-100 max-w-md mx-auto shadow-2xl relative selection:bg-primary/20 flex flex-col"
-        :class="(isStandby || titikJemput.length === 0) ? 'bg-[#F5F6F8] dark:bg-[#121417]' : 'bg-[#f8f9fc] dark:bg-[#0F1115] pb-[95px]'"
+        :class="(isStandby || titikJemput.length === 0) ? 'bg-[#F5F6F8] dark:bg-[#121417]' : 'bg-[#f8f9fc] dark:bg-[#121417] pb-[95px]'"
     >
 
         <!-- TAMPILAN BLOKIR PENUH (Jika akun supir diblokir Super Admin) -->
@@ -1149,16 +1165,21 @@ onUnmounted(() => {
 
         <!-- TAMPILAN 2: DAFTAR TITIK PENJEMPUTAN AKTIF -->
         <template v-else>
-            <!-- Header Ringkas Tugas Aktif -->
+            <!-- Header Ringkas Tugas Aktif (Collapse halus saat Atur Rute) -->
+            <div
+                class="grid transition-[grid-template-rows,opacity] duration-300 ease-out"
+                :class="isReordering ? 'grid-rows-[0fr] opacity-0 pointer-events-none' : 'grid-rows-[1fr] opacity-100'"
+            >
+            <div class="overflow-hidden">
             <header
-                class="bg-[#121417] text-white px-4 pb-5 rounded-b-2xl relative z-10"
+                class="bg-[#121417] dark:bg-[#1C2026] dark:border-b dark:border-[#2D333D] text-white px-4 pb-5 rounded-b-2xl relative z-10"
                 style="padding-top: calc(35px + 0.9rem);"
             >
                 <div class="flex justify-between items-center gap-3 mb-3">
                     <button
                         type="button"
                         @click="isProfileModalOpen = true"
-                        class="flex items-center gap-2 bg-[#1D2127] hover:bg-[#252A31] px-3 py-1.5 rounded-xl border border-[#2E343D] text-white text-xs font-bold active:scale-95 transition whitespace-nowrap"
+                        class="flex items-center gap-2 bg-[#1D2127] dark:bg-[#252A33] hover:bg-[#252A31] dark:hover:bg-[#2E3440] px-3 py-1.5 rounded-xl border border-[#2E343D] dark:border-[#363D4A] text-white text-xs font-bold active:scale-95 transition whitespace-nowrap"
                         title="Profil Supir, Armada & Kunci Layar HP"
                     >
                         <DriverAvatar
@@ -1174,7 +1195,7 @@ onUnmounted(() => {
                         v-if="onboardingState.canScanManifest"
                         type="button"
                         @click="openManifestScanner"
-                        class="px-3 py-1.5 flex items-center gap-1.5 bg-[#1D2127] hover:bg-[#252A31] rounded-xl border border-[#2E343D] text-white text-xs font-semibold active:scale-95 transition shrink-0"
+                        class="px-3 py-1.5 flex items-center gap-1.5 bg-[#1D2127] dark:bg-[#252A33] hover:bg-[#252A31] dark:hover:bg-[#2E3440] rounded-xl border border-[#2E343D] dark:border-[#363D4A] text-white text-xs font-semibold active:scale-95 transition shrink-0"
                         title="Scan Surat Tugas Lain"
                         aria-label="Scan Surat Tugas Lain"
                     >
@@ -1187,13 +1208,13 @@ onUnmounted(() => {
                     <div class="flex items-center gap-2 w-full">
                         <span
                             v-if="isAllScopeMode"
-                            class="text-[11px] font-mono font-bold text-emerald-300 bg-[#1D2127] px-2 py-0.5 rounded border border-emerald-500/30 shrink-0"
+                            class="text-[11px] font-mono font-bold text-emerald-300 bg-[#1D2127] dark:bg-[#252A33] px-2 py-0.5 rounded border border-emerald-500/30 shrink-0"
                         >
                             {{ operationalManifestEntries.length }} ST
                         </span>
                         <span
                             v-else-if="activeManifest.id"
-                            class="text-[11px] font-mono font-bold text-gray-200 bg-[#1D2127] px-2 py-0.5 rounded border border-[#2E343D] shrink-0"
+                            class="text-[11px] font-mono font-bold text-gray-200 bg-[#1D2127] dark:bg-[#252A33] px-2 py-0.5 rounded border border-[#2E343D] dark:border-[#363D4A] shrink-0"
                         >
                             #{{ activeManifest.id }}
                         </span>
@@ -1218,7 +1239,7 @@ onUnmounted(() => {
                             class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold whitespace-nowrap flex items-center gap-1.5 transition border shrink-0"
                             :class="selectedManifestScope === 'ALL'
                                 ? 'bg-primary text-white border-primary shadow-sm'
-                                : 'bg-[#1D2127] text-gray-300 border-[#2E343D] hover:bg-[#252A31]'"
+                                : 'bg-[#1D2127] dark:bg-[#252A33] text-gray-300 border-[#2E343D] dark:border-[#363D4A] hover:bg-[#252A31] dark:hover:bg-[#2E3440]'"
                         >
                             <i class="ri-route-line text-xs"></i>
                             <span>Semua Rute</span>
@@ -1232,8 +1253,8 @@ onUnmounted(() => {
                             @click="selectManifestScope(entry.manifest.id)"
                             class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold whitespace-nowrap flex items-center gap-1.5 transition border shrink-0"
                             :class="Number(selectedManifestScope) === Number(entry.manifest.id)
-                                ? 'bg-white text-gray-900 border-white shadow-sm'
-                                : 'bg-[#1D2127] text-gray-300 border-[#2E343D] hover:bg-[#252A31]'"
+                                ? 'bg-white text-gray-900 border-white shadow-sm dark:bg-primary dark:text-white dark:border-primary'
+                                : 'bg-[#1D2127] dark:bg-[#252A33] text-gray-300 border-[#2E343D] dark:border-[#363D4A] hover:bg-[#252A31] dark:hover:bg-[#2E3440]'"
                         >
                             <span
                                 class="w-2 h-2 rounded-full shrink-0"
@@ -1245,43 +1266,71 @@ onUnmounted(() => {
                     </div>
                 </div>
             </header>
+            </div>
+            </div>
 
-            <!-- Progress Summary Sticky -->
-            <div class="relative z-40 transition-all duration-300 sticky top-[35px]" :class="isSticky ? 'px-0 pt-0' : 'px-4 -mt-4'">
-                <div class="bg-white/95 dark:bg-[#1B1E24]/95 shadow-lg flex justify-between items-center border border-gray-100 dark:border-white/10 backdrop-blur-xl transition-all duration-300 text-gray-800 dark:text-gray-100" :class="isSticky ? 'rounded-none py-2 px-3 shadow-sm' : 'rounded-2xl py-3 px-3'">
-                    <div class="flex-1 border-r border-gray-100 dark:border-white/10 transition-all duration-300" :class="isSticky ? 'flex justify-center items-center gap-1.5' : 'text-center'">
-                        <p class="font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest transition-all duration-300 text-[9px] mb-0.5">Titik</p>
+            <!-- Progress Summary Sticky (Sembunyikan halus saat Atur Rute) -->
+            <Transition
+                enter-active-class="transition duration-250 ease-out"
+                enter-from-class="opacity-0 -translate-y-3 scale-[0.98]"
+                enter-to-class="opacity-100 translate-y-0 scale-100"
+                leave-active-class="transition duration-200 ease-in"
+                leave-from-class="opacity-100 translate-y-0 scale-100"
+                leave-to-class="opacity-0 -translate-y-3 scale-[0.98]"
+            >
+            <div v-if="!isReordering" class="relative z-40 transition-all duration-300 sticky top-[35px]" :class="isSticky ? 'px-0 pt-0' : 'px-4 -mt-4'">
+                <div class="bg-white/95 dark:bg-[#242933] shadow-lg flex justify-between items-center border border-gray-100 dark:border-[#343B46] backdrop-blur-xl transition-all duration-300 text-gray-800 dark:text-gray-100" :class="isSticky ? 'rounded-none py-2 px-3 shadow-sm' : 'rounded-2xl py-3 px-3'">
+                    <div class="flex-1 border-r border-gray-100 dark:border-[#343B46] transition-all duration-300" :class="isSticky ? 'flex justify-center items-center gap-1.5' : 'text-center'">
+                        <p class="font-bold text-gray-400 dark:text-gray-400 uppercase tracking-widest transition-all duration-300 text-[9px] mb-0.5">Titik</p>
                         <p class="font-black text-gray-800 dark:text-white transition-all duration-300" :class="isSticky ? 'text-sm' : 'text-lg'">{{ totalTitikSemua }}</p>
                     </div>
-                    <div class="flex-1 border-r border-gray-100 dark:border-white/10 transition-all duration-300" :class="isSticky ? 'flex justify-center items-center gap-1.5' : 'text-center'">
-                        <p class="font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest transition-all duration-300 text-[9px] mb-0.5">Koli</p>
+                    <div class="flex-1 border-r border-gray-100 dark:border-[#343B46] transition-all duration-300" :class="isSticky ? 'flex justify-center items-center gap-1.5' : 'text-center'">
+                        <p class="font-bold text-gray-400 dark:text-gray-400 uppercase tracking-widest transition-all duration-300 text-[9px] mb-0.5">Koli</p>
                         <p class="font-black text-gray-800 dark:text-white transition-all duration-300" :class="isSticky ? 'text-sm' : 'text-lg'">{{ totalKoliSemua }}</p>
                     </div>
                     <div class="flex-1 transition-all duration-300" :class="isSticky ? 'flex justify-center items-center gap-1.5' : 'text-center'">
-                        <p class="font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest transition-all duration-300 text-[9px] mb-0.5">Selesai</p>
-                        <p class="font-black text-emerald-600 dark:text-emerald-400 transition-all duration-300" :class="isSticky ? 'text-sm' : 'text-lg'">{{ selesaiList.length }} <span class="text-gray-300 dark:text-gray-600 transition-all duration-300 text-xs">/ {{ totalTitikSemua }}</span></p>
+                        <p class="font-bold text-gray-400 dark:text-gray-400 uppercase tracking-widest transition-all duration-300 text-[9px] mb-0.5">Selesai</p>
+                        <p class="font-black text-emerald-600 dark:text-emerald-400 transition-all duration-300" :class="isSticky ? 'text-sm' : 'text-lg'">{{ selesaiList.length }} <span class="text-gray-300 dark:text-gray-500 transition-all duration-300 text-xs">/ {{ totalTitikSemua }}</span></p>
                     </div>
                 </div>
             </div>
+            </Transition>
 
         <!-- MAIN CONTENT / LIST TITIK JEMPUT -->
-        <main class="px-4 pt-4 pb-4 space-y-3.5">
+        <main class="px-4 pb-4 space-y-3.5 transition-all duration-300" :class="isReordering ? 'pt-0' : 'pt-4'">
 
             <!-- SECTION: ANTREAN JEMPUT -->
             <div class="space-y-3">
                 <div
-                    class="flex items-center justify-between text-xs font-extrabold text-gray-500 dark:text-gray-400 transition-all duration-300 z-30"
-                    :class="isReordering ? 'sticky top-[35px] bg-[#f8f9fc]/95 dark:bg-[#0F1115]/95 backdrop-blur-xl py-3 px-4 -mx-4 shadow-sm border-b border-gray-200/60 dark:border-white/10 rounded-b-xl mb-3' : 'px-0.5'"
+                    class="flex items-center justify-between gap-2 text-xs font-extrabold text-gray-500 dark:text-gray-400 transition-all duration-300 z-30"
+                    :class="isReordering
+                        ? 'sticky top-0 bg-[#f8f9fc]/95 dark:bg-[#121417]/95 backdrop-blur-xl pb-3 px-4 -mx-4 shadow-sm border-b border-gray-200/70 dark:border-[#2A3039]'
+                        : 'px-0.5'"
+                    :style="isReordering ? 'padding-top: calc(35px + 0.75rem);' : ''"
                 >
-                    <span class="uppercase tracking-wider">
-                        {{ isAllScopeMode ? `Rute Jemput Gabungan (${antreanList.length})` : `Antrean Jemput (${antreanList.length})` }}
-                    </span>
+                    <div class="min-w-0">
+                        <span class="uppercase tracking-wider block" :class="isReordering ? 'text-gray-900 dark:text-white' : ''">
+                            {{ isReordering ? 'Atur Urutan Rute' : (isAllScopeMode ? `Rute Jemput Gabungan (${antreanList.length})` : `Antrean Jemput (${antreanList.length})`) }}
+                        </span>
+                        <Transition
+                            enter-active-class="transition duration-200 ease-out"
+                            enter-from-class="opacity-0 -translate-y-1"
+                            enter-to-class="opacity-100 translate-y-0"
+                            leave-active-class="transition duration-150 ease-in"
+                            leave-from-class="opacity-100 translate-y-0"
+                            leave-to-class="opacity-0 -translate-y-1"
+                        >
+                            <span v-if="isReordering" class="block text-[11px] font-medium text-gray-500 dark:text-gray-400 mt-0.5 truncate">
+                                Seret kartu atau pakai panah untuk ubah urutan
+                            </span>
+                        </Transition>
+                    </div>
                     <button
                         v-if="antreanList.length > 1"
                         type="button"
                         @click="togglePickupReordering"
-                        class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all"
-                        :class="isReordering ? 'bg-primary text-white shadow-sm' : 'bg-white dark:bg-[#1B1E24] text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-white/10 hover:bg-gray-50 dark:hover:bg-[#23272F]'"
+                        class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 active:scale-95"
+                        :class="isReordering ? 'bg-primary text-white shadow-sm' : 'bg-white dark:bg-[#1B1E24] text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-[#2A3039] hover:bg-gray-50 dark:hover:bg-[#23272F]'"
                     >
                         <i :class="isReordering ? 'ri-check-line' : 'ri-list-settings-line'"></i>
                         <span>{{ isReordering ? 'Selesai Atur' : 'Atur Rute' }}</span>
@@ -1289,11 +1338,11 @@ onUnmounted(() => {
                     <span v-else class="text-[11px] font-bold text-primary">Hari Ini</span>
                 </div>
 
-                <div ref="pickupSortableContainer" class="flex flex-col gap-3">
+                <transition-group name="list" tag="div" ref="pickupSortableContainer" class="flex flex-col gap-3">
                 <div
                     v-for="(titik, index) in antreanList"
                     :key="'a' + (titik.uid || `${titik.manifest_id}-${titik.id}`)"
-                    class="bg-white dark:bg-[#1B1E24] rounded-2xl shadow-sm border border-gray-100 dark:border-white/10 transition-all"
+                    class="bg-white dark:bg-[#1B1E24] rounded-2xl shadow-sm border border-gray-100 dark:border-[#2A3039] transition-all"
                     :class="isReordering ? 'p-3' : 'p-4 space-y-3'"
                 >
                     <!-- Compact Mode saat Atur Rute -->
@@ -1307,7 +1356,7 @@ onUnmounted(() => {
                                     <h4 class="font-extrabold text-gray-800 dark:text-white text-xs leading-tight truncate">{{ titik.nama_pengirim }}</h4>
                                     <span v-if="isAllScopeMode" class="text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-gray-100 dark:bg-white/10 text-gray-500 dark:text-gray-300 shrink-0">#{{ titik.manifest_id }}</span>
                                 </div>
-                                <p class="text-[11px] text-gray-400 dark:text-gray-500 mt-0.5 truncate">{{ titik.alamat }}</p>
+                                <p class="text-[11px] text-gray-400 dark:text-gray-400 mt-0.5 truncate">{{ titik.alamat }}</p>
                             </div>
                         </div>
 
@@ -1334,7 +1383,7 @@ onUnmounted(() => {
                             </span>
                             <div class="min-w-0">
                                 <div v-if="isAllScopeMode" class="flex items-center gap-1.5 mb-1">
-                                    <span class="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-gray-100 dark:bg-white/10 text-gray-700 dark:text-gray-200">
+                                    <span class="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-gray-100 dark:bg-[#23272F] text-gray-700 dark:text-gray-200 border border-transparent dark:border-[#2E343D]">
                                         <span class="w-1.5 h-1.5 rounded-full" :style="{ backgroundColor: titik.expedition_color || '#8B5A2B' }"></span>
                                         <span>#{{ titik.manifest_id }} · {{ titik.expedition_name }}</span>
                                     </span>
@@ -1358,13 +1407,13 @@ onUnmounted(() => {
                         <div
                             v-for="(shipment, sIdx) in titik.shipments"
                             :key="sIdx"
-                            class="bg-gray-50/80 dark:bg-[#23272F] rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                            class="bg-gray-50/80 dark:bg-[#23272F] dark:border dark:border-[#2E343D] rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs"
                         >
                             <div class="min-w-0">
                                 <div class="font-mono font-bold text-gray-800 dark:text-gray-100 text-xs">{{ shipment.resi }}</div>
-                                <div class="text-[11px] text-gray-400 dark:text-gray-500 truncate mt-0.5">{{ shipment.items || 'Barang Mebel Jepara' }}</div>
+                                <div class="text-[11px] text-gray-400 dark:text-gray-400 truncate mt-0.5">{{ shipment.items || 'Barang Mebel Jepara' }}</div>
                             </div>
-                            <span class="font-bold text-gray-700 dark:text-gray-200 text-[11px] bg-white dark:bg-[#1B1E24] px-2 py-0.5 rounded-lg border border-gray-100 dark:border-white/10 shrink-0">
+                            <span class="font-bold text-gray-700 dark:text-gray-200 text-[11px] bg-white dark:bg-[#1B1E24] px-2 py-0.5 rounded-lg border border-gray-100 dark:border-[#2E343D] shrink-0">
                                 {{ shipment.total_koli }} koli
                             </span>
                         </div>
@@ -1375,7 +1424,7 @@ onUnmounted(() => {
                         <a
                             :href="getMapsLink(titik)"
                             target="_blank"
-                            class="w-10 h-10 rounded-xl bg-gray-50 dark:bg-[#23272F] hover:bg-gray-100 dark:hover:bg-[#2C313B] text-primary border border-gray-200 dark:border-white/10 flex items-center justify-center shrink-0 transition active:scale-95"
+                            class="w-10 h-10 rounded-xl bg-gray-50 dark:bg-[#23272F] hover:bg-gray-100 dark:hover:bg-[#2C313B] text-primary border border-gray-200 dark:border-[#323844] flex items-center justify-center shrink-0 transition active:scale-95"
                             title="Buka Rute Maps"
                         >
                             <i class="ri-navigation-fill text-base"></i>
@@ -1401,11 +1450,11 @@ onUnmounted(() => {
                     </div>
                     </template>
                 </div>
-                </div>
+                </transition-group>
             </div>
 
             <!-- SECTION: SELESAI DIJEMPUT -->
-            <div v-if="selesaiList.length > 0" class="pt-2 space-y-2.5">
+            <div v-if="selesaiList.length > 0 && !isReordering" class="pt-2 space-y-2.5">
                 <div class="flex items-center gap-1.5 text-xs font-extrabold text-emerald-600 dark:text-emerald-400 px-0.5">
                     <i class="ri-checkbox-circle-fill"></i>
                     <span class="uppercase tracking-wider">Selesai Diangkut ({{ selesaiList.length }})</span>
@@ -1414,7 +1463,7 @@ onUnmounted(() => {
                 <div
                     v-for="titik in selesaiList"
                     :key="'s' + (titik.uid || `${titik.manifest_id}-${titik.id}`)"
-                    class="bg-white dark:bg-[#1B1E24] rounded-2xl border border-gray-100 dark:border-white/10 p-3.5 opacity-80 flex items-center justify-between gap-3"
+                    class="bg-white dark:bg-[#1B1E24] rounded-2xl border border-gray-100 dark:border-[#2A3039] p-3.5 opacity-80 flex items-center justify-between gap-3"
                 >
                     <div class="flex items-center gap-2.5 min-w-0">
                         <div class="w-7 h-7 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
@@ -1424,7 +1473,7 @@ onUnmounted(() => {
                             <h3 class="text-xs font-bold text-gray-600 dark:text-gray-300 line-through decoration-gray-400 truncate">
                                 {{ titik.nama_pengirim }}
                             </h3>
-                            <p class="text-[11px] text-gray-400 dark:text-gray-500 mt-0.5 truncate">{{ titik.alamat }}</p>
+                            <p class="text-[11px] text-gray-400 dark:text-gray-400 mt-0.5 truncate">{{ titik.alamat }}</p>
                         </div>
                     </div>
                     <span class="text-xs font-bold text-emerald-600 dark:text-emerald-400 shrink-0">{{ titik.total_koli }} koli</span>
@@ -1939,6 +1988,9 @@ onUnmounted(() => {
 }
 .fade-enter-active, .fade-leave-active { transition: opacity 0.2s ease; }
 .fade-enter-from, .fade-leave-to { opacity: 0; }
+.list-move {
+    transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
 .slide-down-enter-active, .slide-down-leave-active { transition: all 0.2s ease; }
 .slide-down-enter-from, .slide-down-leave-to { opacity: 0; transform: translateY(-8px); }
 .animate-scan-line {

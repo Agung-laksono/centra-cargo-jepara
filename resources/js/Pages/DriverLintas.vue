@@ -41,7 +41,7 @@ const isFinanceModalOpen = ref(false);
 const isActivityLogModalOpen = ref(false);
 const standbyLogs = ref([]);
 const isLoadingStandbyLogs = ref(false);
-const { mountDriverTheme, unmountDriverTheme, setStatusBarForceDark, syncStatusBar } = useDriverTheme();
+const { mountDriverTheme, unmountDriverTheme, setStatusBarForceDark, syncStatusBar, isDark: isDriverDark } = useDriverTheme();
 const { mountHardwareBack, unmountHardwareBack } = useDriverHardwareBack();
 const nativeToast = ref(null);
 const podValidationError = ref('');
@@ -306,12 +306,68 @@ const warehouseDropEntries = computed(() => {
     return operationalManifestEntries.value.filter(e => Boolean(e.manifest?.destination_warehouse));
 });
 
-const applyVisibleReorder = (reorderedVisible) => {
-    const visibleIds = new Set(reorderedVisible.map(item => item.id));
+const warehouseDropStops = computed(() => {
+    return warehouseDropEntries.value.map((entry) => {
+        const deliveries = entry.deliveries || [];
+        const totalKolis = deliveries.reduce((acc, item) => acc + (item.kolis?.length || item.koli || 0), 0);
+        const scannedKolis = deliveries.reduce((acc, item) => {
+            return acc + (item.kolis || []).filter(k => k.physical_status === 'DI_GUDANG').length;
+        }, 0);
+        const wh = entry.manifest?.destination_warehouse || {};
+        return {
+            id: `wh-${entry.manifest.id}`,
+            stopKey: `wh-${entry.manifest.id}`,
+            isWarehouseDropCard: true,
+            manifest_id: entry.manifest.id,
+            manifest: entry.manifest,
+            deliveries,
+            expedition_name: entry.manifest?.expedition_name || 'Ekspedisi',
+            expedition_color: entry.manifest?.expedition_color || '#8B5A2B',
+            penerima: wh.name || 'Gudang Tujuan',
+            alamat: [wh.address, wh.city].filter(Boolean).join(', ') || wh.city || 'Gudang Ekspedisi',
+            koli: totalKolis,
+            scannedKolis,
+            selesai: totalKolis > 0 && scannedKolis >= totalKolis,
+        };
+    });
+});
+
+const routeDisplayStops = computed(() => {
+    const deliveryStops = visibleDeliveries.value.map((d) => ({
+        ...d,
+        stopKey: `del-${d.id}`,
+        isWarehouseDropCard: false,
+    }));
+
+    if (!isAllScopeMode.value) {
+        return deliveryStops;
+    }
+
+    const allStops = [...deliveryStops, ...warehouseDropStops.value];
+    if (!Array.isArray(combinedRouteOrder.value) || combinedRouteOrder.value.length === 0) {
+        return allStops;
+    }
+
+    const orderIndex = new Map(combinedRouteOrder.value.map((key, idx) => [String(key), idx]));
+    return [...allStops].sort((a, b) => {
+        const ai = orderIndex.has(a.stopKey) ? orderIndex.get(a.stopKey) : Number.MAX_SAFE_INTEGER;
+        const bi = orderIndex.has(b.stopKey) ? orderIndex.get(b.stopKey) : Number.MAX_SAFE_INTEGER;
+        if (ai !== bi) return ai - bi;
+        return 0;
+    });
+});
+
+const applyVisibleReorder = (reorderedStops) => {
+    if (isAllScopeMode.value) {
+        combinedRouteOrder.value = reorderedStops.map(item => item.stopKey || `del-${item.id}`);
+    }
+
+    const reorderedDeliveries = reorderedStops.filter(item => !item.isWarehouseDropCard);
+    const visibleIds = new Set(reorderedDeliveries.map(item => item.id));
     let cursor = 0;
     pengantaranData.value = pengantaranData.value.map((item) => {
         if (visibleIds.has(item.id)) {
-            const replacement = reorderedVisible[cursor];
+            const replacement = reorderedDeliveries[cursor];
             cursor += 1;
             return replacement;
         }
@@ -320,7 +376,7 @@ const applyVisibleReorder = (reorderedVisible) => {
 };
 
 const moveUp = (index) => {
-    const list = [...visibleDeliveries.value];
+    const list = [...routeDisplayStops.value];
     if (index > 0 && index < list.length) {
         const temp = list[index];
         list[index] = list[index - 1];
@@ -330,7 +386,7 @@ const moveUp = (index) => {
 };
 
 const moveDown = (index) => {
-    const list = [...visibleDeliveries.value];
+    const list = [...routeDisplayStops.value];
     if (index >= 0 && index < list.length - 1) {
         const temp = list[index];
         list[index] = list[index + 1];
@@ -391,11 +447,11 @@ const getWarehouseMapsLink = (wh) => {
     return `https://www.google.com/maps/search/?api=1&query=${q}`;
 };
 
-const getWarehouseWaLink = (wh) => {
+const getWarehouseWaLink = (wh, manifestId = activeManifest.value?.id) => {
     if (!wh?.phone) return null;
     let cleanPhone = wh.phone.replace(/\D/g, '');
     if (cleanPhone.startsWith('0')) cleanPhone = '62' + cleanPhone.substring(1);
-    const text = encodeURIComponent(`Halo tim ${wh.name}, saya supir pengantaran membawa muatan Surat Jalan #${activeManifest.value?.id} menuju gudang.`);
+    const text = encodeURIComponent(`Halo tim ${wh.name}, saya supir pengantaran membawa muatan Surat Jalan #${manifestId} menuju gudang.`);
     return `https://wa.me/${cleanPhone}?text=${text}`;
 };
 
@@ -424,17 +480,22 @@ const handleScroll = () => {
 // Hybrid Database & Sync Logic
 const DB_STORE_KEY = 'driver_deliveries';
 const DB_ROUTE_ORDER_KEY = 'driver_deliveries_route_order';
+const DB_COMBINED_ROUTE_ORDER_KEY = 'driver_combined_route_order';
 const DB_QUEUE_KEY = 'sync_queue';
+const combinedRouteOrder = ref([]);
 
 const initializeOfflineDB = async () => {
     if (operationalManifestEntries.value.length === 0) {
         pengantaranData.value = [];
+        combinedRouteOrder.value = [];
         return;
     }
 
     const freshItems = getInitialPengantaran();
     const localData = (await localforage.getItem(DB_STORE_KEY)) || [];
     const savedOrder = (await localforage.getItem(DB_ROUTE_ORDER_KEY)) || [];
+    const savedCombinedOrder = (await localforage.getItem(DB_COMBINED_ROUTE_ORDER_KEY)) || [];
+    combinedRouteOrder.value = Array.isArray(savedCombinedOrder) ? savedCombinedOrder : [];
     const localMap = new Map(Array.isArray(localData) ? localData.map(item => [Number(item.id), item]) : []);
 
     const merged = freshItems.map((fresh) => {
@@ -476,6 +537,7 @@ let saveDebounceTimer = null;
 const saveToLocalDB = async () => {
     await localforage.setItem(DB_STORE_KEY, pengantaranData.value);
     await localforage.setItem(DB_ROUTE_ORDER_KEY, pengantaranData.value.map(d => d.id));
+    await localforage.setItem(DB_COMBINED_ROUTE_ORDER_KEY, combinedRouteOrder.value);
 };
 
 // Pantau perubahan dengan debounce 1 detik agar tidak spam write ke IndexedDB
@@ -605,11 +667,11 @@ const initSortableIfReady = () => {
         handle: '.drag-handle',
         disabled: !isReordering.value,
         forceFallback: true,
-        fallbackClass: 'shadow-2xl ring-2 ring-primary bg-white opacity-90',
+        fallbackClass: 'shadow-2xl ring-2 ring-primary opacity-95',
         ghostClass: 'opacity-30',
         onEnd: (evt) => {
             if (evt.oldIndex === evt.newIndex) return;
-            const list = [...visibleDeliveries.value];
+            const list = [...routeDisplayStops.value];
             const [item] = list.splice(evt.oldIndex, 1);
             if (!item) return;
             list.splice(evt.newIndex, 0, item);
@@ -633,14 +695,19 @@ watch(isReordering, (val) => {
 const toggleReordering = async () => {
     isReordering.value = !isReordering.value;
 
-    // Jika supir baru saja selesai mengatur rute
-    if (!isReordering.value) {
-        await saveToLocalDB(); // Simpan urutan baru ke IndexedDB
-
-        // Ambil daftar ID berurutan untuk dikirim ke server
-        const newOrderIds = pengantaranData.value.map(item => item.id);
-        await queueSyncJob('update_route_order', { order: newOrderIds });
+    if (isReordering.value) {
+        if (typeof window !== 'undefined' && window.scrollY > 20) {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+        return;
     }
+
+    // Jika supir baru saja selesai mengatur rute
+    await saveToLocalDB(); // Simpan urutan baru ke IndexedDB
+
+    // Ambil daftar ID berurutan untuk dikirim ke server
+    const newOrderIds = pengantaranData.value.map(item => item.id);
+    await queueSyncJob('update_route_order', { order: newOrderIds });
 };
 
 onUnmounted(() => {
@@ -819,9 +886,10 @@ const tagihanTransferTerkumpul = computed(() => {
 });
 
 // Progres Pengantaran Hari Ini (Opsi 2)
-const totalTitik = computed(() => visibleDeliveries.value.length);
-const selesaiTitik = computed(() => visibleDeliveries.value.filter(i => i.selesai).length);
+const totalTitik = computed(() => routeDisplayStops.value.length);
+const selesaiTitik = computed(() => routeDisplayStops.value.filter(i => i.selesai).length);
 const sisaTitik = computed(() => totalTitik.value - selesaiTitik.value);
+const totalKoliRute = computed(() => routeDisplayStops.value.reduce((acc, curr) => acc + (curr.koli || 0), 0));
 const progressPersen = computed(() => totalTitik.value > 0 ? Math.round((selesaiTitik.value / totalTitik.value) * 100) : 0);
 
 const handleImageUpload = (e) => {
@@ -1131,13 +1199,19 @@ useBackHandler(isScannerOpen, () => {
 useBackHandler(() => reassignModal.value.show, () => {
     reassignModal.value.show = false;
 });
+useBackHandler(isReordering, () => {
+    toggleReordering();
+});
 
-const shouldUseDarkStatusBar = computed(() => {
-    if (isDriverBlocked.value || isManifestScannerOpen.value || isQrZoomOpen.value) {
-        return true;
+const statusBarAppearance = computed(() => {
+    if (isDriverBlocked.value) {
+        return { forceDark: true, bgColor: '#121417' };
     }
-    if (isKoliValidatorOpen.value && isScannerOpen.value) {
-        return true;
+    if (isManifestScannerOpen.value) {
+        return { forceDark: true, bgColor: '#111827' };
+    }
+    if (isQrZoomOpen.value || (isKoliValidatorOpen.value && isScannerOpen.value)) {
+        return { forceDark: true, bgColor: '#000000' };
     }
     const hasAdaptiveHeaderModal =
         isProfileModalOpen.value ||
@@ -1146,14 +1220,20 @@ const shouldUseDarkStatusBar = computed(() => {
         isFinanceModalOpen.value ||
         isActivityLogModalOpen.value ||
         isModalOpen.value;
-    if (hasAdaptiveHeaderModal) {
-        return false;
+    if (hasAdaptiveHeaderModal || isReordering.value) {
+        return { forceDark: false, bgColor: null };
     }
-    return (!isStandby.value && pengantaranData.value.length > 0) || isSticky.value;
+    if (isSticky.value) {
+        return { forceDark: true, bgColor: null };
+    }
+    if (!isStandby.value && pengantaranData.value.length > 0) {
+        return { forceDark: true, bgColor: isDriverDark.value ? '#1C2026' : '#121417' };
+    }
+    return { forceDark: false, bgColor: null };
 });
 
-watch(shouldUseDarkStatusBar, (forceDark) => {
-    setStatusBarForceDark(forceDark);
+watch(statusBarAppearance, ({ forceDark, bgColor }) => {
+    setStatusBarForceDark(forceDark, bgColor);
 }, { immediate: true });
 
 onMounted(() => {
@@ -1210,11 +1290,11 @@ onUnmounted(() => {
     <Head title="Surat Jalan" />
 
     <!-- Latar Belakang Status Bar Android -->
-    <div class="fixed top-0 left-0 right-0 h-[35px] transition-colors duration-300 z-[100]" :class="isSticky ? 'bg-primary' : 'bg-transparent'"></div>
+    <div class="fixed top-0 left-0 right-0 h-[35px] transition-colors duration-300 z-[100]" :class="(isSticky && !isReordering) ? 'bg-primary' : 'bg-transparent'"></div>
 
     <div
         class="min-h-[100dvh] font-sans antialiased text-gray-800 dark:text-gray-100 max-w-md mx-auto shadow-2xl relative selection:bg-primary/20 flex flex-col"
-        :class="(isStandby || pengantaranData.length === 0) ? 'bg-[#F5F6F8] dark:bg-[#121417]' : 'bg-[#f8f9fc] dark:bg-[#0F1115] pb-[95px]'"
+        :class="(isStandby || pengantaranData.length === 0) ? 'bg-[#F5F6F8] dark:bg-[#121417]' : 'bg-[#f8f9fc] dark:bg-[#121417] pb-[95px]'"
     >
 
         <!-- TAMPILAN BLOKIR PENUH (Jika akun supir diblokir Super Admin) -->
@@ -1372,16 +1452,21 @@ onUnmounted(() => {
 
         <!-- TAMPILAN 2: DAFTAR PENGANTARAN AKTIF -->
         <template v-else>
-            <!-- Header Ringkas Tugas Aktif -->
+            <!-- Header Ringkas Tugas Aktif (Collapse halus saat Atur Rute) -->
+            <div
+                class="grid transition-[grid-template-rows,opacity] duration-300 ease-out"
+                :class="isReordering ? 'grid-rows-[0fr] opacity-0 pointer-events-none' : 'grid-rows-[1fr] opacity-100'"
+            >
+            <div class="overflow-hidden">
             <header
-                class="bg-[#121417] text-white px-4 pb-5 rounded-b-2xl relative z-10"
+                class="bg-[#121417] dark:bg-[#1C2026] dark:border-b dark:border-[#2D333D] text-white px-4 pb-5 rounded-b-2xl relative z-10"
                 style="padding-top: calc(35px + 0.9rem);"
             >
                 <div class="flex justify-between items-center gap-3 mb-3">
                     <button
                         type="button"
                         @click="isProfileModalOpen = true"
-                        class="flex items-center gap-2 bg-[#1D2127] hover:bg-[#252A31] px-3 py-1.5 rounded-xl border border-[#2E343D] text-white text-xs font-bold active:scale-95 transition whitespace-nowrap"
+                        class="flex items-center gap-2 bg-[#1D2127] dark:bg-[#252A33] hover:bg-[#252A31] dark:hover:bg-[#2E3440] px-3 py-1.5 rounded-xl border border-[#2E343D] dark:border-[#363D4A] text-white text-xs font-bold active:scale-95 transition whitespace-nowrap"
                         title="Profil Supir, Armada & Kunci Layar HP"
                     >
                         <DriverAvatar
@@ -1397,7 +1482,7 @@ onUnmounted(() => {
                         v-if="onboardingState.canScanManifest"
                         type="button"
                         @click="openManifestScanner"
-                        class="px-3 py-1.5 flex items-center gap-1.5 bg-[#1D2127] hover:bg-[#252A31] rounded-xl border border-[#2E343D] text-white text-xs font-semibold active:scale-95 transition shrink-0"
+                        class="px-3 py-1.5 flex items-center gap-1.5 bg-[#1D2127] dark:bg-[#252A33] hover:bg-[#252A31] dark:hover:bg-[#2E3440] rounded-xl border border-[#2E343D] dark:border-[#363D4A] text-white text-xs font-semibold active:scale-95 transition shrink-0"
                         title="Scan Surat Jalan Lain"
                         aria-label="Scan Surat Jalan Lain"
                     >
@@ -1410,22 +1495,19 @@ onUnmounted(() => {
                     <div class="flex items-center gap-2 w-full">
                         <span
                             v-if="isAllScopeMode"
-                            class="text-[11px] font-mono font-bold text-emerald-300 bg-[#1D2127] px-2 py-0.5 rounded border border-emerald-500/30 shrink-0"
+                            class="text-[11px] font-mono font-bold text-emerald-300 bg-[#1D2127] dark:bg-[#252A33] px-2 py-0.5 rounded border border-emerald-500/30 shrink-0"
                         >
                             {{ operationalManifestEntries.length }} SJ
                         </span>
                         <span
                             v-else-if="activeManifest.id"
-                            class="text-[11px] font-mono font-bold text-gray-200 bg-[#1D2127] px-2 py-0.5 rounded border border-[#2E343D] shrink-0"
+                            class="text-[11px] font-mono font-bold text-gray-200 bg-[#1D2127] dark:bg-[#252A33] px-2 py-0.5 rounded border border-[#2E343D] dark:border-[#363D4A] shrink-0"
                         >
                             #{{ activeManifest.id }}
                         </span>
                         <h2 class="text-lg font-extrabold tracking-tight text-white leading-tight truncate">
                             <template v-if="isWarehouseDrop">
                                 Antar ke {{ destinationWarehouse.name }}
-                            </template>
-                            <template v-else-if="isAllScopeMode && visibleDeliveries.length === 0 && warehouseDropEntries.length > 0">
-                                {{ warehouseDropEntries.length }} Tugas Drop Gudang
                             </template>
                             <template v-else-if="sisaTitik === 0">
                                 Semua Paket Terkirim
@@ -1447,7 +1529,7 @@ onUnmounted(() => {
                             class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold whitespace-nowrap flex items-center gap-1.5 transition border shrink-0"
                             :class="selectedManifestScope === 'ALL'
                                 ? 'bg-primary text-white border-primary shadow-sm'
-                                : 'bg-[#1D2127] text-gray-300 border-[#2E343D] hover:bg-[#252A31]'"
+                                : 'bg-[#1D2127] dark:bg-[#252A33] text-gray-300 border-[#2E343D] dark:border-[#363D4A] hover:bg-[#252A31] dark:hover:bg-[#2E3440]'"
                         >
                             <i class="ri-route-line text-xs"></i>
                             <span>Semua Rute</span>
@@ -1461,8 +1543,8 @@ onUnmounted(() => {
                             @click="selectManifestScope(entry.manifest.id)"
                             class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold whitespace-nowrap flex items-center gap-1.5 transition border shrink-0"
                             :class="Number(selectedManifestScope) === Number(entry.manifest.id)
-                                ? 'bg-white text-gray-900 border-white shadow-sm'
-                                : 'bg-[#1D2127] text-gray-300 border-[#2E343D] hover:bg-[#252A31]'"
+                                ? 'bg-white text-gray-900 border-white shadow-sm dark:bg-primary dark:text-white dark:border-primary'
+                                : 'bg-[#1D2127] dark:bg-[#252A33] text-gray-300 border-[#2E343D] dark:border-[#363D4A] hover:bg-[#252A31] dark:hover:bg-[#2E3440]'"
                         >
                             <span
                                 class="w-2 h-2 rounded-full shrink-0"
@@ -1476,23 +1558,25 @@ onUnmounted(() => {
                     </div>
 
                     <div v-if="!isWarehouseDrop && totalTagihanCod > 0" class="flex flex-wrap items-center gap-1.5 text-xs font-semibold">
-                        <div class="flex items-center gap-1.5 bg-[#1D2127] text-emerald-300 px-2.5 py-1 rounded-lg border border-[#2E343D]">
+                        <div class="flex items-center gap-1.5 bg-[#1D2127] dark:bg-[#252A33] text-emerald-300 px-2.5 py-1 rounded-lg border border-[#2E343D] dark:border-[#363D4A]">
                             <i class="ri-money-dollar-circle-fill text-emerald-400 text-sm"></i>
                             <span>Tunai Setor: {{ formatRupiah(tagihanTerkumpul) }} / {{ formatRupiah(totalTagihanCod) }}</span>
                         </div>
-                        <div v-if="tagihanTransferTerkumpul > 0" class="flex items-center gap-1 bg-[#1D2127] text-sky-300 px-2.5 py-1 rounded-lg border border-[#2E343D]">
+                        <div v-if="tagihanTransferTerkumpul > 0" class="flex items-center gap-1 bg-[#1D2127] dark:bg-[#252A33] text-sky-300 px-2.5 py-1 rounded-lg border border-[#2E343D] dark:border-[#363D4A]">
                             <i class="ri-bank-card-line text-sky-400 text-sm"></i>
                             <span>Transfer Bos: {{ formatRupiah(tagihanTransferTerkumpul) }}</span>
                         </div>
                     </div>
                 </div>
             </header>
+            </div>
+            </div>
 
             <!-- MODE A: ANTAR KE GUDANG DROP (Misal: Jepara -> Gudang Pusat Makassar) -->
             <template v-if="isWarehouseDrop">
                 <div class="px-4 -mt-4 relative z-40 space-y-3.5 pb-6">
                     <!-- Kartu Tujuan Gudang -->
-                    <div class="bg-white dark:bg-[#1B1E24] rounded-2xl shadow-lg border border-gray-100 dark:border-white/10 p-4 space-y-3">
+                    <div class="bg-white dark:bg-[#1B1E24] rounded-2xl shadow-lg border border-gray-100 dark:border-[#2A3039] p-4 space-y-3">
                         <div class="flex items-start justify-between gap-2.5">
                             <div class="flex items-start gap-2.5 min-w-0">
                                 <div class="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
@@ -1515,7 +1599,7 @@ onUnmounted(() => {
                             <a
                                 :href="getWarehouseMapsLink(destinationWarehouse)"
                                 target="_blank"
-                                class="flex-1 h-10 rounded-xl bg-gray-50 dark:bg-[#23272F] hover:bg-gray-100 dark:hover:bg-[#2C313B] text-gray-800 dark:text-gray-200 border border-gray-200 dark:border-white/10 text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95"
+                                class="flex-1 h-10 rounded-xl bg-gray-50 dark:bg-[#23272F] hover:bg-gray-100 dark:hover:bg-[#2C313B] text-gray-800 dark:text-gray-200 border border-gray-200 dark:border-[#323844] text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95"
                             >
                                 <i class="ri-navigation-fill text-primary text-sm"></i>
                                 <span>Rute ke Gudang</span>
@@ -1533,7 +1617,7 @@ onUnmounted(() => {
                     </div>
 
                     <!-- Kartu QR Serah Terima Kedatangan di Gudang -->
-                    <div class="bg-white dark:bg-[#1B1E24] rounded-xl border border-gray-200 dark:border-white/10 p-5 text-center space-y-3">
+                    <div class="bg-white dark:bg-[#1B1E24] rounded-xl border border-gray-200 dark:border-[#2A3039] p-5 text-center space-y-3">
                         <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 text-xs font-bold">
                             <span class="w-2 h-2 rounded-full bg-amber-500"></span>
                             <span>{{ warehouseScannedKolis }}/{{ warehouseTotalKolis }} Koli Diterima Gudang</span>
@@ -1549,7 +1633,7 @@ onUnmounted(() => {
                         <button
                             type="button"
                             @click="isQrZoomOpen = true"
-                            class="mx-auto p-3 bg-gray-50 dark:bg-[#23272F] hover:bg-gray-100 dark:hover:bg-[#2C313B] rounded-2xl border border-gray-200 dark:border-white/10 inline-flex flex-col items-center gap-2 transition active:scale-[0.98]"
+                            class="mx-auto p-3 bg-gray-50 dark:bg-[#23272F] hover:bg-gray-100 dark:hover:bg-[#2C313B] rounded-2xl border border-gray-200 dark:border-[#323844] inline-flex flex-col items-center gap-2 transition active:scale-[0.98]"
                         >
                             <img
                                 v-if="warehouseDropQrUrl"
@@ -1562,7 +1646,7 @@ onUnmounted(() => {
                             </span>
                         </button>
 
-                        <p class="text-[11px] font-mono font-bold text-gray-400 dark:text-gray-500">
+                        <p class="text-[11px] font-mono font-bold text-gray-400 dark:text-gray-400">
                             Kode Surat Jalan: #{{ activeManifest.id }}
                         </p>
                     </div>
@@ -1576,7 +1660,7 @@ onUnmounted(() => {
                         <div
                             v-for="(item, idx) in visibleDeliveries"
                             :key="item.id"
-                            class="bg-white dark:bg-[#1B1E24] rounded-2xl border border-gray-100 dark:border-white/10 p-3.5 flex items-center justify-between gap-3"
+                            class="bg-white dark:bg-[#1B1E24] rounded-2xl border border-gray-100 dark:border-[#2A3039] p-3.5 flex items-center justify-between gap-3"
                         >
                             <div class="flex items-center gap-2.5 min-w-0">
                                 <span class="w-7 h-7 rounded-xl bg-primary/10 text-primary text-xs font-black flex items-center justify-center shrink-0">
@@ -1600,83 +1684,81 @@ onUnmounted(() => {
 
             <!-- MODE B: ANTAR LANGSUNG KE KONSUMEN / RUTE GABUNGAN -->
             <template v-else>
-            <!-- Progress Summary Sticky -->
-            <div v-if="visibleDeliveries.length > 0" class="relative z-40 transition-all duration-300" :class="[!isReordering ? 'sticky top-[35px]' : '', (isSticky && !isReordering) ? 'px-0 pt-0' : 'px-4 -mt-4']">
-                <div class="bg-white/95 dark:bg-[#1B1E24]/95 shadow-lg flex justify-between items-center border border-gray-100 dark:border-white/10 backdrop-blur-xl transition-all duration-300" :class="(isSticky && !isReordering) ? 'rounded-none py-2 px-3 shadow-sm' : 'rounded-2xl py-3 px-3'">
-                    <div class="flex-1 border-r border-gray-100 dark:border-white/10 transition-all duration-300" :class="isSticky ? 'flex justify-center items-center gap-1.5' : 'text-center'">
-                        <p class="font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest transition-all duration-300 text-[9px] mb-0.5">Titik</p>
-                        <p class="font-black text-gray-800 dark:text-white transition-all duration-300" :class="isSticky ? 'text-sm' : 'text-lg'">{{ visibleDeliveries.length }}</p>
+            <!-- Progress Summary Sticky (Sembunyikan halus saat Atur Rute) -->
+            <Transition
+                enter-active-class="transition duration-250 ease-out"
+                enter-from-class="opacity-0 -translate-y-3 scale-[0.98]"
+                enter-to-class="opacity-100 translate-y-0 scale-100"
+                leave-active-class="transition duration-200 ease-in"
+                leave-from-class="opacity-100 translate-y-0 scale-100"
+                leave-to-class="opacity-0 -translate-y-3 scale-[0.98]"
+            >
+            <div v-if="routeDisplayStops.length > 0 && !isReordering" class="relative z-40 transition-all duration-300 sticky top-[35px]" :class="isSticky ? 'px-0 pt-0' : 'px-4 -mt-4'">
+                <div class="bg-white/95 dark:bg-[#242933] shadow-lg flex justify-between items-center border border-gray-100 dark:border-[#343B46] backdrop-blur-xl transition-all duration-300" :class="isSticky ? 'rounded-none py-2 px-3 shadow-sm' : 'rounded-2xl py-3 px-3'">
+                    <div class="flex-1 border-r border-gray-100 dark:border-[#343B46] transition-all duration-300" :class="isSticky ? 'flex justify-center items-center gap-1.5' : 'text-center'">
+                        <p class="font-bold text-gray-400 dark:text-gray-400 uppercase tracking-widest transition-all duration-300 text-[9px] mb-0.5">Titik</p>
+                        <p class="font-black text-gray-800 dark:text-white transition-all duration-300" :class="isSticky ? 'text-sm' : 'text-lg'">{{ totalTitik }}</p>
                     </div>
-                    <div class="flex-1 border-r border-gray-100 dark:border-white/10 transition-all duration-300" :class="isSticky ? 'flex justify-center items-center gap-1.5' : 'text-center'">
-                        <p class="font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest transition-all duration-300 text-[9px] mb-0.5">Koli</p>
-                        <p class="font-black text-gray-800 dark:text-white transition-all duration-300" :class="isSticky ? 'text-sm' : 'text-lg'">{{ visibleDeliveries.reduce((acc, curr) => acc + curr.koli, 0) }}</p>
+                    <div class="flex-1 border-r border-gray-100 dark:border-[#343B46] transition-all duration-300" :class="isSticky ? 'flex justify-center items-center gap-1.5' : 'text-center'">
+                        <p class="font-bold text-gray-400 dark:text-gray-400 uppercase tracking-widest transition-all duration-300 text-[9px] mb-0.5">Koli</p>
+                        <p class="font-black text-gray-800 dark:text-white transition-all duration-300" :class="isSticky ? 'text-sm' : 'text-lg'">{{ totalKoliRute }}</p>
                     </div>
                     <div class="flex-1 transition-all duration-300" :class="isSticky ? 'flex justify-center items-center gap-1.5' : 'text-center'">
-                        <p class="font-bold text-gray-400 dark:text-gray-500 uppercase tracking-widest transition-all duration-300 text-[9px] mb-0.5">Selesai</p>
-                        <p class="font-black text-emerald-600 dark:text-emerald-400 transition-all duration-300" :class="isSticky ? 'text-sm' : 'text-lg'">{{ visibleDeliveries.filter(i => i.selesai).length }} <span class="text-gray-300 dark:text-gray-600 transition-all duration-300 text-xs">/ {{ visibleDeliveries.length }}</span></p>
+                        <p class="font-bold text-gray-400 dark:text-gray-400 uppercase tracking-widest transition-all duration-300 text-[9px] mb-0.5">Selesai</p>
+                        <p class="font-black text-emerald-600 dark:text-emerald-400 transition-all duration-300" :class="isSticky ? 'text-sm' : 'text-lg'">{{ selesaiTitik }} <span class="text-gray-300 dark:text-gray-500 transition-all duration-300 text-xs">/ {{ totalTitik }}</span></p>
                     </div>
                 </div>
             </div>
+            </Transition>
 
         <!-- Destination List -->
-        <div class="px-4 pt-4 pb-4 space-y-3.5" :class="{ '-mt-2': visibleDeliveries.length === 0 }">
-            <!-- Kartu Tugas Drop Gudang saat Mode Semua Rute -->
-            <div v-if="isAllScopeMode && warehouseDropEntries.length > 0" class="space-y-2.5">
-                <h3 class="font-extrabold text-gray-500 dark:text-gray-400 text-xs uppercase tracking-wider px-0.5">
-                    Serah Terima Gudang Drop ({{ warehouseDropEntries.length }})
-                </h3>
-                <button
-                    v-for="whEntry in warehouseDropEntries"
-                    :key="'wh-' + whEntry.manifest.id"
-                    type="button"
-                    @click="selectManifestScope(whEntry.manifest.id)"
-                    class="w-full bg-white dark:bg-[#1B1E24] rounded-2xl border border-amber-200 dark:border-amber-500/30 p-3.5 flex items-center justify-between gap-3 text-left shadow-sm active:scale-[0.99] transition"
-                >
-                    <div class="flex items-center gap-3 min-w-0">
-                        <div class="w-10 h-10 rounded-xl bg-amber-50 dark:bg-amber-500/15 text-amber-600 dark:text-amber-300 flex items-center justify-center shrink-0">
-                            <i class="ri-building-2-fill text-lg"></i>
-                        </div>
-                        <div class="min-w-0">
-                            <div class="flex items-center gap-1.5">
-                                <span class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-gray-100 dark:bg-white/10 text-gray-700 dark:text-gray-200">#{{ whEntry.manifest.id }}</span>
-                                <span class="text-[10px] font-bold text-amber-700 dark:text-amber-300">Drop Gudang</span>
-                            </div>
-                            <p class="text-xs font-extrabold text-gray-900 dark:text-white truncate mt-0.5">{{ whEntry.manifest.destination_warehouse.name }}</p>
-                            <p class="text-[11px] text-gray-500 dark:text-gray-400 truncate">{{ whEntry.manifest.expedition_name }} · {{ whEntry.deliveries.length }} Resi</p>
-                        </div>
-                    </div>
-                    <span class="px-2.5 py-1.5 rounded-xl bg-gray-900 dark:bg-primary text-white text-[11px] font-bold shrink-0 flex items-center gap-1">
-                        <i class="ri-qr-code-line"></i>
-                        <span>QR Drop</span>
-                    </span>
-                </button>
-            </div>
-
+        <div class="px-4 pb-4 space-y-3.5 transition-all duration-300" :class="[isReordering ? 'pt-0' : 'pt-4', { '-mt-2': routeDisplayStops.length === 0 && !isReordering }]">
             <div
-                v-if="visibleDeliveries.length > 0"
-                class="flex items-center justify-between transition-all duration-300 z-30"
-                :class="isReordering ? 'sticky top-[35px] bg-[#f8f9fc]/95 dark:bg-[#0F1115]/95 backdrop-blur-xl py-3 px-4 -mx-4 shadow-sm border-b border-gray-200/60 dark:border-white/10 rounded-b-xl mb-3' : 'px-0.5'"
+                v-if="routeDisplayStops.length > 0"
+                class="flex items-center justify-between gap-2 transition-all duration-300 z-30"
+                :class="isReordering
+                    ? 'sticky top-0 bg-[#f8f9fc]/95 dark:bg-[#121417]/95 backdrop-blur-xl pb-3 px-4 -mx-4 shadow-sm border-b border-gray-200/70 dark:border-[#2A3039]'
+                    : 'px-0.5'"
+                :style="isReordering ? 'padding-top: calc(35px + 0.75rem);' : ''"
             >
-                <h3 class="font-extrabold text-gray-500 dark:text-gray-400 text-xs uppercase tracking-wider">
-                    {{ isAllScopeMode ? 'Rute Pengantaran Gabungan' : 'Daftar Pengantaran' }}
-                </h3>
+                <div class="min-w-0">
+                    <h3
+                        class="font-extrabold text-xs uppercase tracking-wider transition-colors"
+                        :class="isReordering ? 'text-gray-900 dark:text-white' : 'text-gray-500 dark:text-gray-400'"
+                    >
+                        {{ isReordering ? 'Atur Urutan Rute' : (isAllScopeMode ? 'Rute Pengantaran Gabungan' : 'Daftar Pengantaran') }}
+                    </h3>
+                    <Transition
+                        enter-active-class="transition duration-200 ease-out"
+                        enter-from-class="opacity-0 -translate-y-1"
+                        enter-to-class="opacity-100 translate-y-0"
+                        leave-active-class="transition duration-150 ease-in"
+                        leave-from-class="opacity-100 translate-y-0"
+                        leave-to-class="opacity-0 -translate-y-1"
+                    >
+                        <p v-if="isReordering" class="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5 truncate">
+                            Seret kartu atau pakai panah untuk ubah urutan
+                        </p>
+                    </Transition>
+                </div>
                 <button
                     @click="toggleReordering"
-                    class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all"
-                    :class="isReordering ? 'bg-primary text-white shadow-sm' : 'bg-white dark:bg-[#1B1E24] text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-white/10 hover:bg-gray-50 dark:hover:bg-[#23272F]'"
+                    class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 active:scale-95"
+                    :class="isReordering ? 'bg-primary text-white shadow-sm' : 'bg-white dark:bg-[#1B1E24] text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-[#2A3039] hover:bg-gray-50 dark:hover:bg-[#23272F]'"
                 >
                     <i :class="isReordering ? 'ri-check-line' : 'ri-list-settings-line'"></i>
                     <span>{{ isReordering ? 'Selesai Atur' : 'Atur Rute' }}</span>
                 </button>
             </div>
 
-            <!-- Kartu Titik Antar (Raw SortableJS & TransitionGroup) -->
-            <transition-group v-if="visibleDeliveries.length > 0" name="list" tag="div" ref="sortableContainer" class="flex flex-col gap-3">
+            <!-- Kartu Titik Antar & Drop Gudang (Raw SortableJS & TransitionGroup) -->
+            <transition-group v-if="routeDisplayStops.length > 0" name="list" tag="div" ref="sortableContainer" class="flex flex-col gap-3">
                 <div
-                    v-for="(element, index) in visibleDeliveries"
-                    :key="element.id"
-                    class="bg-white dark:bg-[#1B1E24] rounded-2xl shadow-sm border border-gray-100 dark:border-white/10 transition-all duration-300"
+                    v-for="(element, index) in routeDisplayStops"
+                    :key="element.stopKey || element.id"
+                    class="bg-white dark:bg-[#1B1E24] rounded-2xl shadow-sm border transition-all duration-300"
                     :class="[
+                        element.isWarehouseDropCard ? 'border-amber-200 dark:border-amber-500/35' : 'border-gray-100 dark:border-[#2A3039]',
                         element.selesai ? 'opacity-75' : '',
                         isReordering ? 'p-3' : 'p-4 space-y-3'
                     ]"
@@ -1684,15 +1766,19 @@ onUnmounted(() => {
                     <!-- Compact Mode saat Atur Rute -->
                     <div v-if="isReordering" class="flex justify-between items-center gap-2">
                         <div class="flex items-center gap-2.5 min-w-0">
-                            <span class="w-6 h-6 rounded-lg flex items-center justify-center text-[10px] font-black bg-gray-100 dark:bg-white/10 text-gray-600 dark:text-gray-300 shrink-0">
+                            <span
+                                class="w-6 h-6 rounded-lg flex items-center justify-center text-[10px] font-black shrink-0"
+                                :class="element.isWarehouseDropCard ? 'bg-amber-50 dark:bg-amber-500/15 text-amber-600 dark:text-amber-300' : 'bg-gray-100 dark:bg-white/10 text-gray-600 dark:text-gray-300'"
+                            >
                                 {{ index + 1 }}
                             </span>
                             <div class="min-w-0">
                                 <div class="flex items-center gap-1.5">
                                     <h4 class="font-extrabold text-gray-800 dark:text-white text-xs leading-tight truncate">{{ element.penerima }}</h4>
+                                    <span v-if="element.isWarehouseDropCard" class="text-[9px] font-bold px-1.5 py-0.2 rounded bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 shrink-0">Drop</span>
                                     <span v-if="isAllScopeMode" class="text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-gray-100 dark:bg-white/10 text-gray-500 dark:text-gray-300 shrink-0">#{{ element.manifest_id }}</span>
                                 </div>
-                                <p class="text-[11px] text-gray-400 dark:text-gray-500 mt-0.5 truncate">{{ element.alamat }}</p>
+                                <p class="text-[11px] text-gray-400 dark:text-gray-400 mt-0.5 truncate">{{ element.alamat }}</p>
                             </div>
                         </div>
 
@@ -1703,13 +1789,89 @@ onUnmounted(() => {
                             <button @click="moveUp(index)" :disabled="index === 0" class="w-8 h-8 flex items-center justify-center bg-gray-50 dark:bg-[#23272F] text-gray-500 dark:text-gray-300 rounded-lg disabled:opacity-30 active:scale-95 transition-all">
                                 <i class="ri-arrow-up-s-line text-lg"></i>
                             </button>
-                            <button @click="moveDown(index)" :disabled="index === visibleDeliveries.length - 1" class="w-8 h-8 flex items-center justify-center bg-gray-50 dark:bg-[#23272F] text-gray-500 dark:text-gray-300 rounded-lg disabled:opacity-30 active:scale-95 transition-all">
+                            <button @click="moveDown(index)" :disabled="index === routeDisplayStops.length - 1" class="w-8 h-8 flex items-center justify-center bg-gray-50 dark:bg-[#23272F] text-gray-500 dark:text-gray-300 rounded-lg disabled:opacity-30 active:scale-95 transition-all">
                                 <i class="ri-arrow-down-s-line text-lg"></i>
                             </button>
                         </div>
                     </div>
 
-                    <!-- Normal Mode Content -->
+                    <!-- Normal Mode: Kartu Drop Gudang (Di dalam Rute Pengantaran Gabungan) -->
+                    <template v-else-if="element.isWarehouseDropCard">
+                        <div class="flex items-start justify-between gap-2.5">
+                            <div class="flex items-start gap-2.5 min-w-0">
+                                <span
+                                    class="w-7 h-7 rounded-xl flex items-center justify-center text-xs font-black shrink-0 mt-0.5"
+                                    :class="element.selesai ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'bg-amber-50 dark:bg-amber-500/15 text-amber-600 dark:text-amber-300'"
+                                >
+                                    <i v-if="element.selesai" class="ri-check-line"></i>
+                                    <template v-else>{{ index + 1 }}</template>
+                                </span>
+                                <div class="min-w-0">
+                                    <div class="flex items-center gap-1.5 flex-wrap">
+                                        <span class="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-gray-100 dark:bg-[#23272F] text-gray-700 dark:text-gray-200 border border-transparent dark:border-[#2E343D]">
+                                            <span class="w-1.5 h-1.5 rounded-full" :style="{ backgroundColor: element.expedition_color || '#8B5A2B' }"></span>
+                                            <span>#{{ element.manifest_id }} · {{ element.expedition_name }}</span>
+                                        </span>
+                                        <span class="text-[10px] font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/15 px-1.5 py-0.5 rounded-md border border-amber-200/80 dark:border-amber-500/30">Drop Gudang</span>
+                                        <span v-if="element.selesai" class="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-500/15 px-1.5 py-0.5 rounded-md">Selesai</span>
+                                    </div>
+                                    <h4 class="font-extrabold text-gray-900 dark:text-white text-sm leading-snug mt-0.5">{{ element.penerima }}</h4>
+                                    <p class="text-xs text-gray-500 dark:text-gray-400 mt-1 flex items-start gap-1.5 leading-relaxed">
+                                        <i class="ri-building-2-fill text-amber-600 dark:text-amber-400 text-sm shrink-0 mt-0.5"></i>
+                                        <span>{{ element.alamat }}</span>
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="bg-gray-50/80 dark:bg-[#23272F] dark:border dark:border-[#2E343D] rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                            <div class="flex items-center gap-1.5 font-bold text-gray-700 dark:text-gray-200 min-w-0">
+                                <i class="ri-box-3-fill text-amber-600 dark:text-amber-400 shrink-0"></i>
+                                <span>{{ element.scannedKolis }}/{{ element.koli }} Koli</span>
+                                <span class="text-gray-400 dark:text-gray-400 font-medium truncate">· {{ element.deliveries.length }} Resi</span>
+                            </div>
+                            <span
+                                class="text-[11px] font-bold px-2 py-0.5 rounded-lg shrink-0"
+                                :class="element.selesai ? 'text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/15' : 'text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-500/15'"
+                            >
+                                {{ element.selesai ? 'Diterima Gudang' : 'Serah Terima' }}
+                            </span>
+                        </div>
+
+                        <div class="flex items-center gap-2 pt-0.5">
+                            <a
+                                :href="getWarehouseMapsLink(element.manifest.destination_warehouse)"
+                                target="_blank"
+                                @click.stop
+                                class="w-10 h-10 rounded-xl bg-gray-50 dark:bg-[#23272F] hover:bg-gray-100 dark:hover:bg-[#2C313B] text-primary border border-gray-200 dark:border-[#323844] flex items-center justify-center shrink-0 transition active:scale-95"
+                                title="Buka Petunjuk Arah Gudang"
+                            >
+                                <i class="ri-navigation-fill text-base"></i>
+                            </a>
+
+                            <a
+                                v-if="getWarehouseWaLink(element.manifest.destination_warehouse, element.manifest_id)"
+                                :href="getWarehouseWaLink(element.manifest.destination_warehouse, element.manifest_id)"
+                                target="_blank"
+                                @click.stop
+                                class="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/30 flex items-center justify-center shrink-0 transition active:scale-95"
+                                title="Hubungi WhatsApp Gudang"
+                            >
+                                <i class="ri-whatsapp-line text-base"></i>
+                            </a>
+
+                            <button
+                                type="button"
+                                @click="selectManifestScope(element.manifest_id)"
+                                class="flex-1 h-10 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all active:scale-[0.98] bg-gray-900 dark:bg-primary hover:bg-black dark:hover:bg-primaryDark text-white"
+                            >
+                                <i class="ri-qr-code-line text-sm"></i>
+                                <span>{{ element.selesai ? 'Lihat Detail Drop' : 'Buka QR Drop' }}</span>
+                            </button>
+                        </div>
+                    </template>
+
+                    <!-- Normal Mode Content (Antar Konsumen) -->
                     <template v-else>
                         <!-- Header Card -->
                         <div class="flex items-start justify-between gap-2.5">
@@ -1725,12 +1887,12 @@ onUnmounted(() => {
                                     <div class="flex items-center gap-1.5 flex-wrap">
                                         <span
                                             v-if="isAllScopeMode"
-                                            class="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-gray-100 dark:bg-white/10 text-gray-700 dark:text-gray-200"
+                                            class="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-gray-100 dark:bg-[#23272F] text-gray-700 dark:text-gray-200 border border-transparent dark:border-[#2E343D]"
                                         >
                                             <span class="w-1.5 h-1.5 rounded-full" :style="{ backgroundColor: element.expedition_color || '#8B5A2B' }"></span>
                                             <span>#{{ element.manifest_id }} · {{ element.expedition_name }}</span>
                                         </span>
-                                        <span class="text-[11px] font-mono font-bold text-gray-400 dark:text-gray-500">{{ element.resi }}</span>
+                                        <span class="text-[11px] font-mono font-bold text-gray-400 dark:text-gray-400">{{ element.resi }}</span>
                                         <span v-if="element.isCod" class="text-[10px] font-black text-red-600 dark:text-red-300 bg-red-50 dark:bg-red-500/15 px-1.5 py-0.5 rounded-md border border-red-200 dark:border-red-500/30">COD</span>
                                         <span v-if="element.selesai" class="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-500/15 px-1.5 py-0.5 rounded-md">Selesai</span>
                                     </div>
@@ -1744,11 +1906,11 @@ onUnmounted(() => {
                         </div>
 
                         <!-- Ringkasan Koli & Tagihan -->
-                        <div class="bg-gray-50/80 dark:bg-[#23272F] rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                        <div class="bg-gray-50/80 dark:bg-[#23272F] dark:border dark:border-[#2E343D] rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-xs">
                             <div class="flex items-center gap-1.5 font-bold text-gray-700 dark:text-gray-200 min-w-0">
                                 <i class="ri-box-3-fill text-primary shrink-0"></i>
                                 <span>{{ element.koli }} Koli</span>
-                                <span v-if="element.deskripsi" class="text-gray-400 dark:text-gray-500 font-medium truncate">· {{ element.deskripsi }}</span>
+                                <span v-if="element.deskripsi" class="text-gray-400 dark:text-gray-400 font-medium truncate">· {{ element.deskripsi }}</span>
                             </div>
 
                             <span v-if="element.isCod" class="font-black text-red-600 dark:text-red-400 text-xs shrink-0">
@@ -1765,7 +1927,7 @@ onUnmounted(() => {
                                 :href="getMapsLink(element)"
                                 target="_blank"
                                 @click.stop
-                                class="w-10 h-10 rounded-xl bg-gray-50 dark:bg-[#23272F] hover:bg-gray-100 dark:hover:bg-[#2C313B] text-primary border border-gray-200 dark:border-white/10 flex items-center justify-center shrink-0 transition active:scale-95"
+                                class="w-10 h-10 rounded-xl bg-gray-50 dark:bg-[#23272F] hover:bg-gray-100 dark:hover:bg-[#2C313B] text-primary border border-gray-200 dark:border-[#323844] flex items-center justify-center shrink-0 transition active:scale-95"
                                 title="Buka Petunjuk Arah Google Maps"
                             >
                                 <i class="ri-navigation-fill text-base"></i>
@@ -1786,7 +1948,7 @@ onUnmounted(() => {
                                 @click="bukaModal(element)"
                                 :disabled="element.selesai"
                                 class="flex-1 h-10 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
-                                :class="element.selesai ? 'bg-gray-100 dark:bg-white/5 text-gray-400 dark:text-gray-500 border border-gray-200 dark:border-white/10 cursor-not-allowed' : 'bg-primary hover:bg-primaryDark text-white shadow-sm shadow-primary/20'"
+                                :class="element.selesai ? 'bg-gray-100 dark:bg-white/5 text-gray-400 dark:text-gray-500 border border-gray-200 dark:border-[#2A3039] cursor-not-allowed' : 'bg-primary hover:bg-primaryDark text-white shadow-sm shadow-primary/20'"
                             >
                                 <i :class="element.selesai ? 'ri-checkbox-circle-fill text-emerald-500' : 'ri-camera-lens-fill'" class="text-sm"></i>
                                 <span>{{ element.selesai ? 'Selesai Diantar' : 'Scan Bukti Antar' }}</span>
