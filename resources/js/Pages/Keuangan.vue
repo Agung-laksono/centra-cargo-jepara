@@ -17,8 +17,7 @@ const props = defineProps({
 });
 
 const page = usePage();
-const activeTab = ref(props.filters?.tab || 'all');
-const showSummary = ref(true);
+const activeTab = ref(props.filters?.tab || 'summary');
 const showMobileFilters = ref(false);
 
 const filterForm = ref({
@@ -99,6 +98,14 @@ const disbursementBadgeCount = computed(() => {
 
 const financeTabs = computed(() => [
     {
+        id: 'summary',
+        label: 'Ringkasan',
+        shortLabel: 'Ringkas',
+        icon: 'ri-pie-chart-2-line',
+        badge: 0,
+        badgeClass: '',
+    },
+    {
         id: 'all',
         label: 'Semua Resi',
         shortLabel: 'Resi',
@@ -129,6 +136,69 @@ const financeTabs = computed(() => [
         icon: 'ri-history-line',
         badge: 0,
         badgeClass: '',
+    },
+]);
+
+const miniSummaryCards = computed(() => [
+    {
+        key: 'cod_unpaid',
+        label: 'Piutang',
+        amount: props.summary?.cod_unpaid_amount || 0,
+        icon: 'ri-time-line',
+        iconCls: 'bg-red-50 text-red-600',
+        borderCls: 'border-red-200/80',
+        textCls: 'text-red-600',
+        onClick: () => quickFilterAll({ cod_status: 'UNPAID' }),
+    },
+    {
+        key: 'cod_driver',
+        label: 'Di Kurir',
+        amount: props.summary?.cod_with_driver_amount || 0,
+        icon: 'ri-hand-coin-line',
+        iconCls: 'bg-amber-50 text-amber-600',
+        borderCls: 'border-amber-200',
+        textCls: 'text-amber-700',
+        onClick: () => { activeTab.value = 'inbound'; },
+    },
+    {
+        key: 'cod_pending',
+        label: 'Mutasi',
+        amount: props.summary?.cod_pending_amount || 0,
+        icon: 'ri-bank-card-line',
+        iconCls: 'bg-sky-50 text-sky-600',
+        borderCls: 'border-sky-200',
+        textCls: 'text-sky-700',
+        onClick: () => { activeTab.value = 'inbound'; },
+    },
+    {
+        key: 'cod_clear',
+        label: 'Clear',
+        amount: props.summary?.cod_cleared_amount || 0,
+        icon: 'ri-checkbox-circle-fill',
+        iconCls: 'bg-emerald-50 text-emerald-600',
+        borderCls: 'border-emerald-200',
+        textCls: 'text-emerald-700',
+        onClick: () => quickFilterAll({ cod_status: 'PAID' }),
+    },
+    {
+        key: 'freight_unpaid',
+        label: 'Ongkir',
+        amount: props.summary?.freight_unpaid_amount || 0,
+        icon: 'ri-truck-line',
+        iconCls: 'bg-orange-50 text-orange-600',
+        borderCls: 'border-orange-200',
+        textCls: 'text-orange-700',
+        onClick: () => { activeTab.value = 'inbound'; },
+    },
+    {
+        key: 'disbursement_pending',
+        label: 'Belum Cair',
+        amount: props.summary?.disbursement_pending_amount || 0,
+        icon: 'ri-send-plane-fill',
+        iconCls: 'bg-purple-50 text-purple-600',
+        borderCls: 'border-purple-200',
+        textCls: 'text-purple-700',
+        onClick: () => { activeTab.value = 'disbursement'; },
     },
 ]);
 
@@ -495,130 +565,203 @@ watch(activeTab, () => {
                 </div>
             </div>
 
-            <!-- Compact Summary Header Bar (Mobile Toggle + Desktop Context) -->
-            <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-2 min-w-0">
-                    <span class="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-primary bg-primary/10 px-2.5 py-1 rounded-full shrink-0">
-                        <i class="ri-wallet-3-fill"></i>
-                        <span>Ringkasan Kas</span>
-                    </span>
-                    <span class="hidden md:inline text-xs text-gray-500 truncate">
-                        Ketuk kartu ringkasan untuk langsung menuju daftar terkait.
-                    </span>
-                </div>
+            <!-- MINI SUMMARY STRIP (Saat di luar Tab Ringkasan: ikon + nominal ringkas) -->
+            <div v-if="activeTab !== 'summary'" class="flex lg:grid lg:grid-cols-6 items-stretch gap-2 overflow-x-auto no-scrollbar pb-0.5">
                 <button
+                    v-for="item in miniSummaryCards"
+                    :key="item.key"
                     type="button"
-                    @click="showSummary = !showSummary"
-                    class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-gray-200 bg-white text-[11px] font-bold text-gray-600 hover:bg-gray-50 transition shrink-0"
+                    @click="item.onClick()"
+                    class="bg-white rounded-xl border px-2.5 py-1.5 shadow-sm flex items-center gap-2 shrink-0 hover:brightness-95 active:scale-[0.98] transition text-left min-w-0"
+                    :class="item.borderCls"
                 >
-                    <i :class="showSummary ? 'ri-eye-off-line' : 'ri-eye-line'"></i>
-                    <span>{{ showSummary ? 'Ringkas' : 'Tampilkan KPI' }}</span>
+                    <div class="w-6 h-6 rounded-lg flex items-center justify-center shrink-0 text-xs" :class="item.iconCls">
+                        <i :class="item.icon"></i>
+                    </div>
+                    <div class="min-w-0">
+                        <div class="text-[9px] font-bold text-gray-400 uppercase leading-none truncate">{{ item.label }}</div>
+                        <div class="text-xs font-black tabular-nums leading-tight whitespace-nowrap mt-0.5" :class="item.textCls">
+                            {{ formatRupiah(item.amount) }}
+                        </div>
+                    </div>
                 </button>
             </div>
 
-            <!-- 6 Summary Cards: 2 Columns Compact on HP, 3 Columns on Desktop -->
-            <div v-if="showSummary" class="grid grid-cols-2 xl:grid-cols-3 gap-2.5 sm:gap-4">
-                <button
-                    type="button"
-                    @click="quickFilterAll({ cod_status: 'UNPAID' })"
-                    class="text-left bg-white rounded-xl sm:rounded-2xl border border-gray-200/90 p-3 sm:p-4 shadow-sm hover:border-red-300 active:scale-[0.99] transition flex flex-col justify-between"
-                >
-                    <div class="flex items-start justify-between gap-2 w-full">
-                        <p class="text-[10px] sm:text-xs font-bold text-gray-500 uppercase tracking-wide leading-tight">Piutang COD Belum Bayar</p>
-                        <div class="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">
-                            <i class="ri-time-line text-sm sm:text-lg"></i>
+            <!-- ========================================================= -->
+            <!-- TAB 0: RINGKASAN LENGKAP                                  -->
+            <!-- ========================================================= -->
+            <div v-if="activeTab === 'summary'" class="space-y-4 sm:space-y-5">
+                <div class="flex items-center justify-between gap-2">
+                    <div>
+                        <div class="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-primary bg-primary/10 px-2.5 py-1 rounded-full">
+                            <i class="ri-wallet-3-fill"></i>
+                            <span>Ringkasan Keuangan &amp; Rekonsiliasi</span>
                         </div>
+                        <p class="text-[11px] sm:text-xs text-gray-500 mt-1">
+                            Ketuk kartu ringkasan untuk langsung membuka daftar resi atau proses terkait.
+                        </p>
                     </div>
-                    <div class="mt-1.5 sm:mt-2">
-                        <p class="text-[15px] sm:text-2xl font-black text-red-600 tabular-nums leading-tight break-words">{{ formatRupiah(summary.cod_unpaid_amount) }}</p>
-                        <p class="text-[10px] sm:text-xs text-gray-500 mt-0.5 truncate">{{ summary.cod_unpaid_count }} resi belum bayar / tempo</p>
-                    </div>
-                </button>
+                </div>
 
-                <button
-                    type="button"
-                    @click="activeTab = 'inbound'"
-                    class="text-left bg-white rounded-xl sm:rounded-2xl border border-amber-200 p-3 sm:p-4 shadow-sm hover:border-amber-400 active:scale-[0.99] transition flex flex-col justify-between"
-                >
-                    <div class="flex items-start justify-between gap-2 w-full">
-                        <p class="text-[10px] sm:text-xs font-bold text-amber-700 uppercase tracking-wide leading-tight">Tunai di Kurir</p>
-                        <div class="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
-                            <i class="ri-hand-coin-line text-sm sm:text-lg"></i>
+                <!-- 6 Summary Cards Lengkap -->
+                <div class="grid grid-cols-2 xl:grid-cols-3 gap-2.5 sm:gap-4">
+                    <button
+                        type="button"
+                        @click="quickFilterAll({ cod_status: 'UNPAID' })"
+                        class="text-left bg-white rounded-xl sm:rounded-2xl border border-gray-200/90 p-3 sm:p-4 shadow-sm hover:border-red-300 active:scale-[0.99] transition flex flex-col justify-between"
+                    >
+                        <div class="flex items-start justify-between gap-2 w-full">
+                            <p class="text-[10px] sm:text-xs font-bold text-gray-500 uppercase tracking-wide leading-tight">Piutang COD Belum Bayar</p>
+                            <div class="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">
+                                <i class="ri-time-line text-sm sm:text-lg"></i>
+                            </div>
                         </div>
-                    </div>
-                    <div class="mt-1.5 sm:mt-2">
-                        <p class="text-[15px] sm:text-2xl font-black text-amber-700 tabular-nums leading-tight break-words">{{ formatRupiah(summary.cod_with_driver_amount) }}</p>
-                        <p class="text-[10px] sm:text-xs text-gray-500 mt-0.5 truncate">{{ summary.cod_with_driver_count }} resi belum setor</p>
-                    </div>
-                </button>
+                        <div class="mt-1.5 sm:mt-2">
+                            <p class="text-[15px] sm:text-2xl font-black text-red-600 tabular-nums leading-tight break-words">{{ formatRupiah(summary.cod_unpaid_amount) }}</p>
+                            <p class="text-[10px] sm:text-xs text-gray-500 mt-0.5 truncate">{{ summary.cod_unpaid_count }} resi belum bayar / tempo</p>
+                        </div>
+                    </button>
 
-                <button
-                    type="button"
-                    @click="activeTab = 'inbound'"
-                    class="text-left bg-white rounded-xl sm:rounded-2xl border border-sky-200 p-3 sm:p-4 shadow-sm hover:border-sky-400 active:scale-[0.99] transition flex flex-col justify-between"
-                >
-                    <div class="flex items-start justify-between gap-2 w-full">
-                        <p class="text-[10px] sm:text-xs font-bold text-sky-700 uppercase tracking-wide leading-tight">Cek Mutasi Transfer</p>
-                        <div class="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0">
-                            <i class="ri-bank-card-line text-sm sm:text-lg"></i>
+                    <button
+                        type="button"
+                        @click="activeTab = 'inbound'"
+                        class="text-left bg-white rounded-xl sm:rounded-2xl border border-amber-200 p-3 sm:p-4 shadow-sm hover:border-amber-400 active:scale-[0.99] transition flex flex-col justify-between"
+                    >
+                        <div class="flex items-start justify-between gap-2 w-full">
+                            <p class="text-[10px] sm:text-xs font-bold text-amber-700 uppercase tracking-wide leading-tight">Tunai di Kurir (Belum Setor)</p>
+                            <div class="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                                <i class="ri-hand-coin-line text-sm sm:text-lg"></i>
+                            </div>
                         </div>
-                    </div>
-                    <div class="mt-1.5 sm:mt-2">
-                        <p class="text-[15px] sm:text-2xl font-black text-sky-700 tabular-nums leading-tight break-words">{{ formatRupiah(summary.cod_pending_amount) }}</p>
-                        <p class="text-[10px] sm:text-xs text-gray-500 mt-0.5 truncate">{{ summary.cod_pending_count }} resi klaim transfer</p>
-                    </div>
-                </button>
+                        <div class="mt-1.5 sm:mt-2">
+                            <p class="text-[15px] sm:text-2xl font-black text-amber-700 tabular-nums leading-tight break-words">{{ formatRupiah(summary.cod_with_driver_amount) }}</p>
+                            <p class="text-[10px] sm:text-xs text-gray-500 mt-0.5 truncate">{{ summary.cod_with_driver_count }} resi menunggu setoran kurir</p>
+                        </div>
+                    </button>
 
-                <button
-                    type="button"
-                    @click="quickFilterAll({ cod_status: 'PAID' })"
-                    class="text-left bg-white rounded-xl sm:rounded-2xl border border-emerald-200 p-3 sm:p-4 shadow-sm hover:border-emerald-400 active:scale-[0.99] transition flex flex-col justify-between"
-                >
-                    <div class="flex items-start justify-between gap-2 w-full">
-                        <p class="text-[10px] sm:text-xs font-bold text-emerald-700 uppercase tracking-wide leading-tight">COD Diterima (Clear)</p>
-                        <div class="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-                            <i class="ri-checkbox-circle-fill text-sm sm:text-lg"></i>
+                    <button
+                        type="button"
+                        @click="activeTab = 'inbound'"
+                        class="text-left bg-white rounded-xl sm:rounded-2xl border border-sky-200 p-3 sm:p-4 shadow-sm hover:border-sky-400 active:scale-[0.99] transition flex flex-col justify-between"
+                    >
+                        <div class="flex items-start justify-between gap-2 w-full">
+                            <p class="text-[10px] sm:text-xs font-bold text-sky-700 uppercase tracking-wide leading-tight">Menunggu Cek Mutasi</p>
+                            <div class="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0">
+                                <i class="ri-bank-card-line text-sm sm:text-lg"></i>
+                            </div>
                         </div>
-                    </div>
-                    <div class="mt-1.5 sm:mt-2">
-                        <p class="text-[15px] sm:text-2xl font-black text-emerald-700 tabular-nums leading-tight break-words">{{ formatRupiah(summary.cod_cleared_amount) }}</p>
-                        <p class="text-[10px] sm:text-xs text-gray-500 mt-0.5 truncate">{{ summary.cod_cleared_count }} resi masuk kas</p>
-                    </div>
-                </button>
+                        <div class="mt-1.5 sm:mt-2">
+                            <p class="text-[15px] sm:text-2xl font-black text-sky-700 tabular-nums leading-tight break-words">{{ formatRupiah(summary.cod_pending_amount) }}</p>
+                            <p class="text-[10px] sm:text-xs text-gray-500 mt-0.5 truncate">{{ summary.cod_pending_count }} resi klaim transfer ke Bos</p>
+                        </div>
+                    </button>
 
-                <button
-                    type="button"
-                    @click="activeTab = 'inbound'"
-                    class="text-left bg-white rounded-xl sm:rounded-2xl border border-orange-200 p-3 sm:p-4 shadow-sm hover:border-orange-400 active:scale-[0.99] transition flex flex-col justify-between"
-                >
-                    <div class="flex items-start justify-between gap-2 w-full">
-                        <p class="text-[10px] sm:text-xs font-bold text-orange-700 uppercase tracking-wide leading-tight">Ongkir Belum Lunas</p>
-                        <div class="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center shrink-0">
-                            <i class="ri-truck-line text-sm sm:text-lg"></i>
+                    <button
+                        type="button"
+                        @click="quickFilterAll({ cod_status: 'PAID' })"
+                        class="text-left bg-white rounded-xl sm:rounded-2xl border border-emerald-200 p-3 sm:p-4 shadow-sm hover:border-emerald-400 active:scale-[0.99] transition flex flex-col justify-between"
+                    >
+                        <div class="flex items-start justify-between gap-2 w-full">
+                            <p class="text-[10px] sm:text-xs font-bold text-emerald-700 uppercase tracking-wide leading-tight">COD Diterima Bos (Clear)</p>
+                            <div class="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                                <i class="ri-checkbox-circle-fill text-sm sm:text-lg"></i>
+                            </div>
                         </div>
-                    </div>
-                    <div class="mt-1.5 sm:mt-2">
-                        <p class="text-[15px] sm:text-2xl font-black text-orange-700 tabular-nums leading-tight break-words">{{ formatRupiah(summary.freight_unpaid_amount) }}</p>
-                        <p class="text-[10px] sm:text-xs text-gray-500 mt-0.5 truncate">{{ summary.freight_unpaid_count }} resi · Lunas: {{ formatRupiah(summary.freight_cleared_amount) }}</p>
-                    </div>
-                </button>
+                        <div class="mt-1.5 sm:mt-2">
+                            <p class="text-[15px] sm:text-2xl font-black text-emerald-700 tabular-nums leading-tight break-words">{{ formatRupiah(summary.cod_cleared_amount) }}</p>
+                            <p class="text-[10px] sm:text-xs text-gray-500 mt-0.5 truncate">{{ summary.cod_cleared_count }} resi sudah masuk kas</p>
+                        </div>
+                    </button>
 
-                <button
-                    type="button"
-                    @click="activeTab = 'disbursement'"
-                    class="text-left bg-white rounded-xl sm:rounded-2xl border border-purple-200 p-3 sm:p-4 shadow-sm hover:border-purple-400 active:scale-[0.99] transition flex flex-col justify-between"
-                >
-                    <div class="flex items-start justify-between gap-2 w-full">
-                        <p class="text-[10px] sm:text-xs font-bold text-purple-700 uppercase tracking-wide leading-tight">Belum Cair ke Pengirim</p>
-                        <div class="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0">
-                            <i class="ri-send-plane-fill text-sm sm:text-lg"></i>
+                    <button
+                        type="button"
+                        @click="activeTab = 'inbound'"
+                        class="text-left bg-white rounded-xl sm:rounded-2xl border border-orange-200 p-3 sm:p-4 shadow-sm hover:border-orange-400 active:scale-[0.99] transition flex flex-col justify-between"
+                    >
+                        <div class="flex items-start justify-between gap-2 w-full">
+                            <p class="text-[10px] sm:text-xs font-bold text-orange-700 uppercase tracking-wide leading-tight">Ongkos Kirim Belum Lunas</p>
+                            <div class="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center shrink-0">
+                                <i class="ri-truck-line text-sm sm:text-lg"></i>
+                            </div>
                         </div>
+                        <div class="mt-1.5 sm:mt-2">
+                            <p class="text-[15px] sm:text-2xl font-black text-orange-700 tabular-nums leading-tight break-words">{{ formatRupiah(summary.freight_unpaid_amount) }}</p>
+                            <p class="text-[10px] sm:text-xs text-gray-500 mt-0.5 truncate">{{ summary.freight_unpaid_count }} resi · Lunas: {{ formatRupiah(summary.freight_cleared_amount) }}</p>
+                        </div>
+                    </button>
+
+                    <button
+                        type="button"
+                        @click="activeTab = 'disbursement'"
+                        class="text-left bg-white rounded-xl sm:rounded-2xl border border-purple-200 p-3 sm:p-4 shadow-sm hover:border-purple-400 active:scale-[0.99] transition flex flex-col justify-between"
+                    >
+                        <div class="flex items-start justify-between gap-2 w-full">
+                            <p class="text-[10px] sm:text-xs font-bold text-purple-700 uppercase tracking-wide leading-tight">Belum Diteruskan ke Pengirim</p>
+                            <div class="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0">
+                                <i class="ri-send-plane-fill text-sm sm:text-lg"></i>
+                            </div>
+                        </div>
+                        <div class="mt-1.5 sm:mt-2">
+                            <p class="text-[15px] sm:text-2xl font-black text-purple-700 tabular-nums leading-tight break-words">{{ formatRupiah(summary.disbursement_pending_amount) }}</p>
+                            <p class="text-[10px] sm:text-xs text-gray-500 mt-0.5 truncate">{{ summary.disbursement_pending_count }} resi · Cair: {{ formatRupiah(summary.disbursement_done_amount) }}</p>
+                        </div>
+                    </button>
+                </div>
+
+                <!-- Akses Cepat Tugas Keuangan -->
+                <div class="bg-white rounded-xl sm:rounded-2xl border border-gray-200 p-3.5 sm:p-4 shadow-sm space-y-2.5">
+                    <div class="text-xs font-black text-gray-700 uppercase tracking-wider">Akses Cepat</div>
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        <button
+                            type="button"
+                            @click="activeTab = 'all'"
+                            class="p-2.5 sm:p-3 rounded-xl border border-gray-200 bg-gray-50/70 hover:bg-gray-100 text-left transition"
+                        >
+                            <div class="flex items-center justify-between text-gray-700">
+                                <i class="ri-file-list-3-line text-lg"></i>
+                                <i class="ri-arrow-right-s-line text-gray-400"></i>
+                            </div>
+                            <div class="text-xs font-bold text-gray-900 mt-1.5">Semua Resi</div>
+                            <div class="text-[10px] text-gray-500">Filter &amp; pantau status</div>
+                        </button>
+                        <button
+                            type="button"
+                            @click="activeTab = 'inbound'"
+                            class="p-2.5 sm:p-3 rounded-xl border border-amber-200 bg-amber-50/50 hover:bg-amber-50 text-left transition"
+                        >
+                            <div class="flex items-center justify-between text-amber-700">
+                                <i class="ri-hand-coin-line text-lg"></i>
+                                <span v-if="inboundBadgeCount > 0" class="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-black">{{ inboundBadgeCount }}</span>
+                            </div>
+                            <div class="text-xs font-bold text-gray-900 mt-1.5">Setoran &amp; Mutasi</div>
+                            <div class="text-[10px] text-gray-500">Terima kas &amp; ongkir</div>
+                        </button>
+                        <button
+                            type="button"
+                            @click="activeTab = 'disbursement'"
+                            class="p-2.5 sm:p-3 rounded-xl border border-purple-200 bg-purple-50/50 hover:bg-purple-50 text-left transition"
+                        >
+                            <div class="flex items-center justify-between text-purple-700">
+                                <i class="ri-send-plane-2-line text-lg"></i>
+                                <span v-if="disbursementBadgeCount > 0" class="px-1.5 py-0.5 rounded-full bg-purple-600 text-white text-[10px] font-black">{{ disbursementBadgeCount }}</span>
+                            </div>
+                            <div class="text-xs font-bold text-gray-900 mt-1.5">Cairkan Dana</div>
+                            <div class="text-[10px] text-gray-500">Teruskan ke pengirim</div>
+                        </button>
+                        <button
+                            type="button"
+                            @click="activeTab = 'history'"
+                            class="p-2.5 sm:p-3 rounded-xl border border-emerald-200 bg-emerald-50/40 hover:bg-emerald-50 text-left transition"
+                        >
+                            <div class="flex items-center justify-between text-emerald-700">
+                                <i class="ri-history-line text-lg"></i>
+                                <i class="ri-arrow-right-s-line text-gray-400"></i>
+                            </div>
+                            <div class="text-xs font-bold text-gray-900 mt-1.5">Riwayat &amp; Bukti</div>
+                            <div class="text-[10px] text-gray-500">Slip &amp; mutasi masuk</div>
+                        </button>
                     </div>
-                    <div class="mt-1.5 sm:mt-2">
-                        <p class="text-[15px] sm:text-2xl font-black text-purple-700 tabular-nums leading-tight break-words">{{ formatRupiah(summary.disbursement_pending_amount) }}</p>
-                        <p class="text-[10px] sm:text-xs text-gray-500 mt-0.5 truncate">{{ summary.disbursement_pending_count }} resi · Cair: {{ formatRupiah(summary.disbursement_done_amount) }}</p>
-                    </div>
-                </button>
+                </div>
             </div>
 
             <!-- ========================================================= -->

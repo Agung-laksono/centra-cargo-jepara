@@ -349,7 +349,7 @@ class FinanceController extends Controller
             'disbursements' => $disbursements,
             'senders' => $senders,
             'filters' => [
-                'tab' => $request->query('tab', 'all'),
+                'tab' => $request->query('tab', 'summary'),
                 'search' => $request->query('search', ''),
                 'cod_status' => $request->query('cod_status', 'ALL'),
                 'freight_status' => $request->query('freight_status', 'ALL'),
