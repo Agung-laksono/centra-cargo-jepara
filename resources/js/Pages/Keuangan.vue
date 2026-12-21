@@ -139,68 +139,8 @@ const financeTabs = computed(() => [
     },
 ]);
 
-const miniSummaryCards = computed(() => [
-    {
-        key: 'cod_unpaid',
-        label: 'Piutang',
-        amount: props.summary?.cod_unpaid_amount || 0,
-        icon: 'ri-time-line',
-        iconCls: 'bg-red-50 text-red-600',
-        borderCls: 'border-red-200/80',
-        textCls: 'text-red-600',
-        onClick: () => quickFilterAll({ cod_status: 'UNPAID' }),
-    },
-    {
-        key: 'cod_driver',
-        label: 'Di Kurir',
-        amount: props.summary?.cod_with_driver_amount || 0,
-        icon: 'ri-hand-coin-line',
-        iconCls: 'bg-amber-50 text-amber-600',
-        borderCls: 'border-amber-200',
-        textCls: 'text-amber-700',
-        onClick: () => { activeTab.value = 'inbound'; },
-    },
-    {
-        key: 'cod_pending',
-        label: 'Mutasi',
-        amount: props.summary?.cod_pending_amount || 0,
-        icon: 'ri-bank-card-line',
-        iconCls: 'bg-sky-50 text-sky-600',
-        borderCls: 'border-sky-200',
-        textCls: 'text-sky-700',
-        onClick: () => { activeTab.value = 'inbound'; },
-    },
-    {
-        key: 'cod_clear',
-        label: 'Clear',
-        amount: props.summary?.cod_cleared_amount || 0,
-        icon: 'ri-checkbox-circle-fill',
-        iconCls: 'bg-emerald-50 text-emerald-600',
-        borderCls: 'border-emerald-200',
-        textCls: 'text-emerald-700',
-        onClick: () => quickFilterAll({ cod_status: 'PAID' }),
-    },
-    {
-        key: 'freight_unpaid',
-        label: 'Ongkir',
-        amount: props.summary?.freight_unpaid_amount || 0,
-        icon: 'ri-truck-line',
-        iconCls: 'bg-orange-50 text-orange-600',
-        borderCls: 'border-orange-200',
-        textCls: 'text-orange-700',
-        onClick: () => { activeTab.value = 'inbound'; },
-    },
-    {
-        key: 'disbursement_pending',
-        label: 'Belum Cair',
-        amount: props.summary?.disbursement_pending_amount || 0,
-        icon: 'ri-send-plane-fill',
-        iconCls: 'bg-purple-50 text-purple-600',
-        borderCls: 'border-purple-200',
-        textCls: 'text-purple-700',
-        onClick: () => { activeTab.value = 'disbursement'; },
-    },
-]);
+const recentDisbursements = computed(() => (props.disbursements || []).slice(0, 5));
+const recentSettlements = computed(() => (props.settlements || []).slice(0, 5));
 
 const formatRupiah = (val) => {
     return new Intl.NumberFormat('id-ID', {
@@ -565,28 +505,6 @@ watch(activeTab, () => {
                 </div>
             </div>
 
-            <!-- MINI SUMMARY STRIP (Saat di luar Tab Ringkasan: ikon + nominal ringkas) -->
-            <div v-if="activeTab !== 'summary'" class="flex lg:grid lg:grid-cols-6 items-stretch gap-2 overflow-x-auto no-scrollbar pb-0.5">
-                <button
-                    v-for="item in miniSummaryCards"
-                    :key="item.key"
-                    type="button"
-                    @click="item.onClick()"
-                    class="bg-white rounded-xl border px-2.5 py-1.5 shadow-sm flex items-center gap-2 shrink-0 hover:brightness-95 active:scale-[0.98] transition text-left min-w-0"
-                    :class="item.borderCls"
-                >
-                    <div class="w-6 h-6 rounded-lg flex items-center justify-center shrink-0 text-xs" :class="item.iconCls">
-                        <i :class="item.icon"></i>
-                    </div>
-                    <div class="min-w-0">
-                        <div class="text-[9px] font-bold text-gray-400 uppercase leading-none truncate">{{ item.label }}</div>
-                        <div class="text-xs font-black tabular-nums leading-tight whitespace-nowrap mt-0.5" :class="item.textCls">
-                            {{ formatRupiah(item.amount) }}
-                        </div>
-                    </div>
-                </button>
-            </div>
-
             <!-- ========================================================= -->
             <!-- TAB 0: RINGKASAN LENGKAP                                  -->
             <!-- ========================================================= -->
@@ -708,58 +626,132 @@ watch(activeTab, () => {
                     </button>
                 </div>
 
-                <!-- Akses Cepat Tugas Keuangan -->
-                <div class="bg-white rounded-xl sm:rounded-2xl border border-gray-200 p-3.5 sm:p-4 shadow-sm space-y-2.5">
-                    <div class="text-xs font-black text-gray-700 uppercase tracking-wider">Akses Cepat</div>
-                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                        <button
-                            type="button"
-                            @click="activeTab = 'all'"
-                            class="p-2.5 sm:p-3 rounded-xl border border-gray-200 bg-gray-50/70 hover:bg-gray-100 text-left transition"
-                        >
-                            <div class="flex items-center justify-between text-gray-700">
-                                <i class="ri-file-list-3-line text-lg"></i>
-                                <i class="ri-arrow-right-s-line text-gray-400"></i>
+                <!-- Riwayat Terbaru -->
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5 sm:gap-4">
+                    <!-- Riwayat Verifikasi Uang Masuk Terbaru -->
+                    <div class="bg-white rounded-xl sm:rounded-2xl border border-gray-200 p-3.5 sm:p-4 shadow-sm space-y-3">
+                        <div class="flex items-center justify-between gap-2">
+                            <h2 class="text-sm sm:text-base font-black text-gray-900 flex items-center gap-1.5">
+                                <i class="ri-wallet-line text-emerald-600"></i>
+                                <span>Riwayat Uang Masuk Terbaru</span>
+                            </h2>
+                            <button
+                                type="button"
+                                @click="activeTab = 'history'"
+                                class="text-[11px] sm:text-xs font-bold text-primary hover:underline inline-flex items-center gap-0.5 shrink-0"
+                            >
+                                <span>Lihat Semua</span>
+                                <i class="ri-arrow-right-s-line"></i>
+                            </button>
+                        </div>
+
+                        <div v-if="recentSettlements.length === 0" class="p-4 text-center bg-gray-50 rounded-xl text-xs text-gray-500">
+                            Belum ada riwayat verifikasi uang masuk.
+                        </div>
+
+                        <div v-else class="divide-y divide-gray-100">
+                            <div
+                                v-for="st in recentSettlements"
+                                :key="`sum-st-${st.id}`"
+                                class="py-2.5 first:pt-0 last:pb-0 flex items-start justify-between gap-2.5"
+                            >
+                                <div class="min-w-0">
+                                    <div class="flex items-center gap-1.5 flex-wrap">
+                                        <span class="font-mono font-bold text-xs text-gray-900">{{ st.tracking_number }}</span>
+                                        <span
+                                            class="px-1.5 py-0.5 rounded text-[10px] font-bold"
+                                            :class="st.settlement_scope === 'COD' ? 'bg-emerald-100 text-emerald-800' : 'bg-orange-100 text-orange-800'"
+                                        >
+                                            {{ st.settlement_scope === 'COD' ? 'COD' : 'Ongkir' }}
+                                        </span>
+                                    </div>
+                                    <div class="text-[11px] font-semibold text-gray-700 truncate mt-0.5">{{ st.sender_name || '-' }}</div>
+                                    <div class="text-[10px] text-gray-400 truncate">
+                                        {{ st.settled_at }} · {{ st.method }} · {{ st.verifier_name || '-' }}
+                                    </div>
+                                </div>
+                                <div class="text-right shrink-0 space-y-1">
+                                    <div class="font-black text-xs sm:text-sm text-gray-900 tabular-nums">{{ formatRupiah(st.amount) }}</div>
+                                    <button
+                                        v-if="st.proof_url"
+                                        type="button"
+                                        @click="previewImageUrl = st.proof_url"
+                                        class="text-[10px] font-bold text-sky-700 hover:underline inline-flex items-center gap-0.5"
+                                    >
+                                        <i class="ri-image-line"></i> Bukti
+                                    </button>
+                                </div>
                             </div>
-                            <div class="text-xs font-bold text-gray-900 mt-1.5">Semua Resi</div>
-                            <div class="text-[10px] text-gray-500">Filter &amp; pantau status</div>
-                        </button>
-                        <button
-                            type="button"
-                            @click="activeTab = 'inbound'"
-                            class="p-2.5 sm:p-3 rounded-xl border border-amber-200 bg-amber-50/50 hover:bg-amber-50 text-left transition"
-                        >
-                            <div class="flex items-center justify-between text-amber-700">
-                                <i class="ri-hand-coin-line text-lg"></i>
-                                <span v-if="inboundBadgeCount > 0" class="px-1.5 py-0.5 rounded-full bg-amber-500 text-white text-[10px] font-black">{{ inboundBadgeCount }}</span>
+                        </div>
+                    </div>
+
+                    <!-- Riwayat Penerusan Dana ke Pengirim Terbaru -->
+                    <div class="bg-white rounded-xl sm:rounded-2xl border border-gray-200 p-3.5 sm:p-4 shadow-sm space-y-3">
+                        <div class="flex items-center justify-between gap-2">
+                            <h2 class="text-sm sm:text-base font-black text-gray-900 flex items-center gap-1.5">
+                                <i class="ri-send-plane-2-line text-purple-600"></i>
+                                <span>Riwayat Pencairan Terbaru</span>
+                            </h2>
+                            <button
+                                type="button"
+                                @click="activeTab = 'history'"
+                                class="text-[11px] sm:text-xs font-bold text-primary hover:underline inline-flex items-center gap-0.5 shrink-0"
+                            >
+                                <span>Lihat Semua</span>
+                                <i class="ri-arrow-right-s-line"></i>
+                            </button>
+                        </div>
+
+                        <div v-if="recentDisbursements.length === 0" class="p-4 text-center bg-gray-50 rounded-xl text-xs text-gray-500">
+                            Belum ada riwayat pencairan ke pengirim.
+                        </div>
+
+                        <div v-else class="divide-y divide-gray-100">
+                            <div
+                                v-for="d in recentDisbursements"
+                                :key="`sum-d-${d.id}`"
+                                class="py-2.5 first:pt-0 last:pb-0 flex items-start justify-between gap-2.5"
+                            >
+                                <div class="min-w-0">
+                                    <div class="flex items-center gap-1.5 flex-wrap">
+                                        <span class="font-mono font-bold text-xs text-gray-900">{{ d.reference_number }}</span>
+                                        <span v-if="d.is_advance" class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">Talangan</span>
+                                    </div>
+                                    <div class="text-[11px] font-semibold text-gray-700 truncate mt-0.5">{{ d.sender_name }}</div>
+                                    <div class="text-[10px] text-gray-400 truncate">
+                                        {{ d.disbursed_at }} · {{ d.items_count }} resi · {{ d.method === 'CASH' ? 'Tunai' : 'Transfer' }}
+                                    </div>
+                                </div>
+                                <div class="text-right shrink-0 space-y-1">
+                                    <div class="font-black text-xs sm:text-sm text-emerald-700 tabular-nums">{{ formatRupiah(d.net_amount) }}</div>
+                                    <div class="flex items-center justify-end gap-1.5">
+                                        <button
+                                            v-if="d.proof_url"
+                                            type="button"
+                                            @click="previewImageUrl = d.proof_url"
+                                            class="text-[10px] font-bold text-gray-600 hover:underline"
+                                        >
+                                            Bukti
+                                        </button>
+                                        <a
+                                            :href="d.print_url"
+                                            target="_blank"
+                                            class="text-[10px] font-bold text-gray-800 hover:underline inline-flex items-center gap-0.5"
+                                        >
+                                            <i class="ri-printer-line"></i> Cetak
+                                        </a>
+                                        <a
+                                            v-if="d.wa_url"
+                                            :href="d.wa_url"
+                                            target="_blank"
+                                            class="text-[10px] font-bold text-green-700 hover:underline inline-flex items-center gap-0.5"
+                                        >
+                                            <i class="ri-whatsapp-line"></i> WA
+                                        </a>
+                                    </div>
+                                </div>
                             </div>
-                            <div class="text-xs font-bold text-gray-900 mt-1.5">Setoran &amp; Mutasi</div>
-                            <div class="text-[10px] text-gray-500">Terima kas &amp; ongkir</div>
-                        </button>
-                        <button
-                            type="button"
-                            @click="activeTab = 'disbursement'"
-                            class="p-2.5 sm:p-3 rounded-xl border border-purple-200 bg-purple-50/50 hover:bg-purple-50 text-left transition"
-                        >
-                            <div class="flex items-center justify-between text-purple-700">
-                                <i class="ri-send-plane-2-line text-lg"></i>
-                                <span v-if="disbursementBadgeCount > 0" class="px-1.5 py-0.5 rounded-full bg-purple-600 text-white text-[10px] font-black">{{ disbursementBadgeCount }}</span>
-                            </div>
-                            <div class="text-xs font-bold text-gray-900 mt-1.5">Cairkan Dana</div>
-                            <div class="text-[10px] text-gray-500">Teruskan ke pengirim</div>
-                        </button>
-                        <button
-                            type="button"
-                            @click="activeTab = 'history'"
-                            class="p-2.5 sm:p-3 rounded-xl border border-emerald-200 bg-emerald-50/40 hover:bg-emerald-50 text-left transition"
-                        >
-                            <div class="flex items-center justify-between text-emerald-700">
-                                <i class="ri-history-line text-lg"></i>
-                                <i class="ri-arrow-right-s-line text-gray-400"></i>
-                            </div>
-                            <div class="text-xs font-bold text-gray-900 mt-1.5">Riwayat &amp; Bukti</div>
-                            <div class="text-[10px] text-gray-500">Slip &amp; mutasi masuk</div>
-                        </button>
+                        </div>
                     </div>
                 </div>
             </div>
