@@ -40,10 +40,17 @@ const mapContainerRef = ref(null);
 const isLoading = ref(false);
 const loadError = ref('');
 const resolvedStops = ref([]);
-const routeSummary = ref(null);
 const selectedStopKey = ref(null);
+const mapLayerMode = ref(
+    typeof window !== 'undefined' && localStorage.getItem('driver_map_layer_mode') === 'satellite'
+        ? 'satellite'
+        : 'street'
+);
 
 let mapInstance = null;
+let streetTileLayer = null;
+let satelliteTileLayer = null;
+let satelliteLabelLayer = null;
 let layersGroup = null;
 
 const mergedStops = computed(() => {
@@ -80,29 +87,6 @@ const precisionStats = computed(() => {
     return { exact, area, unresolved };
 });
 
-const formattedRouteMetrics = computed(() => {
-    if (!routeSummary.value) return null;
-    const km = routeSummary.value.distance_meters
-        ? (routeSummary.value.distance_meters / 1000).toFixed(1)
-        : null;
-    const mins = routeSummary.value.duration_seconds
-        ? Math.max(1, Math.round(routeSummary.value.duration_seconds / 60))
-        : null;
-    if (!km && !mins) return null;
-    const parts = [];
-    if (km) parts.push(`${km} km`);
-    if (mins) {
-        if (mins >= 60) {
-            const h = Math.floor(mins / 60);
-            const m = mins % 60;
-            parts.push(m > 0 ? `${h}j ${m}m` : `${h} jam`);
-        } else {
-            parts.push(`${mins} mnt`);
-        }
-    }
-    return parts.join(' · ');
-});
-
 const externalMapsUrl = (stop) => {
     if (!stop) return '#';
     if (stop.maps_url && String(stop.maps_url).startsWith('http')) {
@@ -121,30 +105,82 @@ const destroyMap = () => {
             mapInstance.remove();
         } catch (e) {}
         mapInstance = null;
+        streetTileLayer = null;
+        satelliteTileLayer = null;
+        satelliteLabelLayer = null;
         layersGroup = null;
     }
 };
 
+const syncBaseTileLayer = () => {
+    if (!mapInstance || !streetTileLayer || !satelliteTileLayer || !satelliteLabelLayer) return;
+
+    if (mapLayerMode.value === 'satellite') {
+        if (mapInstance.hasLayer(streetTileLayer)) mapInstance.removeLayer(streetTileLayer);
+        if (!mapInstance.hasLayer(satelliteTileLayer)) satelliteTileLayer.addTo(mapInstance);
+        if (!mapInstance.hasLayer(satelliteLabelLayer)) satelliteLabelLayer.addTo(mapInstance);
+    } else {
+        if (mapInstance.hasLayer(satelliteTileLayer)) mapInstance.removeLayer(satelliteTileLayer);
+        if (mapInstance.hasLayer(satelliteLabelLayer)) mapInstance.removeLayer(satelliteLabelLayer);
+        if (!mapInstance.hasLayer(streetTileLayer)) streetTileLayer.addTo(mapInstance);
+    }
+};
+
+const setMapLayerMode = (mode) => {
+    if (mapLayerMode.value === mode) return;
+    mapLayerMode.value = mode;
+    if (typeof window !== 'undefined') {
+        localStorage.setItem('driver_map_layer_mode', mode);
+    }
+    syncBaseTileLayer();
+    renderMapLayers(false);
+};
+
 const createStopIcon = (stop, isSelected) => {
-    let bg = '#8B5A2B';
+    let fill = '#EA4335';
+    let innerBg = '#B31412';
     if (stop.completed) {
-        bg = '#10B981';
+        fill = '#10B981';
+        innerBg = '#047857';
     } else if (stop.kind === 'warehouse_drop') {
-        bg = '#D97706';
+        fill = '#D97706';
+        innerBg = '#92400E';
     }
 
-    const scale = isSelected ? 'transform: scale(1.18); box-shadow: 0 0 0 3px #ffffff, 0 6px 14px rgba(0,0,0,0.45);' : 'box-shadow: 0 0 0 2px #ffffff, 0 3px 8px rgba(0,0,0,0.35);';
-    const dashed = stop.precision === 'area' ? 'border: 2px dashed rgba(255,255,255,0.9);' : '';
+    const label = stop.completed ? '✓' : String(stop.order);
+    const scale = isSelected ? 'transform: scale(1.18);' : 'transform: scale(1);';
+    const shadow = isSelected
+        ? 'filter: drop-shadow(0 5px 10px rgba(0,0,0,0.48));'
+        : 'filter: drop-shadow(0 3px 5px rgba(0,0,0,0.35));';
+    const strokeDash = stop.precision === 'area' ? 'stroke-dasharray="3,2"' : '';
 
     return L.divIcon({
         className: 'driver-route-pin',
         html: `
-            <div style="width: 30px; height: 30px; border-radius: 9999px; background: ${bg}; color: #ffffff; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 12px; font-family: inherit; transition: transform 0.15s ease; ${scale} ${dashed}">
-                ${stop.completed ? '✓' : stop.order}
+            <div style="width: 34px; height: 44px; display: flex; align-items: flex-end; justify-content: center; transform-origin: bottom center; transition: transform 0.15s ease; ${scale} ${shadow}">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 46" width="34" height="44" style="overflow: visible;">
+                    <path
+                        d="M18 2C9.716 2 3 8.716 3 17c0 10.5 13.3 25.1 14.3 26.2a1 1 0 0 0 1.4 0C19.7 42.1 33 27.5 33 17 33 8.716 26.284 2 18 2z"
+                        fill="${fill}"
+                        stroke="#ffffff"
+                        stroke-width="2.4"
+                        ${strokeDash}
+                    />
+                    <circle cx="18" cy="16.5" r="9.5" fill="${innerBg}" fill-opacity="0.32" />
+                    <text
+                        x="18"
+                        y="20.5"
+                        text-anchor="middle"
+                        fill="#ffffff"
+                        font-size="11.5"
+                        font-weight="800"
+                        font-family="Plus Jakarta Sans, system-ui, sans-serif"
+                    >${label}</text>
+                </svg>
             </div>
         `,
-        iconSize: [30, 30],
-        iconAnchor: [15, 15],
+        iconSize: [34, 44],
+        iconAnchor: [17, 43],
     });
 };
 
@@ -167,7 +203,7 @@ const renderMapLayers = (shouldFitBounds = false) => {
     layersGroup.clearLayers();
 
     const boundsPoints = [];
-    const fallbackLinePoints = [];
+    const stopCoords = [];
 
     if (props.driverLocation?.lat && props.driverLocation?.lng) {
         const drvLatLng = [Number(props.driverLocation.lat), Number(props.driverLocation.lng)];
@@ -175,24 +211,34 @@ const renderMapLayers = (shouldFitBounds = false) => {
             .addTo(layersGroup)
             .bindTooltip('Posisi Anda', { direction: 'top', offset: [0, -8] });
         boundsPoints.push(drvLatLng);
-        fallbackLinePoints.push(drvLatLng);
-    }
-
-    if (routeSummary.value?.coordinates && Array.isArray(routeSummary.value.coordinates) && routeSummary.value.coordinates.length > 1) {
-        L.polyline(routeSummary.value.coordinates, {
-            color: isDark.value ? '#60A5FA' : '#2563EB',
-            weight: 4,
-            opacity: 0.85,
-            lineJoin: 'round',
-        }).addTo(layersGroup);
     }
 
     mergedStops.value.forEach((stop) => {
         if (stop.lat === null || stop.lng === null) return;
         const latLng = [Number(stop.lat), Number(stop.lng)];
         boundsPoints.push(latLng);
-        fallbackLinePoints.push(latLng);
+        stopCoords.push({ latLng, completed: Boolean(stop.completed) });
+    });
 
+    // Garis lurus antar titik (Titik 1 -> 2 -> 3 ...) tanpa ditarik dari posisi GPS supir
+    for (let i = 0; i < stopCoords.length - 1; i++) {
+        const from = stopCoords[i];
+        const to = stopCoords[i + 1];
+        const bothDone = from.completed && to.completed;
+        const isSat = mapLayerMode.value === 'satellite';
+
+        L.polyline([from.latLng, to.latLng], {
+            color: isSat ? '#FBBF24' : (isDark.value ? '#60A5FA' : '#2563EB'),
+            weight: bothDone ? 2.5 : 3.5,
+            opacity: bothDone ? 0.45 : 0.9,
+            dashArray: '7, 7',
+            lineCap: 'round',
+        }).addTo(layersGroup);
+    }
+
+    mergedStops.value.forEach((stop) => {
+        if (stop.lat === null || stop.lng === null) return;
+        const latLng = [Number(stop.lat), Number(stop.lng)];
         const isSelected = selectedStop.value?.stopKey === stop.stopKey;
         const marker = L.marker(latLng, {
             icon: createStopIcon(stop, isSelected),
@@ -205,15 +251,6 @@ const renderMapLayers = (shouldFitBounds = false) => {
             mapInstance?.panTo(latLng, { animate: true, duration: 0.4 });
         });
     });
-
-    if ((!routeSummary.value?.coordinates || routeSummary.value.coordinates.length < 2) && fallbackLinePoints.length > 1) {
-        L.polyline(fallbackLinePoints, {
-            color: isDark.value ? '#9CA3AF' : '#4B5563',
-            weight: 3,
-            opacity: 0.75,
-            dashArray: '6, 8',
-        }).addTo(layersGroup);
-    }
 
     if (shouldFitBounds && boundsPoints.length > 0) {
         if (boundsPoints.length === 1) {
@@ -260,16 +297,24 @@ const initAndLoadMap = async () => {
             attributionControl: false,
         }).setView([-6.5888, 110.6684], 11);
 
-        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        streetTileLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
             maxZoom: 19,
-        }).addTo(mapInstance);
+        });
 
+        satelliteTileLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+            maxZoom: 19,
+        });
+
+        satelliteLabelLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {
+            maxZoom: 19,
+        });
+
+        syncBaseTileLayer();
         layersGroup = L.layerGroup().addTo(mapInstance);
     }
 
     if (!props.stops || props.stops.length === 0) {
         resolvedStops.value = [];
-        routeSummary.value = null;
         return;
     }
 
@@ -282,7 +327,6 @@ const initAndLoadMap = async () => {
     try {
         const res = await axios.post('/api/driver/route-map', {
             token: props.manifestToken || undefined,
-            driver_location: props.driverLocation || undefined,
             stops: props.stops.map((s) => ({
                 stopKey: s.stopKey,
                 kind: s.kind,
@@ -299,7 +343,6 @@ const initAndLoadMap = async () => {
         });
 
         resolvedStops.value = Array.isArray(res.data?.stops) ? res.data.stops : [];
-        routeSummary.value = res.data?.route || null;
         renderMapLayers(true);
     } catch (e) {
         loadError.value = 'Gagal memuat koordinat peta. Periksa koneksi internet Anda.';
@@ -354,20 +397,47 @@ onUnmounted(() => {
                         <div class="min-w-0">
                             <h3 class="font-bold text-base leading-tight truncate">{{ title }}</h3>
                             <p class="text-[11px] text-gray-500 dark:text-gray-400 truncate">
-                                {{ mergedStops.length }} titik<template v-if="formattedRouteMetrics"> · {{ formattedRouteMetrics }}</template>
+                                {{ mergedStops.length }} titik berurutan
                             </p>
                         </div>
                     </div>
 
-                    <button
-                        type="button"
-                        @click="fitAllMarkers"
-                        class="px-3 py-1.5 rounded-xl bg-gray-100 dark:bg-[#23272F] hover:bg-gray-200 dark:hover:bg-[#2D333E] text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-[#323844] text-xs font-bold flex items-center gap-1.5 shrink-0 active:scale-95 transition"
-                        title="Tampilkan Semua Titik"
-                    >
-                        <i class="ri-focus-3-line text-sm text-primary"></i>
-                        <span>Semua</span>
-                    </button>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <!-- Switcher Mode Peta: Standar vs Satelit -->
+                        <div class="flex items-center p-0.5 rounded-xl bg-gray-100 dark:bg-[#23272F] border border-gray-200 dark:border-[#323844]">
+                            <button
+                                type="button"
+                                @click="setMapLayerMode('street')"
+                                class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition flex items-center gap-1"
+                                :class="mapLayerMode === 'street'
+                                    ? 'bg-white dark:bg-[#1A1D22] text-gray-900 dark:text-white shadow-xs'
+                                    : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'"
+                            >
+                                <i class="ri-map-2-line text-xs"></i>
+                                <span>Peta</span>
+                            </button>
+                            <button
+                                type="button"
+                                @click="setMapLayerMode('satellite')"
+                                class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition flex items-center gap-1"
+                                :class="mapLayerMode === 'satellite'
+                                    ? 'bg-white dark:bg-[#1A1D22] text-gray-900 dark:text-white shadow-xs'
+                                    : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200'"
+                            >
+                                <i class="ri-earth-line text-xs"></i>
+                                <span>Satelit</span>
+                            </button>
+                        </div>
+
+                        <button
+                            type="button"
+                            @click="fitAllMarkers"
+                            class="w-8 h-8 rounded-xl bg-gray-100 dark:bg-[#23272F] hover:bg-gray-200 dark:hover:bg-[#2D333E] text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-[#323844] text-xs font-bold flex items-center justify-center shrink-0 active:scale-95 transition"
+                            title="Tampilkan Semua Titik"
+                        >
+                            <i class="ri-focus-3-line text-sm text-primary"></i>
+                        </button>
+                    </div>
                 </header>
 
                 <!-- Area Peta -->
@@ -375,7 +445,7 @@ onUnmounted(() => {
                     <div
                         ref="mapContainerRef"
                         class="w-full h-full z-0"
-                        :class="{ 'driver-map-dark-tiles': isDark }"
+                        :class="{ 'driver-map-dark-tiles': isDark && mapLayerMode === 'street' }"
                     ></div>
 
                     <!-- Chip Info Akurasi di Atas Peta -->

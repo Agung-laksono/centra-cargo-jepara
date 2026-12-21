@@ -60,23 +60,11 @@ class RouteMapTest extends TestCase
         ]);
     }
 
-    public function test_route_map_resolves_maps_url_and_region_fallback_with_osrm_geometry(): void
+    public function test_route_map_resolves_maps_url_and_region_fallback(): void
     {
         Http::fake([
             'https://nominatim.openstreetmap.org/*' => Http::response([
                 ['lat' => '-7.0500000', 'lon' => '110.4000000'],
-            ], 200),
-            'https://router.project-osrm.org/*' => Http::response([
-                'routes' => [[
-                    'distance' => 12450.5,
-                    'duration' => 1120.0,
-                    'geometry' => [
-                        'coordinates' => [
-                            [110.6684, -6.5888],
-                            [110.4000, -7.0500],
-                        ],
-                    ],
-                ]],
             ], 200),
         ]);
 
@@ -166,11 +154,6 @@ class RouteMapTest extends TestCase
         $this->assertSame('area', $stops[1]['precision']);
         $this->assertSame('area', $stops[2]['precision']);
         $this->assertNotEquals([$stops[1]['lat'], $stops[1]['lng']], [$stops[2]['lat'], $stops[2]['lng']]);
-
-        // Geometri jalur dari OSRM dikembalikan dalam format [lat, lng]
-        $this->assertSame('osrm', $res->json('route.source'));
-        $this->assertCount(2, $res->json('route.coordinates'));
-        $this->assertEquals([-6.5888, 110.6684], $res->json('route.coordinates.0'));
     }
 
     public function test_route_map_requires_auth_or_valid_manifest_token(): void

@@ -48,27 +48,8 @@ class DriverRouteMapController extends Controller
 
         $resolvedStops = $geocodingService->resolveStops($validated['stops']);
 
-        $routePoints = [];
-        if (isset($validated['driver_location']['lat'], $validated['driver_location']['lng'])) {
-            $routePoints[] = [
-                'lat' => (float) $validated['driver_location']['lat'],
-                'lng' => (float) $validated['driver_location']['lng'],
-            ];
-        }
-        foreach ($resolvedStops as $stop) {
-            if ($stop['lat'] !== null && $stop['lng'] !== null) {
-                $routePoints[] = [
-                    'lat' => (float) $stop['lat'],
-                    'lng' => (float) $stop['lng'],
-                ];
-            }
-        }
-
-        $geometry = $geocodingService->fetchRouteGeometry($routePoints);
-
         return response()->json([
             'stops' => $resolvedStops,
-            'route' => $geometry,
         ]);
     }
 }
