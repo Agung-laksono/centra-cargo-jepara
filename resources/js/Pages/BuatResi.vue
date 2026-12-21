@@ -287,6 +287,7 @@ const form = useForm({
     destination_district: '',
     destination_village: '',
     recipient_address: '',
+    recipient_maps_url: '',
     payment_type: 'COD',
     freight_payer: 'SENDER',
     goods_value: '',
@@ -372,6 +373,7 @@ const resetRecipient = () => {
     form.recipient_name = '';
     form.recipient_phone = '';
     form.recipient_address = '';
+    form.recipient_maps_url = '';
     selectedProvinceId.value = ''; // ini akan memicu watcher membersihkan data kota dst
 };
 
@@ -379,6 +381,7 @@ const selectRecipient = async (recipient) => {
     form.recipient_name = recipient.recipient_name;
     form.recipient_phone = recipient.recipient_phone;
     form.recipient_address = recipient.recipient_address || '';
+    form.recipient_maps_url = recipient.recipient_maps_url || '';
     searchRecipientQuery.value = recipient.recipient_name;
     showRecipientDropdown.value = false;
     isRecipientSelected.value = true;
@@ -1153,6 +1156,8 @@ const processRecipientWithAi = async () => {
         form.recipient_name = data.recipient?.name || '';
         form.recipient_phone = data.recipient?.phone || '';
         form.recipient_address = data.recipient?.address || '';
+        const mapsMatch = String(autofillRawMessage.value || '').match(/https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|maps\.google\.com|www\.google\.com\/maps)[^\s]+/i);
+        form.recipient_maps_url = mapsMatch ? mapsMatch[0] : '';
         searchRecipientQuery.value = data.recipient?.name || '';
         searchWilayahQuery.value = data.wilayah?.matched_label || '';
 
@@ -1598,6 +1603,22 @@ const processRecipientWithAi = async () => {
                             <div class="col-span-1 md:col-span-2">
                                 <label class="block text-sm font-medium text-gray-700 mb-1">Alamat Lengkap</label>
                                 <textarea v-model="form.recipient_address" :disabled="isRecipientSelected" rows="2" placeholder="Jalan, RT/RW, Patokan Rumah..." class="w-full bg-gray-50 border border-gray-200 text-gray-800 rounded-xl px-4 py-3 focus:bg-white focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-all disabled:opacity-80 disabled:bg-gray-100 disabled:cursor-not-allowed"></textarea>
+                            </div>
+
+                            <div class="col-span-1 md:col-span-2">
+                                <label class="block text-sm font-medium text-gray-700 mb-1">
+                                    Link Google Maps / Sharelok Penerima
+                                    <span class="text-xs font-normal text-gray-400">(Opsional — akurasi pin peta rute supir)</span>
+                                </label>
+                                <div class="relative">
+                                    <i class="ri-map-pin-add-line absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400"></i>
+                                    <input
+                                        v-model="form.recipient_maps_url"
+                                        type="url"
+                                        placeholder="https://maps.app.goo.gl/... atau https://maps.google.com/?q=..."
+                                        class="w-full bg-gray-50 border border-gray-200 text-gray-800 rounded-xl pl-10 pr-4 py-2.5 text-sm focus:bg-white focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-all"
+                                    />
+                                </div>
                             </div>
                         </div>
                         </div>

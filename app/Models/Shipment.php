@@ -35,6 +35,8 @@ class Shipment extends Model
         'goods_value' => 'float',
         'freight_fee' => 'float',
         'total_cod' => 'float',
+        'latitude' => 'float',
+        'longitude' => 'float',
         'driver_collected_at' => 'datetime',
         'payment_verified_at' => 'datetime',
         'freight_paid_at' => 'datetime',

@@ -15,6 +15,7 @@ import DriverStandbyActivityFeed from '@/Components/DriverStandbyActivityFeed.vu
 import DriverActivityLogModal from '@/Components/DriverActivityLogModal.vue';
 import DriverHistoryModal from '@/Components/DriverHistoryModal.vue';
 import DriverFinanceModal from '@/Components/DriverFinanceModal.vue';
+import DriverRouteMapModal from '@/Components/DriverRouteMapModal.vue';
 import ManifestReassignBlockedModal from '@/Components/ManifestReassignBlockedModal.vue';
 import { useDriverTheme } from '@/Composables/useDriverTheme';
 import { useDriverHardwareBack, useBackHandler } from '@/Composables/useDriverBackHandler';
@@ -39,6 +40,7 @@ const isPartnershipModalOpen = ref(false);
 const isHistoryModalOpen = ref(false);
 const isFinanceModalOpen = ref(false);
 const isActivityLogModalOpen = ref(false);
+const isRouteMapOpen = ref(false);
 const standbyLogs = ref([]);
 const isLoadingStandbyLogs = ref(false);
 const { mountDriverTheme, unmountDriverTheme, setStatusBarForceDark, syncStatusBar, isDark: isDriverDark } = useDriverTheme();
@@ -409,7 +411,7 @@ const activeManifest = computed(() => {
 const isAllScopeMode = computed(() => selectedManifestScope.value === 'ALL' && operationalManifestEntries.value.length > 1);
 
 // Tracking Lokasi Supir tetap berjalan di background jika ada token
-const { isTracking, hasSynced, lastSyncTime, trackingError, stopTracking } = useLocationTracking(activeManifest.value?.token);
+const { isTracking, hasSynced, lastSyncTime, trackingError, stopTracking, currentLocation: driverCurrentLocation } = useLocationTracking(activeManifest.value?.token);
 
 const isSticky = ref(false);
 
@@ -601,6 +603,35 @@ const togglePickupReordering = async () => {
 const totalTitikSemua = computed(() => visiblePickups.value.length);
 const totalKoliSemua = computed(() => visiblePickups.value.reduce((acc, t) => acc + (t.total_koli || 0), 0));
 const totalKoliSelesai = computed(() => selesaiList.value.reduce((acc, t) => acc + (t.total_koli || 0), 0));
+
+const pickupMapStops = computed(() => {
+    return antreanList.value.map((titik, idx) => ({
+        stopKey: `pickup-${titik.uid || titik.id}`,
+        order: idx + 1,
+        kind: 'pickup',
+        entity_id: titik.id,
+        title: titik.nama_pengirim,
+        subtitle: titik.alamat,
+        koliLabel: `${titik.total_koli} Koli`,
+        maps_url: titik.maps_url || null,
+        lat: titik.latitude ?? null,
+        lng: titik.longitude ?? null,
+        village: titik.village || null,
+        district: titik.district || null,
+        city: titik.city || null,
+        province: titik.province || null,
+        completed: false,
+        actionLabel: 'Scan & Angkut',
+        raw: titik,
+    }));
+});
+
+const handlePickupMapAction = (stop) => {
+    isRouteMapOpen.value = false;
+    if (stop?.raw) {
+        bukaModal(stop.raw);
+    }
+};
 
 // Modal Scanner State
 const isModalOpen = ref(false);
@@ -949,7 +980,8 @@ const statusBarAppearance = computed(() => {
         isPartnershipModalOpen.value ||
         isHistoryModalOpen.value ||
         isFinanceModalOpen.value ||
-        isActivityLogModalOpen.value;
+        isActivityLogModalOpen.value ||
+        isRouteMapOpen.value;
     if (hasAdaptiveHeaderModal || isReordering.value) {
         return { forceDark: false, bgColor: null };
     }
@@ -1325,17 +1357,29 @@ onUnmounted(() => {
                             </span>
                         </Transition>
                     </div>
-                    <button
-                        v-if="antreanList.length > 1"
-                        type="button"
-                        @click="togglePickupReordering"
-                        class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 active:scale-95"
-                        :class="isReordering ? 'bg-primary text-white shadow-sm' : 'bg-white dark:bg-[#1B1E24] text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-[#2A3039] hover:bg-gray-50 dark:hover:bg-[#23272F]'"
-                    >
-                        <i :class="isReordering ? 'ri-check-line' : 'ri-list-settings-line'"></i>
-                        <span>{{ isReordering ? 'Selesai Atur' : 'Atur Rute' }}</span>
-                    </button>
-                    <span v-else class="text-[11px] font-bold text-primary">Hari Ini</span>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <button
+                            v-if="antreanList.length > 0 && !isReordering"
+                            type="button"
+                            @click="isRouteMapOpen = true"
+                            class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-white dark:bg-[#1B1E24] text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-[#2A3039] hover:bg-gray-50 dark:hover:bg-[#23272F] transition-all active:scale-95"
+                            title="Lihat Visualisasi Peta Rute"
+                        >
+                            <i class="ri-map-2-line text-primary"></i>
+                            <span>Peta</span>
+                        </button>
+                        <button
+                            v-if="antreanList.length > 1"
+                            type="button"
+                            @click="togglePickupReordering"
+                            class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 active:scale-95"
+                            :class="isReordering ? 'bg-primary text-white shadow-sm' : 'bg-white dark:bg-[#1B1E24] text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-[#2A3039] hover:bg-gray-50 dark:hover:bg-[#23272F]'"
+                        >
+                            <i :class="isReordering ? 'ri-check-line' : 'ri-list-settings-line'"></i>
+                            <span>{{ isReordering ? 'Selesai Atur' : 'Atur Rute' }}</span>
+                        </button>
+                        <span v-else-if="antreanList.length <= 1" class="text-[11px] font-bold text-primary pl-1">Hari Ini</span>
+                    </div>
                 </div>
 
                 <transition-group name="list" tag="div" ref="pickupSortableContainer" class="flex flex-col gap-3">
@@ -1728,6 +1772,16 @@ onUnmounted(() => {
         v-if="!isDriverBlocked"
         :show="isActivityLogModalOpen"
         @close="isActivityLogModalOpen = false"
+    />
+    <DriverRouteMapModal
+        v-if="!isDriverBlocked"
+        :show="isRouteMapOpen"
+        :stops="pickupMapStops"
+        :driver-location="driverCurrentLocation"
+        :manifest-token="activeManifest?.token || ''"
+        title="Peta Rute Penjemputan"
+        @close="isRouteMapOpen = false"
+        @select-action="handlePickupMapAction"
     />
 
     <!-- Floating Banner Tawaran Kunci Layar HP / Biometrik Supir -->

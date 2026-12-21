@@ -64,6 +64,7 @@ class ShipmentCreationService
                 'recipient_name' => trim($validated['recipient_name']),
                 'recipient_phone' => trim($validated['recipient_phone']),
                 'recipient_address' => $validated['recipient_address'] ?? '',
+                'recipient_maps_url' => filled($validated['recipient_maps_url'] ?? null) ? trim((string) $validated['recipient_maps_url']) : null,
                 'destination_province' => $this->normalizeRegion($validated['destination_province'] ?? null, 'Jawa'),
                 'destination_city' => $this->normalizeRegion($validated['destination_city'] ?? null, 'Kota'),
                 'destination_district' => $this->normalizeRegion($validated['destination_district'] ?? null, 'Kecamatan'),

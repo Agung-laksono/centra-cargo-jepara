@@ -8,4 +8,9 @@ class Warehouse extends Model
 {
     use \App\Traits\BelongsToExpedition;
     protected $guarded = [];
+
+    protected $casts = [
+        'latitude' => 'float',
+        'longitude' => 'float',
+    ];
 }

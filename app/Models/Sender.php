@@ -11,6 +11,11 @@ class Sender extends Model
 
     protected $guarded = [];
 
+    protected $casts = [
+        'latitude' => 'float',
+        'longitude' => 'float',
+    ];
+
     public function shipments()
     {
         return $this->hasMany(Shipment::class);

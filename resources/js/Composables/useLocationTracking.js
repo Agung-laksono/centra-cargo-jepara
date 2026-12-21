@@ -11,8 +11,12 @@ export function useLocationTracking(token) {
     const hasSynced = ref(false);
     const lastSyncTime = ref(null);
     const trackingError = ref(null);
+    const currentLocation = ref(null);
 
     const sendLocation = (lat, lng) => {
+        if (typeof lat === 'number' && typeof lng === 'number') {
+            currentLocation.value = { lat, lng };
+        }
         if (!token) return;
         console.log('📡 Mengirim lokasi GPS:', lat, lng);
         axios.post('/api/driver/location', {
@@ -143,6 +147,7 @@ export function useLocationTracking(token) {
         isTracking,
         hasSynced,
         lastSyncTime,
-        trackingError
+        trackingError,
+        currentLocation
     };
 }

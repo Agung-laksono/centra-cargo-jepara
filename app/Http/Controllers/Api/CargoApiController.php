@@ -95,6 +95,7 @@ class CargoApiController extends Controller
             'destination_district' => 'nullable',
             'destination_village' => 'nullable|string|max:255',
             'recipient_address' => 'nullable|string|max:1000',
+            'recipient_maps_url' => 'nullable|string|max:1000',
             'payment_type' => 'required|in:COD,PREPAID',
             'freight_payer' => 'nullable|in:SENDER,RECIPIENT',
             'goods_value' => 'nullable|numeric|min:0',
@@ -140,9 +141,9 @@ class CargoApiController extends Controller
      */
     public function getRecipients()
     {
-        $recipients = Shipment::select('recipient_name', 'recipient_phone', 'recipient_address', 'destination_city', 'destination_district', 'destination_village', 'destination_province')
+        $recipients = Shipment::select('recipient_name', 'recipient_phone', 'recipient_address', 'recipient_maps_url', 'destination_city', 'destination_district', 'destination_village', 'destination_province')
             ->whereNotNull('recipient_name')
-            ->groupBy('recipient_phone', 'recipient_name', 'recipient_address', 'destination_city', 'destination_district', 'destination_village', 'destination_province')
+            ->groupBy('recipient_phone', 'recipient_name', 'recipient_address', 'recipient_maps_url', 'destination_city', 'destination_district', 'destination_village', 'destination_province')
             ->orderBy('recipient_name', 'asc')
             ->limit(50)
             ->get();

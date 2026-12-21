@@ -4,6 +4,7 @@ use App\Events\DriverLocationUpdated;
 use App\Events\ManifestUpdated;
 use App\Http\Controllers\BackupController;
 use App\Http\Controllers\BiometricAuthController;
+use App\Http\Controllers\DriverRouteMapController;
 use App\Http\Controllers\DriverOnboardingController;
 use App\Http\Controllers\DriverPortalController;
 use App\Http\Controllers\ExpeditionController;
@@ -118,6 +119,7 @@ Route::middleware('auth')->group(function () {
 
 // Endpoint publik handshake manifest (bisa diakses dengan session aktif atau auto-login via token surat jalan)
 Route::post('/api/driver/claim-manifest-guest', [DriverOnboardingController::class, 'claimManifest'])->name('driver.claim.manifest.guest');
+Route::post('/api/driver/route-map', [DriverRouteMapController::class, 'resolve'])->name('driver.route_map.resolve');
 
 // Direct Download APK Supir & Gudang
 Route::get('/download-apk', function () {
@@ -761,7 +763,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         return Inertia::render('BuatResi', [
             'senders' => Sender::orderBy('business_name')->get(),
-            'recipients' => Shipment::select('recipient_name', 'recipient_phone', 'recipient_address', 'destination_province', 'destination_city', 'destination_district', 'destination_village')
+            'recipients' => Shipment::select('recipient_name', 'recipient_phone', 'recipient_address', 'recipient_maps_url', 'destination_province', 'destination_city', 'destination_district', 'destination_village')
                 ->whereNotNull('recipient_name')
                 ->distinct()
                 ->orderBy('recipient_name')

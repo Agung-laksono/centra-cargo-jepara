@@ -45,6 +45,7 @@ class ShipmentController extends Controller
             'destination_district' => 'required|array',
             'destination_village' => 'nullable|string|max:255',
             'recipient_address' => 'nullable|string|max:1000',
+            'recipient_maps_url' => 'nullable|string|max:1000',
             'payment_type' => 'required|in:COD,PREPAID',
             'freight_payer' => 'nullable|in:SENDER,RECIPIENT',
             'goods_value' => 'nullable|numeric|min:0',

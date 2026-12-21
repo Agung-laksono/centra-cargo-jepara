@@ -15,6 +15,7 @@ import DriverStandbyActivityFeed from '@/Components/DriverStandbyActivityFeed.vu
 import DriverActivityLogModal from '@/Components/DriverActivityLogModal.vue';
 import DriverHistoryModal from '@/Components/DriverHistoryModal.vue';
 import DriverFinanceModal from '@/Components/DriverFinanceModal.vue';
+import DriverRouteMapModal from '@/Components/DriverRouteMapModal.vue';
 import ManifestReassignBlockedModal from '@/Components/ManifestReassignBlockedModal.vue';
 import { useDriverTheme } from '@/Composables/useDriverTheme';
 import { useDriverHardwareBack, useBackHandler } from '@/Composables/useDriverBackHandler';
@@ -39,6 +40,7 @@ const isPartnershipModalOpen = ref(false);
 const isHistoryModalOpen = ref(false);
 const isFinanceModalOpen = ref(false);
 const isActivityLogModalOpen = ref(false);
+const isRouteMapOpen = ref(false);
 const standbyLogs = ref([]);
 const isLoadingStandbyLogs = ref(false);
 const { mountDriverTheme, unmountDriverTheme, setStatusBarForceDark, syncStatusBar, isDark: isDriverDark } = useDriverTheme();
@@ -118,6 +120,13 @@ const mapDeliveryItem = (d, manifestObj = null) => ({
     telepon: d.telepon || null,
     alamat: d.tujuan,
     alamatLengkap: d.alamat_lengkap || d.tujuan,
+    maps_url: d.maps_url || null,
+    latitude: d.latitude ?? null,
+    longitude: d.longitude ?? null,
+    village: d.village || null,
+    district: d.district || null,
+    city: d.city || null,
+    province: d.province || null,
     koli: d.kolis ? d.kolis.length : 1,
     kolis: d.kolis ? d.kolis.map(k => ({ ...k, scanned: false })) : [],
     deskripsi: d.deskripsi || (d.kolis ? d.kolis[0]?.deskripsi : ''),
@@ -464,12 +473,96 @@ const getWaLink = (item) => {
 };
 
 const getMapsLink = (item) => {
+    if (item?.maps_url && String(item.maps_url).startsWith('http')) return item.maps_url;
+    if (item?.latitude !== null && item?.latitude !== undefined && item?.longitude !== null && item?.longitude !== undefined) {
+        return `https://www.google.com/maps/search/?api=1&query=${item.latitude},${item.longitude}`;
+    }
     const query = encodeURIComponent((item?.alamatLengkap || item?.alamat || '') + ' Indonesia');
     return `https://www.google.com/maps/search/?api=1&query=${query}`;
 };
 
 // Mulai lacak lokasi supir otomatis jika ada token manifest
-const { isTracking, hasSynced, lastSyncTime, trackingError, stopTracking } = useLocationTracking(activeManifest.value?.token);
+const { isTracking, hasSynced, lastSyncTime, trackingError, stopTracking, currentLocation: driverCurrentLocation } = useLocationTracking(activeManifest.value?.token);
+
+const routeMapStops = computed(() => {
+    if (isWarehouseDrop.value && destinationWarehouse.value) {
+        const wh = destinationWarehouse.value;
+        return [{
+            stopKey: `wh-${activeManifest.value.id}`,
+            order: 1,
+            kind: 'warehouse_drop',
+            entity_id: wh.id,
+            title: wh.name,
+            subtitle: [wh.address, wh.city].filter(Boolean).join(', ') || wh.city || 'Gudang Tujuan',
+            koliLabel: `${warehouseScannedKolis.value}/${warehouseTotalKolis.value} Koli`,
+            maps_url: wh.maps_url || null,
+            lat: wh.latitude ?? null,
+            lng: wh.longitude ?? null,
+            city: wh.city || null,
+            completed: warehouseTotalKolis.value > 0 && warehouseScannedKolis.value >= warehouseTotalKolis.value,
+            actionLabel: 'Perbesar QR Drop',
+            raw: activeManifest.value,
+        }];
+    }
+
+    return routeDisplayStops.value.map((element, idx) => {
+        if (element.isWarehouseDropCard) {
+            const wh = element.manifest?.destination_warehouse || {};
+            return {
+                stopKey: element.stopKey,
+                order: idx + 1,
+                kind: 'warehouse_drop',
+                entity_id: wh.id,
+                title: element.penerima,
+                subtitle: element.alamat,
+                koliLabel: `${element.scannedKolis}/${element.koli} Koli · ${element.deliveries.length} Resi`,
+                maps_url: wh.maps_url || null,
+                lat: wh.latitude ?? null,
+                lng: wh.longitude ?? null,
+                city: wh.city || null,
+                completed: Boolean(element.selesai),
+                actionLabel: element.selesai ? 'Lihat Detail Drop' : 'Buka QR Drop',
+                raw: element,
+            };
+        }
+
+        return {
+            stopKey: element.stopKey || `del-${element.id}`,
+            order: idx + 1,
+            kind: 'delivery',
+            entity_id: element.id,
+            title: element.penerima,
+            subtitle: element.alamatLengkap || element.alamat,
+            koliLabel: `${element.koli} Koli`,
+            maps_url: element.maps_url || null,
+            lat: element.latitude ?? null,
+            lng: element.longitude ?? null,
+            village: element.village || null,
+            district: element.district || null,
+            city: element.city || null,
+            province: element.province || null,
+            completed: Boolean(element.selesai),
+            actionLabel: element.selesai ? 'Selesai Diantar' : 'Scan Bukti Antar',
+            raw: element,
+        };
+    });
+});
+
+const handleRouteMapAction = (stop) => {
+    isRouteMapOpen.value = false;
+    if (!stop) return;
+    if (stop.kind === 'warehouse_drop') {
+        if (isWarehouseDrop.value) {
+            isQrZoomOpen.value = true;
+        } else if (stop.raw?.manifest_id) {
+            selectManifestScope(stop.raw.manifest_id);
+        }
+        return;
+    }
+    if (stop.raw) {
+        bukaModal(stop.raw);
+    }
+};
 
 const isSticky = ref(false);
 
@@ -1219,6 +1312,7 @@ const statusBarAppearance = computed(() => {
         isHistoryModalOpen.value ||
         isFinanceModalOpen.value ||
         isActivityLogModalOpen.value ||
+        isRouteMapOpen.value ||
         isModalOpen.value;
     if (hasAdaptiveHeaderModal || isReordering.value) {
         return { forceDark: false, bgColor: null };
@@ -1604,6 +1698,15 @@ onUnmounted(() => {
                                 <i class="ri-navigation-fill text-primary text-sm"></i>
                                 <span>Rute ke Gudang</span>
                             </a>
+                            <button
+                                type="button"
+                                @click="isRouteMapOpen = true"
+                                class="h-10 px-3 rounded-xl bg-gray-50 dark:bg-[#23272F] hover:bg-gray-100 dark:hover:bg-[#2C313B] text-gray-800 dark:text-gray-200 border border-gray-200 dark:border-[#323844] text-xs font-bold flex items-center justify-center gap-1.5 transition active:scale-95 shrink-0"
+                                title="Lihat Peta Lokasi Gudang"
+                            >
+                                <i class="ri-map-2-line text-primary text-sm"></i>
+                                <span>Peta</span>
+                            </button>
                             <a
                                 v-if="getWarehouseWaLink(destinationWarehouse)"
                                 :href="getWarehouseWaLink(destinationWarehouse)"
@@ -1741,14 +1844,26 @@ onUnmounted(() => {
                         </p>
                     </Transition>
                 </div>
-                <button
-                    @click="toggleReordering"
-                    class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 active:scale-95"
-                    :class="isReordering ? 'bg-primary text-white shadow-sm' : 'bg-white dark:bg-[#1B1E24] text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-[#2A3039] hover:bg-gray-50 dark:hover:bg-[#23272F]'"
-                >
-                    <i :class="isReordering ? 'ri-check-line' : 'ri-list-settings-line'"></i>
-                    <span>{{ isReordering ? 'Selesai Atur' : 'Atur Rute' }}</span>
-                </button>
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <button
+                        v-if="!isReordering"
+                        type="button"
+                        @click="isRouteMapOpen = true"
+                        class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-white dark:bg-[#1B1E24] text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-[#2A3039] hover:bg-gray-50 dark:hover:bg-[#23272F] transition-all active:scale-95"
+                        title="Lihat Visualisasi Peta Rute"
+                    >
+                        <i class="ri-map-2-line text-primary"></i>
+                        <span>Peta</span>
+                    </button>
+                    <button
+                        @click="toggleReordering"
+                        class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 active:scale-95"
+                        :class="isReordering ? 'bg-primary text-white shadow-sm' : 'bg-white dark:bg-[#1B1E24] text-gray-700 dark:text-gray-200 border border-gray-200 dark:border-[#2A3039] hover:bg-gray-50 dark:hover:bg-[#23272F]'"
+                    >
+                        <i :class="isReordering ? 'ri-check-line' : 'ri-list-settings-line'"></i>
+                        <span>{{ isReordering ? 'Selesai Atur' : 'Atur Rute' }}</span>
+                    </button>
+                </div>
             </div>
 
             <!-- Kartu Titik Antar & Drop Gudang (Raw SortableJS & TransitionGroup) -->
@@ -2560,6 +2675,16 @@ onUnmounted(() => {
         v-if="!isDriverBlocked"
         :show="isActivityLogModalOpen"
         @close="isActivityLogModalOpen = false"
+    />
+    <DriverRouteMapModal
+        v-if="!isDriverBlocked"
+        :show="isRouteMapOpen"
+        :stops="routeMapStops"
+        :driver-location="driverCurrentLocation"
+        :manifest-token="activeManifest?.token || ''"
+        title="Peta Rute Pengantaran"
+        @close="isRouteMapOpen = false"
+        @select-action="handleRouteMapAction"
     />
 
     <!-- Floating Banner Tawaran Kunci Layar HP / Biometrik Supir Lintas -->
