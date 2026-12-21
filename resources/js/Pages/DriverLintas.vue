@@ -1317,13 +1317,32 @@ const statusBarAppearance = computed(() => {
     if (hasAdaptiveHeaderModal || isReordering.value) {
         return { forceDark: false, bgColor: null };
     }
-    if (isSticky.value) {
-        return { forceDark: true, bgColor: null };
-    }
     if (!isStandby.value && pengantaranData.value.length > 0) {
+        if (isSticky.value && !isWarehouseDrop.value && routeDisplayStops.value.length > 0) {
+            return {
+                forceDark: isDriverDark.value,
+                bgColor: isDriverDark.value ? '#242933' : '#FFFFFF',
+            };
+        }
         return { forceDark: true, bgColor: isDriverDark.value ? '#1C2026' : '#121417' };
     }
     return { forceDark: false, bgColor: null };
+});
+
+const topStatusBarClass = computed(() => {
+    if (isDriverBlocked.value) {
+        return 'bg-[#121417]';
+    }
+    if (isStandby.value || pengantaranData.value.length === 0) {
+        return 'bg-[#F5F6F8]/95 dark:bg-[#121417]/95 backdrop-blur-md';
+    }
+    if (isReordering.value) {
+        return 'bg-[#f8f9fc]/95 dark:bg-[#121417]/95 backdrop-blur-xl';
+    }
+    if (isSticky.value && !isWarehouseDrop.value && routeDisplayStops.value.length > 0) {
+        return 'bg-white/95 dark:bg-[#242933] backdrop-blur-xl';
+    }
+    return 'bg-[#121417] dark:bg-[#1C2026]';
 });
 
 watch(statusBarAppearance, ({ forceDark, bgColor }) => {
@@ -1384,7 +1403,7 @@ onUnmounted(() => {
     <Head title="Surat Jalan" />
 
     <!-- Latar Belakang Status Bar Android -->
-    <div class="fixed top-0 left-0 right-0 h-[35px] transition-colors duration-300 z-[100]" :class="(isSticky && !isReordering) ? 'bg-primary' : 'bg-transparent'"></div>
+    <div class="fixed top-0 left-0 right-0 max-w-md mx-auto h-[35px] transition-colors duration-200 z-[100]" :class="topStatusBarClass"></div>
 
     <div
         class="min-h-[100dvh] font-sans antialiased text-gray-800 dark:text-gray-100 max-w-md mx-auto shadow-2xl relative selection:bg-primary/20 flex flex-col"
@@ -1797,7 +1816,7 @@ onUnmounted(() => {
                 leave-to-class="opacity-0 -translate-y-3 scale-[0.98]"
             >
             <div v-if="routeDisplayStops.length > 0 && !isReordering" class="relative z-40 transition-all duration-300 sticky top-[35px]" :class="isSticky ? 'px-0 pt-0' : 'px-4 -mt-4'">
-                <div class="bg-white/95 dark:bg-[#242933] shadow-lg flex justify-between items-center border border-gray-100 dark:border-[#343B46] backdrop-blur-xl transition-all duration-300" :class="isSticky ? 'rounded-none py-2 px-3 shadow-sm' : 'rounded-2xl py-3 px-3'">
+                <div class="bg-white/95 dark:bg-[#242933] shadow-lg flex justify-between items-center border border-gray-100 dark:border-[#343B46] backdrop-blur-xl transition-all duration-300" :class="isSticky ? 'rounded-none border-t-0 py-2 px-3 shadow-sm' : 'rounded-2xl py-3 px-3'">
                     <div class="flex-1 border-r border-gray-100 dark:border-[#343B46] transition-all duration-300" :class="isSticky ? 'flex justify-center items-center gap-1.5' : 'text-center'">
                         <p class="font-bold text-gray-400 dark:text-gray-400 uppercase tracking-widest transition-all duration-300 text-[9px] mb-0.5">Titik</p>
                         <p class="font-black text-gray-800 dark:text-white transition-all duration-300" :class="isSticky ? 'text-sm' : 'text-lg'">{{ totalTitik }}</p>
