@@ -7,7 +7,8 @@ import { stopAllActiveCameraStreams } from '@/Composables/useCameraManager';
 import axios from 'axios';
 import localforage from 'localforage';
 import ManifestQrModal from '@/Components/ManifestQrModal.vue';
-import ManifestReassignModal from '@/Components/ManifestReassignModal.vue';
+import ManifestCardReassignBanner from '@/Components/ManifestCardReassignBanner.vue';
+import ManifestDirectReassignModal from '@/Components/ManifestDirectReassignModal.vue';
 import { useEcho } from '@/Composables/useEcho';
 
 // ---------------------------------------------------------
@@ -30,7 +31,22 @@ const loadingMore = ref(false);
 const hasMoreManifests = ref(props.manifests.length >= 10);
 const selectedQrManifest = ref(null);
 const isQrModalOpen = ref(false);
-const isReassignModalOpen = ref(false);
+const selectedReassignManifest = ref(null);
+const isDirectReassignModalOpen = ref(false);
+
+watch(() => props.manifests, (freshList) => {
+    manifestsData.value = [...(freshList || [])];
+    hasMoreManifests.value = (freshList || []).length >= 10;
+});
+
+const openDirectReassignModal = (m) => {
+    selectedReassignManifest.value = m;
+    isDirectReassignModalOpen.value = true;
+};
+
+const handleDirectReassigned = () => {
+    router.reload({ preserveScroll: true, preserveState: true });
+};
 
 const { getEcho } = useEcho();
 let manifestsEchoChannel = null;
@@ -60,7 +76,7 @@ onMounted(() => {
                 router.reload({ preserveScroll: true, preserveState: true });
             })
             .listen('.manifest.reassign_requested', () => {
-                router.reload({ only: ['auth'], preserveScroll: true, preserveState: true });
+                router.reload({ preserveScroll: true, preserveState: true });
             })
             .listen('.manifest.reassign_updated', () => {
                 router.reload({ preserveScroll: true, preserveState: true });
@@ -951,18 +967,6 @@ const handleScan = (decodedText) => {
 
                 <!-- Kanan: Search & Filter Actions (mepet ke kanan) -->
                 <div class="flex items-center gap-1 shrink-0">
-                    <button
-                        type="button"
-                        @click="isReassignModalOpen = true"
-                        class="relative w-7 h-7 bg-white border rounded-full transition-all shadow-2xs flex items-center justify-center cursor-pointer"
-                        :class="($page.props.auth?.pending_manifest_reassign_count || 0) > 0 ? 'border-amber-300 bg-amber-50 text-amber-700' : 'border-gray-200 text-gray-600 hover:bg-gray-50 hover:text-primary'"
-                        title="Permintaan Pengalihan Surat Jalan"
-                    >
-                        <i class="ri-route-line text-xs"></i>
-                        <span v-if="($page.props.auth?.pending_manifest_reassign_count || 0) > 0" class="absolute -top-1 -right-1 min-w-[14px] h-[14px] px-0.5 bg-rose-500 text-white text-[9px] font-black rounded-full flex items-center justify-center border border-white">
-                            {{ $page.props.auth.pending_manifest_reassign_count }}
-                        </span>
-                    </button>
                     <button 
                         type="button"
                         @click="isSearchExpanded = true" 
@@ -1449,7 +1453,22 @@ const handleScan = (decodedText) => {
                         <span class="flex items-center gap-1 bg-gray-50 px-2 py-0.5 rounded-md text-[10px] text-gray-400">
                             <i class="ri-calendar-line"></i> {{ manifest.created_at }}
                         </span>
+                        <button
+                            v-if="manifest.can_reassign"
+                            type="button"
+                            @click="openDirectReassignModal(manifest)"
+                            title="Alihkan tugas supir ke supir lain"
+                            class="inline-flex items-center gap-1 bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 px-2 py-0.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer"
+                        >
+                            <i class="ri-arrow-left-right-line"></i>
+                            <span>Alihkan</span>
+                        </button>
                     </div>
+
+                    <ManifestCardReassignBanner
+                        :manifest="manifest"
+                        @updated="router.reload({ preserveScroll: true, preserveState: true })"
+                    />
 
                     <!-- Action Bar & Muatan -->
                     <div class="flex items-center justify-between pt-2 border-t border-gray-100">
@@ -2020,13 +2039,13 @@ const handleScan = (decodedText) => {
             @handshaked="handleHandshakeSuccess"
         />
 
-        <!-- MODAL PERSETUJUAN PENGALIHAN SURAT JALAN -->
-        <ManifestReassignModal
-            :show="isReassignModalOpen"
-            manifest-type="DELIVERY"
-            :expedition-id="$page.props.auth?.user?.expedition_id"
-            @close="isReassignModalOpen = false"
-            @updated="router.reload({ preserveScroll: true, preserveState: true })"
+        <!-- MODAL ALIHKAN TUGAS SUPIR LANGSUNG DARI CARD -->
+        <ManifestDirectReassignModal
+            :show="isDirectReassignModalOpen"
+            :manifest="selectedReassignManifest"
+            :drivers="drivers"
+            @close="isDirectReassignModalOpen = false"
+            @reassigned="handleDirectReassigned"
         />
 
     </div>

@@ -11,7 +11,6 @@ import { useBiometricAuth } from '@/Composables/useBiometricAuth';
 import { useEcho } from '@/Composables/useEcho';
 import { usePushNotifications } from '@/Composables/usePushNotifications';
 import ExpeditionHandshakeModal from '@/Components/ExpeditionHandshakeModal.vue';
-import ManifestReassignModal from '@/Components/ManifestReassignModal.vue';
 
 // Mendefinisikan properti (props) yang bisa diterima oleh Layout ini
 // Misalnya: judul halaman yang akan tampil di Header
@@ -53,8 +52,6 @@ const biometricSuccessMsg = ref(null);
 const isBiometricModalOpen = ref(false);
 const isHandshakeModalOpen = ref(false);
 const handshakeModalInitialTab = ref('');
-const isReassignModalOpen = ref(false);
-const reassignModalType = ref('ALL');
 const seenReassignToastIds = new Set();
 
 const handleActivateBiometric = async () => {
@@ -267,10 +264,9 @@ const setupGlobalEcho = () => {
                 type: 'partnership',
                 title: 'Permintaan Pengalihan Surat Jalan',
                 message: `${e.toDriverName || 'Supir pengganti'} meminta alih tugas #${e.manifestId} dari ${e.fromDriverName || 'supir awal'}.`,
-                actionLabel: 'Tinjau',
+                actionLabel: 'Lihat',
                 action: () => {
-                    reassignModalType.value = e.manifestType || 'ALL';
-                    isReassignModalOpen.value = true;
+                    router.visit(route(e.manifestType === 'PICKUP' ? 'pickup' : 'manifest'));
                 },
             });
         };
@@ -1422,24 +1418,6 @@ const transitionProps = computed(() => {
                         </Link>
 
                         <button
-                            v-if="!isDriver && !$page.props.auth?.is_super_admin && $page.props.auth?.user?.expedition_id"
-                            type="button"
-                            @click="showMobileMenu = false; reassignModalType = 'ALL'; isReassignModalOpen = true"
-                            class="w-full flex items-center justify-between p-4 rounded-xl transition font-medium bg-amber-50/70 text-amber-900 hover:bg-amber-100/70 border border-amber-200"
-                        >
-                            <div class="flex items-center gap-3">
-                                <i class="ri-route-line text-xl text-amber-600"></i>
-                                <span>Pengalihan Surat Jalan</span>
-                            </div>
-                            <span
-                                v-if="($page.props.auth?.pending_manifest_reassign_count || 0) > 0"
-                                class="px-2 py-0.5 rounded-full text-xs font-black bg-rose-500 text-white"
-                            >
-                                {{ $page.props.auth.pending_manifest_reassign_count }}
-                            </span>
-                        </button>
-
-                        <button
                             type="button"
                             @click="showMobileMenu = false; isHandshakeModalOpen = true"
                             class="w-full flex items-center justify-between p-4 rounded-xl transition font-medium bg-blue-50/70 text-blue-800 hover:bg-blue-100/70 border border-blue-100"
@@ -1672,16 +1650,6 @@ const transitionProps = computed(() => {
             :expedition-id="page.props.auth?.user?.expedition_id"
             :initial-tab="handshakeModalInitialTab"
             @close="isHandshakeModalOpen = false; handshakeModalInitialTab = ''"
-        />
-
-        <!-- Modal Persetujuan Pengalihan Surat Jalan -->
-        <ManifestReassignModal
-            v-if="!isDriver && !$page.props.auth?.is_super_admin && page.props.auth?.user?.expedition_id"
-            :show="isReassignModalOpen"
-            :manifest-type="reassignModalType"
-            :expedition-id="page.props.auth?.user?.expedition_id"
-            @close="isReassignModalOpen = false"
-            @updated="router.reload({ preserveScroll: true, preserveState: true })"
         />
 
         <!-- Floating Live Real-Time Notifications Toaster -->

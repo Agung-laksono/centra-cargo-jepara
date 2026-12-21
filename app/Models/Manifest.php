@@ -33,4 +33,11 @@ class Manifest extends Model
     {
         return $this->hasMany(ManifestReassignRequest::class);
     }
+
+    public function pendingReassignRequests()
+    {
+        return $this->hasMany(ManifestReassignRequest::class)
+            ->where('status', 'PENDING')
+            ->latest('id');
+    }
 }

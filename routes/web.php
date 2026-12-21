@@ -105,6 +105,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/api/expedition/partner-requests/{id}/status', [DriverOnboardingController::class, 'updatePartnerStatus'])->name('expedition.partner.update_status');
     Route::get('/api/expedition/manifest-reassign-requests', [ManifestReassignController::class, 'index'])->name('expedition.manifest_reassign.index');
     Route::post('/api/expedition/manifest-reassign-requests/{id}/status', [ManifestReassignController::class, 'updateStatus'])->name('expedition.manifest_reassign.update_status');
+    Route::post('/api/expedition/manifests/{manifestId}/reassign', [ManifestReassignController::class, 'reassignDirect'])->name('expedition.manifest.reassign_direct');
     Route::get('/api/super-admin/independent-drivers', [DriverOnboardingController::class, 'getIndependentDrivers'])->name('super_admin.independent_drivers.index');
     Route::post('/api/super-admin/independent-drivers/{driverId}/status', [DriverOnboardingController::class, 'updateIndependentDriverStatus'])->name('super_admin.independent_drivers.update_status');
     Route::post('/api/super-admin/drivers/{driverId}/block', [DriverOnboardingController::class, 'toggleDriverBlock'])->name('super_admin.drivers.block');
@@ -940,7 +941,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         // Ambil SEMUA manifest PICKUP (aktif dan non-aktif) untuk riwayat
         $allManifests = Manifest::where('manifest_type', 'PICKUP')
-            ->with(['driver', 'kolis.shipment.sender'])
+            ->with([
+                'driver',
+                'kolis.shipment.sender',
+                'pendingReassignRequests.fromDriver' => fn ($q) => $q->withoutGlobalScope('expedition'),
+                'pendingReassignRequests.toDriver' => fn ($q) => $q->withoutGlobalScope('expedition'),
+            ])
+            ->orderByRaw("EXISTS (SELECT 1 FROM manifest_reassign_requests WHERE manifest_reassign_requests.manifest_id = manifests.id AND manifest_reassign_requests.status = 'PENDING') DESC")
             ->orderByDesc('created_at')
             ->get()
             ->map(function ($manifest) {
@@ -971,12 +978,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
                     $waLink = "https://wa.me/{$phone}?text=".urlencode($pesan);
                 }
 
-                $isActive = ! in_array($manifest->status, ['SELESAI', 'CANCELLED']);
+                $isActive = ! in_array($manifest->status, ['SELESAI', 'COMPLETED', 'CANCELLED']);
 
                 return [
                     'id' => $manifest->id,
                     'status' => $manifest->status,
                     'is_active' => $isActive,
+                    'can_reassign' => $isActive && blank($manifest->vendor_name),
+                    'driver_id' => $manifest->driver_id,
                     'created_at' => $manifest->created_at->format('Y-m-d'),
                     'created_at_label' => $manifest->created_at->format('d/m/Y H:i'),
                     'driver' => [
@@ -991,6 +1000,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
                     'wa_link' => $waLink,
                     'token' => $manifest->magic_link_token,
                     'type' => 'PICKUP',
+                    'pending_reassign_requests' => ManifestReassignController::formatPendingRequestsForManifest($manifest),
                 ];
             });
 
@@ -1140,8 +1150,43 @@ Route::middleware(['auth', 'verified'])->group(function () {
                 ];
             });
 
-        $manifestsQuery = Manifest::with(['driver', 'kolis', 'destinationWarehouse'])
-            ->where('manifest_type', 'DELIVERY');
+        $formatDeliveryCard = function (Manifest $m): array {
+            $waLink = null;
+            if ($m->driver && $m->driver->phone_number) {
+                $phone = preg_replace('/\D/', '', $m->driver->phone_number);
+                if (str_starts_with($phone, '0')) {
+                    $phone = '62'.substr($phone, 1);
+                }
+                $magicUrl = url('/supir/lintas?token='.$m->magic_link_token);
+                $appUrl = 'jeparacargo://supir/lintas?token='.$m->magic_link_token;
+                $pesan = "Halo *{$m->driver->name}*,\n\nSurat jalan manifest pengiriman sudah siap.\n\n📱 *Buka dari Aplikasi:*\n{$appUrl}\n\n🌐 *Buka dari Web:*\n{$magicUrl}\n\nHati-hati di jalan! 🚛💨";
+                $waLink = "https://wa.me/{$phone}?text=".urlencode($pesan);
+            }
+
+            return [
+                'id' => $m->id,
+                'token' => $m->magic_link_token,
+                'type' => $m->manifest_type,
+                'status' => $m->status,
+                'driver_id' => $m->driver_id,
+                'driver' => $m->driver ? $m->driver->name : 'Vendor',
+                'vehicle' => $m->vehicle_name ?: ($m->driver ? $m->driver->vehicle_name : ($m->vendor_name ?? '-')),
+                'resi_vendor' => $m->vendor_resi,
+                'can_reassign' => ! in_array($m->status, ['SELESAI', 'COMPLETED', 'CANCELLED'], true) && blank($m->vendor_name),
+                'total_koli' => $m->kolis->count(),
+                'created_at' => $m->created_at->format('Y-m-d H:i:s'),
+                'wa_link' => $waLink,
+                'pending_reassign_requests' => ManifestReassignController::formatPendingRequestsForManifest($m),
+            ];
+        };
+
+        $manifestsQuery = Manifest::with([
+            'driver',
+            'kolis',
+            'destinationWarehouse',
+            'pendingReassignRequests.fromDriver' => fn ($q) => $q->withoutGlobalScope('expedition'),
+            'pendingReassignRequests.toDriver' => fn ($q) => $q->withoutGlobalScope('expedition'),
+        ])->where('manifest_type', 'DELIVERY');
 
         if ($userWarehouseId) {
             $manifestsQuery->where(function ($mq) use ($userWarehouseId, $originWarehouseId) {
@@ -1153,35 +1198,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
         }
 
         $manifests = $manifestsQuery
+            ->orderByRaw("EXISTS (SELECT 1 FROM manifest_reassign_requests WHERE manifest_reassign_requests.manifest_id = manifests.id AND manifest_reassign_requests.status = 'PENDING') DESC")
             ->orderBy('created_at', 'desc')
             ->take(10)
             ->get()
-            ->map(function ($m) {
-                $waLink = null;
-                if ($m->driver && $m->driver->phone_number) {
-                    $phone = preg_replace('/\D/', '', $m->driver->phone_number);
-                    if (str_starts_with($phone, '0')) {
-                        $phone = '62'.substr($phone, 1);
-                    }
-                    $magicUrl = url('/supir/lintas?token='.$m->magic_link_token);
-                    $appUrl = 'jeparacargo://supir/lintas?token='.$m->magic_link_token;
-                    $pesan = "Halo *{$m->driver->name}*,\n\nSurat jalan manifest pengiriman sudah siap.\n\n📱 *Buka dari Aplikasi:*\n{$appUrl}\n\n🌐 *Buka dari Web:*\n{$magicUrl}\n\nHati-hati di jalan! 🚛💨";
-                    $waLink = "https://wa.me/{$phone}?text=".urlencode($pesan);
-                }
-
-                return [
-                    'id' => $m->id,
-                    'token' => $m->magic_link_token,
-                    'type' => $m->manifest_type,
-                    'status' => $m->status,
-                    'driver' => $m->driver ? $m->driver->name : 'Vendor',
-                    'vehicle' => $m->vehicle_name ?: ($m->driver ? $m->driver->vehicle_name : ($m->vendor_name ?? '-')),
-                    'resi_vendor' => $m->vendor_resi,
-                    'total_koli' => $m->kolis->count(),
-                    'created_at' => $m->created_at->format('Y-m-d H:i:s'),
-                    'wa_link' => $waLink,
-                ];
-            });
+            ->map($formatDeliveryCard);
 
         $warehouses = Warehouse::all();
 
@@ -1197,8 +1218,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
         $offset = $request->query('offset', 0);
         $limit = $request->query('limit', 10);
 
-        $manifests = Manifest::with(['driver', 'kolis'])
+        $manifests = Manifest::with([
+            'driver',
+            'kolis',
+            'pendingReassignRequests.fromDriver' => fn ($q) => $q->withoutGlobalScope('expedition'),
+            'pendingReassignRequests.toDriver' => fn ($q) => $q->withoutGlobalScope('expedition'),
+        ])
             ->where('manifest_type', 'DELIVERY')
+            ->orderByRaw("EXISTS (SELECT 1 FROM manifest_reassign_requests WHERE manifest_reassign_requests.manifest_id = manifests.id AND manifest_reassign_requests.status = 'PENDING') DESC")
             ->orderBy('created_at', 'desc')
             ->skip($offset)
             ->take($limit)
@@ -1221,12 +1248,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
                     'token' => $m->magic_link_token,
                     'type' => $m->manifest_type,
                     'status' => $m->status,
+                    'driver_id' => $m->driver_id,
                     'driver' => $m->driver ? $m->driver->name : 'Vendor',
                     'vehicle' => $m->vehicle_name ?: ($m->driver ? $m->driver->vehicle_name : ($m->vendor_name ?? '-')),
                     'resi_vendor' => $m->vendor_resi,
+                    'can_reassign' => ! in_array($m->status, ['SELESAI', 'COMPLETED', 'CANCELLED'], true) && blank($m->vendor_name),
                     'total_koli' => $m->kolis->count(),
                     'created_at' => $m->created_at->format('Y-m-d H:i:s'),
                     'wa_link' => $waLink,
+                    'pending_reassign_requests' => ManifestReassignController::formatPendingRequestsForManifest($m),
                 ];
             });
 

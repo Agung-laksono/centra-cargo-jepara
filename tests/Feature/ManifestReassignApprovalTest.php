@@ -358,4 +358,98 @@ class ManifestReassignApprovalTest extends TestCase
         $this->assertNotContains('expeditions', $updatedChannels);
         $this->assertContains('expedition.'.$f['expedition']->id, $updatedChannels);
     }
+
+    public function test_expedition_admin_can_reassign_directly_from_manifest_card_and_pages_include_card_payload(): void
+    {
+        Event::fake([ManifestHandshaked::class, ManifestReassignStatusUpdated::class]);
+
+        $f = $this->createFixtures();
+
+        $manifest = Manifest::create([
+            'expedition_id' => $f['expedition']->id,
+            'manifest_type' => 'DELIVERY',
+            'driver_id' => $f['driverA']->id,
+            'vehicle_name' => $f['driverA']->vehicle_name,
+            'magic_link_token' => 'TOKEN-DIRECT-CARD-001',
+            'status' => 'IN_TRANSIT',
+        ]);
+
+        ManifestReassignRequest::create([
+            'manifest_id' => $manifest->id,
+            'expedition_id' => $f['expedition']->id,
+            'manifest_type' => 'DELIVERY',
+            'from_driver_id' => $f['driverA']->id,
+            'to_driver_id' => $f['driverB']->id,
+            'to_user_id' => $f['userB']->id,
+            'reason' => 'Estafet luar kota',
+            'status' => 'PENDING',
+        ]);
+
+        $superAdmin = User::factory()->create([
+            'role' => 'ADMIN',
+            'expedition_id' => null,
+        ]);
+
+        $otherExpedition = Expedition::create([
+            'name' => 'Ekspedisi Sebelah',
+            'domain_slug' => 'exp-sebelah-direct',
+            'is_active' => true,
+        ]);
+        $otherAdmin = User::factory()->create([
+            'role' => 'ADMIN',
+            'expedition_id' => $otherExpedition->id,
+        ]);
+
+        // Halaman /manifest menyertakan pending_reassign_requests & can_reassign pada card manifest
+        $this->actingAs($f['admin'])
+            ->get('/manifest')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Manifest')
+                ->where('manifests.0.id', $manifest->id)
+                ->where('manifests.0.driver_id', $f['driverA']->id)
+                ->where('manifests.0.can_reassign', true)
+                ->where('manifests.0.pending_reassign_requests.0.to_driver_name', $f['driverB']->name)
+            );
+
+        // Super Admin tidak boleh mengalihkan tugas supir secara langsung
+        $this->actingAs($superAdmin)
+            ->postJson("/api/expedition/manifests/{$manifest->id}/reassign", [
+                'driver_id' => $f['driverB']->id,
+            ])
+            ->assertForbidden();
+
+        // Admin ekspedisi lain tidak boleh mengalihkan
+        $this->actingAs($otherAdmin)
+            ->postJson("/api/expedition/manifests/{$manifest->id}/reassign", [
+                'driver_id' => $f['driverB']->id,
+            ])
+            ->assertForbidden();
+
+        // Admin ekspedisi pemilik mengalihkan langsung ke Supir B dari card manifest
+        $this->actingAs($f['admin'])
+            ->postJson("/api/expedition/manifests/{$manifest->id}/reassign", [
+                'driver_id' => $f['driverB']->id,
+                'reason' => 'Alihkan dari card manifest',
+            ])
+            ->assertOk()
+            ->assertJsonPath('status', 'success')
+            ->assertJsonPath('manifest.driver_id', $f['driverB']->id)
+            ->assertJsonPath('manifest.driver_name', $f['driverB']->name);
+
+        $manifest->refresh();
+        $this->assertSame($f['driverB']->id, $manifest->driver_id);
+        $this->assertSame('APPROVED', ManifestReassignRequest::where('manifest_id', $manifest->id)->first()?->status);
+
+        Event::assertDispatched(ManifestHandshaked::class);
+        Event::assertDispatched(ManifestReassignStatusUpdated::class);
+
+        // Manifest yang sudah SELESAI tidak bisa dialihkan lagi
+        $manifest->update(['status' => 'SELESAI']);
+        $this->actingAs($f['admin'])
+            ->postJson("/api/expedition/manifests/{$manifest->id}/reassign", [
+                'driver_id' => $f['driverA']->id,
+            ])
+            ->assertStatus(422);
+    }
 }
