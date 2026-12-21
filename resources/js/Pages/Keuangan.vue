@@ -18,6 +18,8 @@ const props = defineProps({
 
 const page = usePage();
 const activeTab = ref(props.filters?.tab || 'all');
+const showSummary = ref(true);
+const showMobileFilters = ref(false);
 
 const filterForm = ref({
     search: props.filters?.search || '',
@@ -27,6 +29,17 @@ const filterForm = ref({
     sender_id: props.filters?.sender_id || '',
     date_from: props.filters?.date_from || '',
     date_to: props.filters?.date_to || '',
+});
+
+const activeFilterCount = computed(() => {
+    let count = 0;
+    if (filterForm.value.cod_status && filterForm.value.cod_status !== 'ALL') count++;
+    if (filterForm.value.freight_status && filterForm.value.freight_status !== 'ALL') count++;
+    if (filterForm.value.disbursement_status && filterForm.value.disbursement_status !== 'ALL') count++;
+    if (filterForm.value.sender_id) count++;
+    if (filterForm.value.date_from) count++;
+    if (filterForm.value.date_to) count++;
+    return count;
 });
 
 const applyFilters = () => {
@@ -53,6 +66,21 @@ const resetFilters = () => {
     applyFilters();
 };
 
+const quickFilterAll = (overrides = {}) => {
+    activeTab.value = 'all';
+    filterForm.value = {
+        search: '',
+        cod_status: 'ALL',
+        freight_status: 'ALL',
+        disbursement_status: 'ALL',
+        sender_id: '',
+        date_from: '',
+        date_to: '',
+        ...overrides,
+    };
+    applyFilters();
+};
+
 const exportCsvUrl = computed(() => {
     const params = new URLSearchParams();
     Object.entries(filterForm.value).forEach(([k, v]) => {
@@ -60,6 +88,49 @@ const exportCsvUrl = computed(() => {
     });
     return route('finance.export') + (params.toString() ? '?' + params.toString() : '');
 });
+
+const inboundBadgeCount = computed(() => {
+    return Number(props.summary?.cod_with_driver_count || 0) + Number(props.summary?.cod_pending_count || 0);
+});
+
+const disbursementBadgeCount = computed(() => {
+    return Number(props.summary?.disbursement_pending_count || 0);
+});
+
+const financeTabs = computed(() => [
+    {
+        id: 'all',
+        label: 'Semua Resi',
+        shortLabel: 'Resi',
+        icon: 'ri-file-list-3-line',
+        badge: 0,
+        badgeClass: '',
+    },
+    {
+        id: 'inbound',
+        label: 'Setoran & Mutasi',
+        shortLabel: 'Setor',
+        icon: 'ri-hand-coin-line',
+        badge: inboundBadgeCount.value,
+        badgeClass: 'bg-amber-500 text-white',
+    },
+    {
+        id: 'disbursement',
+        label: 'Cairkan Dana',
+        shortLabel: 'Cairkan',
+        icon: 'ri-send-plane-2-line',
+        badge: disbursementBadgeCount.value,
+        badgeClass: 'bg-purple-600 text-white',
+    },
+    {
+        id: 'history',
+        label: 'Riwayat',
+        shortLabel: 'Riwayat',
+        icon: 'ri-history-line',
+        badge: 0,
+        badgeClass: '',
+    },
+]);
 
 const formatRupiah = (val) => {
     return new Intl.NumberFormat('id-ID', {
@@ -72,37 +143,37 @@ const formatRupiah = (val) => {
 const codStatusMeta = (status) => {
     switch (status) {
         case 'PAID':
-            return { label: 'Sudah Diterima (Clear)', cls: 'bg-emerald-100 text-emerald-800 border-emerald-200' };
+            return { label: 'Diterima (Clear)', shortLabel: 'Clear', cls: 'bg-emerald-100 text-emerald-800 border-emerald-200' };
         case 'COLLECTED_BY_DRIVER':
-            return { label: 'Tunai di Kurir (Belum Setor)', cls: 'bg-amber-100 text-amber-800 border-amber-200' };
+            return { label: 'Tunai di Kurir', shortLabel: 'Di Kurir', cls: 'bg-amber-100 text-amber-800 border-amber-200' };
         case 'PENDING_VERIFICATION':
-            return { label: 'Menunggu Cek Mutasi', cls: 'bg-sky-100 text-sky-800 border-sky-200' };
+            return { label: 'Cek Mutasi', shortLabel: 'Cek Mutasi', cls: 'bg-sky-100 text-sky-800 border-sky-200' };
         case 'NOT_APPLICABLE':
-            return { label: 'Non-COD', cls: 'bg-gray-100 text-gray-500 border-gray-200' };
+            return { label: 'Non-COD', shortLabel: 'Non-COD', cls: 'bg-gray-100 text-gray-500 border-gray-200' };
         default:
-            return { label: 'Belum Dibayar', cls: 'bg-red-100 text-red-700 border-red-200' };
+            return { label: 'Belum Dibayar', shortLabel: 'Belum Bayar', cls: 'bg-red-100 text-red-700 border-red-200' };
     }
 };
 
 const freightStatusMeta = (status) => {
     switch (status) {
         case 'PAID':
-            return { label: 'Ongkir Lunas', cls: 'bg-emerald-100 text-emerald-800 border-emerald-200' };
+            return { label: 'Ongkir Lunas', shortLabel: 'Lunas', cls: 'bg-emerald-100 text-emerald-800 border-emerald-200' };
         case 'PENDING_VERIFICATION':
-            return { label: 'Cek Mutasi Ongkir', cls: 'bg-sky-100 text-sky-800 border-sky-200' };
+            return { label: 'Cek Mutasi Ongkir', shortLabel: 'Cek Mutasi', cls: 'bg-sky-100 text-sky-800 border-sky-200' };
         default:
-            return { label: 'Ongkir Belum Lunas', cls: 'bg-orange-100 text-orange-800 border-orange-200' };
+            return { label: 'Ongkir Belum Lunas', shortLabel: 'Belum Lunas', cls: 'bg-orange-100 text-orange-800 border-orange-200' };
     }
 };
 
 const disbursementStatusMeta = (status) => {
     switch (status) {
         case 'DISBURSED':
-            return { label: 'Sudah Diteruskan', cls: 'bg-emerald-100 text-emerald-800 border-emerald-200' };
+            return { label: 'Sudah Diteruskan', shortLabel: 'Diteruskan', cls: 'bg-emerald-100 text-emerald-800 border-emerald-200' };
         case 'UNPAID_TO_SENDER':
-            return { label: 'Belum Diteruskan', cls: 'bg-purple-100 text-purple-800 border-purple-200' };
+            return { label: 'Belum Diteruskan', shortLabel: 'Belum Cair', cls: 'bg-purple-100 text-purple-800 border-purple-200' };
         default:
-            return { label: 'Tanpa Tagihan', cls: 'bg-gray-100 text-gray-500 border-gray-200' };
+            return { label: 'Tanpa Tagihan', shortLabel: 'Non-Tagihan', cls: 'bg-gray-100 text-gray-500 border-gray-200' };
     }
 };
 
@@ -190,6 +261,18 @@ const selectAllDriverShipments = (collector) => {
     const current = selectedDriverShipments.value[key] || [];
     selectedDriverShipments.value[key] = current.length === allIds.length ? [] : allIds;
 };
+const selectedDriverSummary = (collector) => {
+    const key = collector.collector_user_id || 'unknown';
+    const ids = selectedDriverShipments.value[key] || [];
+    const targets = ids.length > 0
+        ? collector.shipments.filter(s => ids.includes(s.id))
+        : collector.shipments;
+    return {
+        count: targets.length,
+        total: targets.reduce((sum, s) => sum + Number(s.total_cod || 0), 0),
+        allSelected: ids.length === collector.shipments.length && collector.shipments.length > 0,
+    };
+};
 const settleDriverSelected = (collector) => {
     const key = collector.collector_user_id || 'unknown';
     const ids = selectedDriverShipments.value[key] || [];
@@ -200,6 +283,11 @@ const settleDriverSelected = (collector) => {
 };
 
 const selectedFreightIds = ref([]);
+const selectedFreightTotal = computed(() => {
+    return (props.unpaidFreights || [])
+        .filter(s => selectedFreightIds.value.includes(s.id))
+        .reduce((sum, s) => sum + Number(s.freight_fee || 0), 0);
+});
 const settleSelectedFreights = () => {
     const targets = (props.unpaidFreights || []).filter(s => selectedFreightIds.value.includes(s.id));
     if (targets.length === 0) return;
@@ -235,6 +323,18 @@ const toggleAllDisburseForSender = (senderGroup) => {
     const allIds = senderGroup.shipments.map(s => s.id);
     const current = selectedDisburseIdsBySender.value[senderGroup.sender_id] || [];
     selectedDisburseIdsBySender.value[senderGroup.sender_id] = current.length === allIds.length ? [] : allIds;
+};
+
+const selectedDisburseSummary = (senderGroup) => {
+    const pickedIds = selectedDisburseIdsBySender.value[senderGroup.sender_id] || [];
+    const targets = pickedIds.length > 0
+        ? senderGroup.shipments.filter(s => pickedIds.includes(s.id))
+        : senderGroup.shipments;
+    return {
+        count: targets.length,
+        total: targets.reduce((sum, s) => sum + Number(s.goods_value || 0), 0),
+        allSelected: pickedIds.length === senderGroup.shipments.length && senderGroup.shipments.length > 0,
+    };
 };
 
 const openDisburseModal = (senderGroup) => {
@@ -319,7 +419,6 @@ const saveSenderBank = () => {
 };
 
 watch(activeTab, () => {
-    // Sinkronkan tab di URL agar refresh tetap di tab yang sama
     if (typeof window !== 'undefined') {
         const url = new URL(window.location.href);
         url.searchParams.set('tab', activeTab.value);
@@ -330,233 +429,458 @@ watch(activeTab, () => {
 
 <template>
     <AdminLayout title="Keuangan & Rekonsiliasi">
-        <div class="p-4 sm:p-6 lg:p-8 max-w-[1440px] mx-auto space-y-6 pb-24">
-            <!-- Header -->
-            <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-                <div>
-                    <div class="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-primary bg-primary/10 px-3 py-1 rounded-full mb-2">
-                        <i class="ri-wallet-3-fill"></i>
-                        <span>Modul Keuangan Owner &amp; Staff Keuangan</span>
-                    </div>
-                    <h1 class="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight">Keuangan, Tagihan &amp; Pencairan</h1>
-                    <p class="text-sm text-gray-500 mt-1">
-                        Pantau uang COD dari kurir/transfer yang sudah diterima Bos, status ongkos kirim, dan penerusan tagihan ke pengirim.
-                    </p>
-                </div>
-
-                <div class="flex flex-wrap items-center gap-2.5">
-                    <a
-                        :href="exportCsvUrl"
-                        class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-sm transition"
+        <!-- STICKY HEADER TABS (Mobile + Desktop) -->
+        <template #header_tabs>
+            <nav class="flex bg-gray-100/90 p-0.5 md:p-1 rounded-lg md:rounded-xl border border-gray-200/60 items-center overflow-x-auto no-scrollbar max-w-full" aria-label="Tab Keuangan">
+                <button
+                    v-for="tab in financeTabs"
+                    :key="tab.id"
+                    type="button"
+                    @click="activeTab = tab.id"
+                    class="px-2 sm:px-3 md:px-3.5 py-1 md:py-1.5 rounded-md md:rounded-lg font-bold text-[10px] sm:text-xs md:text-sm transition-all flex items-center gap-1 shrink-0 whitespace-nowrap"
+                    :class="activeTab === tab.id ? 'bg-primary text-white shadow-sm shadow-primary/30' : 'text-gray-600 hover:text-gray-900 hover:bg-gray-200/50'"
+                >
+                    <i :class="tab.icon" class="text-xs md:text-sm"></i>
+                    <span class="hidden sm:inline">{{ tab.label }}</span>
+                    <span class="sm:hidden">{{ tab.shortLabel }}</span>
+                    <span
+                        v-if="tab.badge > 0"
+                        class="px-1.5 py-0.2 rounded-full text-[9px] sm:text-[10px] font-black leading-tight"
+                        :class="activeTab === tab.id ? 'bg-white text-primary' : tab.badgeClass"
                     >
-                        <i class="ri-file-excel-2-line text-lg"></i>
-                        <span>Export Laporan CSV</span>
-                    </a>
-                </div>
-            </div>
+                        {{ tab.badge }}
+                    </span>
+                </button>
+            </nav>
+        </template>
 
+        <!-- HEADER QUICK ACTIONS (Export CSV) -->
+        <template #header_actions>
+            <a
+                :href="exportCsvUrl"
+                class="inline-flex items-center justify-center gap-1.5 w-7 h-7 sm:w-auto sm:h-auto sm:px-3 sm:py-1.5 rounded-full sm:rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition shrink-0"
+                title="Export Laporan CSV"
+            >
+                <i class="ri-file-excel-2-line text-sm sm:text-base"></i>
+                <span class="hidden sm:inline">Export CSV</span>
+            </a>
+        </template>
+
+        <div class="space-y-3.5 sm:space-y-5 pb-20 lg:pb-6">
             <!-- Flash Success + Quick WA / Print Buttons -->
-            <div v-if="page.props.flash?.success" class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                <div class="flex items-start gap-2.5 text-emerald-900">
-                    <i class="ri-checkbox-circle-fill text-xl text-emerald-600 shrink-0 mt-0.5"></i>
-                    <p class="text-sm font-bold">{{ page.props.flash.success }}</p>
+            <div v-if="page.props.flash?.success" class="p-3 sm:p-4 rounded-xl sm:rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                <div class="flex items-start gap-2 text-emerald-900">
+                    <i class="ri-checkbox-circle-fill text-lg sm:text-xl text-emerald-600 shrink-0 mt-0.5"></i>
+                    <p class="text-xs sm:text-sm font-bold leading-snug">{{ page.props.flash.success }}</p>
                 </div>
-                <div class="flex flex-wrap items-center gap-2 shrink-0">
+                <div v-if="page.props.flash?.wa_link || page.props.flash?.print_url" class="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
                     <a
                         v-if="page.props.flash?.wa_link"
                         :href="page.props.flash.wa_link"
                         target="_blank"
-                        class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-green-600 hover:bg-green-700 text-white text-xs font-bold shadow-sm transition"
+                        class="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-green-600 hover:bg-green-700 text-white text-xs font-bold shadow-sm transition"
                     >
                         <i class="ri-whatsapp-line text-base"></i>
-                        <span>Kirim Rincian via WhatsApp</span>
+                        <span>Kirim WA</span>
                     </a>
                     <a
                         v-if="page.props.flash?.print_url"
                         :href="page.props.flash.print_url"
                         target="_blank"
-                        class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gray-900 hover:bg-gray-800 text-white text-xs font-bold shadow-sm transition"
+                        class="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-gray-900 hover:bg-gray-800 text-white text-xs font-bold shadow-sm transition"
                     >
                         <i class="ri-printer-line text-base"></i>
-                        <span>Cetak Slip Pencairan</span>
+                        <span>Cetak Slip</span>
                     </a>
                 </div>
             </div>
 
-            <!-- 6 Summary Cards -->
-            <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-                <div class="bg-white rounded-2xl border border-gray-200/80 p-4 shadow-sm flex items-start justify-between">
-                    <div>
-                        <p class="text-xs font-bold text-gray-500 uppercase tracking-wider">Piutang COD Belum Dibayar</p>
-                        <p class="text-2xl font-black text-red-600 mt-1">{{ formatRupiah(summary.cod_unpaid_amount) }}</p>
-                        <p class="text-xs text-gray-500 mt-1">{{ summary.cod_unpaid_count }} resi belum bayar / tempo</p>
-                    </div>
-                    <div class="w-10 h-10 rounded-xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">
-                        <i class="ri-time-line text-xl"></i>
-                    </div>
+            <!-- Compact Summary Header Bar (Mobile Toggle + Desktop Context) -->
+            <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2 min-w-0">
+                    <span class="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-primary bg-primary/10 px-2.5 py-1 rounded-full shrink-0">
+                        <i class="ri-wallet-3-fill"></i>
+                        <span>Ringkasan Kas</span>
+                    </span>
+                    <span class="hidden md:inline text-xs text-gray-500 truncate">
+                        Ketuk kartu ringkasan untuk langsung menuju daftar terkait.
+                    </span>
                 </div>
-
-                <div class="bg-white rounded-2xl border border-amber-200 p-4 shadow-sm flex items-start justify-between">
-                    <div>
-                        <p class="text-xs font-bold text-amber-700 uppercase tracking-wider">Tunai di Kurir (Belum Setor)</p>
-                        <p class="text-2xl font-black text-amber-700 mt-1">{{ formatRupiah(summary.cod_with_driver_amount) }}</p>
-                        <p class="text-xs text-gray-500 mt-1">{{ summary.cod_with_driver_count }} resi menunggu setoran kurir</p>
-                    </div>
-                    <div class="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
-                        <i class="ri-hand-coin-line text-xl"></i>
-                    </div>
-                </div>
-
-                <div class="bg-white rounded-2xl border border-sky-200 p-4 shadow-sm flex items-start justify-between">
-                    <div>
-                        <p class="text-xs font-bold text-sky-700 uppercase tracking-wider">Menunggu Cek Mutasi</p>
-                        <p class="text-2xl font-black text-sky-700 mt-1">{{ formatRupiah(summary.cod_pending_amount) }}</p>
-                        <p class="text-xs text-gray-500 mt-1">{{ summary.cod_pending_count }} resi klaim transfer ke Bos</p>
-                    </div>
-                    <div class="w-10 h-10 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0">
-                        <i class="ri-bank-card-line text-xl"></i>
-                    </div>
-                </div>
-
-                <div class="bg-white rounded-2xl border border-emerald-200 p-4 shadow-sm flex items-start justify-between">
-                    <div>
-                        <p class="text-xs font-bold text-emerald-700 uppercase tracking-wider">COD Diterima Bos (Clear)</p>
-                        <p class="text-2xl font-black text-emerald-700 mt-1">{{ formatRupiah(summary.cod_cleared_amount) }}</p>
-                        <p class="text-xs text-gray-500 mt-1">{{ summary.cod_cleared_count }} resi sudah masuk kas</p>
-                    </div>
-                    <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-                        <i class="ri-checkbox-circle-fill text-xl"></i>
-                    </div>
-                </div>
-
-                <div class="bg-white rounded-2xl border border-orange-200 p-4 shadow-sm flex items-start justify-between">
-                    <div>
-                        <p class="text-xs font-bold text-orange-700 uppercase tracking-wider">Ongkos Kirim Belum Lunas</p>
-                        <p class="text-2xl font-black text-orange-700 mt-1">{{ formatRupiah(summary.freight_unpaid_amount) }}</p>
-                        <p class="text-xs text-gray-500 mt-1">{{ summary.freight_unpaid_count }} resi · Lunas: {{ formatRupiah(summary.freight_cleared_amount) }}</p>
-                    </div>
-                    <div class="w-10 h-10 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center shrink-0">
-                        <i class="ri-truck-line text-xl"></i>
-                    </div>
-                </div>
-
-                <div class="bg-white rounded-2xl border border-purple-200 p-4 shadow-sm flex items-start justify-between">
-                    <div>
-                        <p class="text-xs font-bold text-purple-700 uppercase tracking-wider">Tagihan Belum Diteruskan ke Pengirim</p>
-                        <p class="text-2xl font-black text-purple-700 mt-1">{{ formatRupiah(summary.disbursement_pending_amount) }}</p>
-                        <p class="text-xs text-gray-500 mt-1">{{ summary.disbursement_pending_count }} resi · Sudah diteruskan: {{ formatRupiah(summary.disbursement_done_amount) }}</p>
-                    </div>
-                    <div class="w-10 h-10 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0">
-                        <i class="ri-send-plane-fill text-xl"></i>
-                    </div>
-                </div>
+                <button
+                    type="button"
+                    @click="showSummary = !showSummary"
+                    class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-gray-200 bg-white text-[11px] font-bold text-gray-600 hover:bg-gray-50 transition shrink-0"
+                >
+                    <i :class="showSummary ? 'ri-eye-off-line' : 'ri-eye-line'"></i>
+                    <span>{{ showSummary ? 'Ringkas' : 'Tampilkan KPI' }}</span>
+                </button>
             </div>
 
-            <!-- Tabs Navigation -->
-            <div class="bg-white rounded-2xl border border-gray-200 p-1.5 flex flex-wrap gap-1.5 shadow-sm">
+            <!-- 6 Summary Cards: 2 Columns Compact on HP, 3 Columns on Desktop -->
+            <div v-if="showSummary" class="grid grid-cols-2 xl:grid-cols-3 gap-2.5 sm:gap-4">
                 <button
-                    @click="activeTab = 'all'"
-                    class="flex-1 min-w-[150px] px-4 py-2.5 rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition"
-                    :class="activeTab === 'all' ? 'bg-primary text-white shadow-sm' : 'text-gray-600 hover:bg-gray-100'"
+                    type="button"
+                    @click="quickFilterAll({ cod_status: 'UNPAID' })"
+                    class="text-left bg-white rounded-xl sm:rounded-2xl border border-gray-200/90 p-3 sm:p-4 shadow-sm hover:border-red-300 active:scale-[0.99] transition flex flex-col justify-between"
                 >
-                    <i class="ri-file-list-3-line"></i>
-                    <span>Semua Resi</span>
+                    <div class="flex items-start justify-between gap-2 w-full">
+                        <p class="text-[10px] sm:text-xs font-bold text-gray-500 uppercase tracking-wide leading-tight">Piutang COD Belum Bayar</p>
+                        <div class="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">
+                            <i class="ri-time-line text-sm sm:text-lg"></i>
+                        </div>
+                    </div>
+                    <div class="mt-1.5 sm:mt-2">
+                        <p class="text-[15px] sm:text-2xl font-black text-red-600 tabular-nums leading-tight break-words">{{ formatRupiah(summary.cod_unpaid_amount) }}</p>
+                        <p class="text-[10px] sm:text-xs text-gray-500 mt-0.5 truncate">{{ summary.cod_unpaid_count }} resi belum bayar / tempo</p>
+                    </div>
                 </button>
+
                 <button
+                    type="button"
                     @click="activeTab = 'inbound'"
-                    class="flex-1 min-w-[180px] px-4 py-2.5 rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition"
-                    :class="activeTab === 'inbound' ? 'bg-primary text-white shadow-sm' : 'text-gray-600 hover:bg-gray-100'"
+                    class="text-left bg-white rounded-xl sm:rounded-2xl border border-amber-200 p-3 sm:p-4 shadow-sm hover:border-amber-400 active:scale-[0.99] transition flex flex-col justify-between"
                 >
-                    <i class="ri-hand-coin-line"></i>
-                    <span>Setoran Kurir &amp; Cek Mutasi</span>
-                    <span
-                        v-if="(summary.cod_with_driver_count + summary.cod_pending_count) > 0"
-                        class="px-2 py-0.5 rounded-full text-[11px] font-black"
-                        :class="activeTab === 'inbound' ? 'bg-white text-primary' : 'bg-amber-500 text-white'"
-                    >
-                        {{ summary.cod_with_driver_count + summary.cod_pending_count }}
-                    </span>
+                    <div class="flex items-start justify-between gap-2 w-full">
+                        <p class="text-[10px] sm:text-xs font-bold text-amber-700 uppercase tracking-wide leading-tight">Tunai di Kurir</p>
+                        <div class="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                            <i class="ri-hand-coin-line text-sm sm:text-lg"></i>
+                        </div>
+                    </div>
+                    <div class="mt-1.5 sm:mt-2">
+                        <p class="text-[15px] sm:text-2xl font-black text-amber-700 tabular-nums leading-tight break-words">{{ formatRupiah(summary.cod_with_driver_amount) }}</p>
+                        <p class="text-[10px] sm:text-xs text-gray-500 mt-0.5 truncate">{{ summary.cod_with_driver_count }} resi belum setor</p>
+                    </div>
                 </button>
+
                 <button
+                    type="button"
+                    @click="activeTab = 'inbound'"
+                    class="text-left bg-white rounded-xl sm:rounded-2xl border border-sky-200 p-3 sm:p-4 shadow-sm hover:border-sky-400 active:scale-[0.99] transition flex flex-col justify-between"
+                >
+                    <div class="flex items-start justify-between gap-2 w-full">
+                        <p class="text-[10px] sm:text-xs font-bold text-sky-700 uppercase tracking-wide leading-tight">Cek Mutasi Transfer</p>
+                        <div class="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0">
+                            <i class="ri-bank-card-line text-sm sm:text-lg"></i>
+                        </div>
+                    </div>
+                    <div class="mt-1.5 sm:mt-2">
+                        <p class="text-[15px] sm:text-2xl font-black text-sky-700 tabular-nums leading-tight break-words">{{ formatRupiah(summary.cod_pending_amount) }}</p>
+                        <p class="text-[10px] sm:text-xs text-gray-500 mt-0.5 truncate">{{ summary.cod_pending_count }} resi klaim transfer</p>
+                    </div>
+                </button>
+
+                <button
+                    type="button"
+                    @click="quickFilterAll({ cod_status: 'PAID' })"
+                    class="text-left bg-white rounded-xl sm:rounded-2xl border border-emerald-200 p-3 sm:p-4 shadow-sm hover:border-emerald-400 active:scale-[0.99] transition flex flex-col justify-between"
+                >
+                    <div class="flex items-start justify-between gap-2 w-full">
+                        <p class="text-[10px] sm:text-xs font-bold text-emerald-700 uppercase tracking-wide leading-tight">COD Diterima (Clear)</p>
+                        <div class="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                            <i class="ri-checkbox-circle-fill text-sm sm:text-lg"></i>
+                        </div>
+                    </div>
+                    <div class="mt-1.5 sm:mt-2">
+                        <p class="text-[15px] sm:text-2xl font-black text-emerald-700 tabular-nums leading-tight break-words">{{ formatRupiah(summary.cod_cleared_amount) }}</p>
+                        <p class="text-[10px] sm:text-xs text-gray-500 mt-0.5 truncate">{{ summary.cod_cleared_count }} resi masuk kas</p>
+                    </div>
+                </button>
+
+                <button
+                    type="button"
+                    @click="activeTab = 'inbound'"
+                    class="text-left bg-white rounded-xl sm:rounded-2xl border border-orange-200 p-3 sm:p-4 shadow-sm hover:border-orange-400 active:scale-[0.99] transition flex flex-col justify-between"
+                >
+                    <div class="flex items-start justify-between gap-2 w-full">
+                        <p class="text-[10px] sm:text-xs font-bold text-orange-700 uppercase tracking-wide leading-tight">Ongkir Belum Lunas</p>
+                        <div class="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center shrink-0">
+                            <i class="ri-truck-line text-sm sm:text-lg"></i>
+                        </div>
+                    </div>
+                    <div class="mt-1.5 sm:mt-2">
+                        <p class="text-[15px] sm:text-2xl font-black text-orange-700 tabular-nums leading-tight break-words">{{ formatRupiah(summary.freight_unpaid_amount) }}</p>
+                        <p class="text-[10px] sm:text-xs text-gray-500 mt-0.5 truncate">{{ summary.freight_unpaid_count }} resi · Lunas: {{ formatRupiah(summary.freight_cleared_amount) }}</p>
+                    </div>
+                </button>
+
+                <button
+                    type="button"
                     @click="activeTab = 'disbursement'"
-                    class="flex-1 min-w-[180px] px-4 py-2.5 rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition"
-                    :class="activeTab === 'disbursement' ? 'bg-primary text-white shadow-sm' : 'text-gray-600 hover:bg-gray-100'"
+                    class="text-left bg-white rounded-xl sm:rounded-2xl border border-purple-200 p-3 sm:p-4 shadow-sm hover:border-purple-400 active:scale-[0.99] transition flex flex-col justify-between"
                 >
-                    <i class="ri-send-plane-2-line"></i>
-                    <span>Teruskan ke Pengirim</span>
-                    <span
-                        v-if="summary.disbursement_pending_count > 0"
-                        class="px-2 py-0.5 rounded-full text-[11px] font-black"
-                        :class="activeTab === 'disbursement' ? 'bg-white text-primary' : 'bg-purple-600 text-white'"
-                    >
-                        {{ summary.disbursement_pending_count }}
-                    </span>
-                </button>
-                <button
-                    @click="activeTab = 'history'"
-                    class="flex-1 min-w-[150px] px-4 py-2.5 rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition"
-                    :class="activeTab === 'history' ? 'bg-primary text-white shadow-sm' : 'text-gray-600 hover:bg-gray-100'"
-                >
-                    <i class="ri-history-line"></i>
-                    <span>Riwayat &amp; Bukti</span>
+                    <div class="flex items-start justify-between gap-2 w-full">
+                        <p class="text-[10px] sm:text-xs font-bold text-purple-700 uppercase tracking-wide leading-tight">Belum Cair ke Pengirim</p>
+                        <div class="w-7 h-7 sm:w-9 sm:h-9 rounded-lg sm:rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0">
+                            <i class="ri-send-plane-fill text-sm sm:text-lg"></i>
+                        </div>
+                    </div>
+                    <div class="mt-1.5 sm:mt-2">
+                        <p class="text-[15px] sm:text-2xl font-black text-purple-700 tabular-nums leading-tight break-words">{{ formatRupiah(summary.disbursement_pending_amount) }}</p>
+                        <p class="text-[10px] sm:text-xs text-gray-500 mt-0.5 truncate">{{ summary.disbursement_pending_count }} resi · Cair: {{ formatRupiah(summary.disbursement_done_amount) }}</p>
+                    </div>
                 </button>
             </div>
 
             <!-- ========================================================= -->
             <!-- TAB 1: MONITORING SEMUA RESI                              -->
             <!-- ========================================================= -->
-            <div v-if="activeTab === 'all'" class="space-y-4">
-                <!-- Filter Bar -->
-                <div class="bg-white rounded-2xl border border-gray-200 p-4 shadow-sm space-y-3">
-                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                        <input
-                            type="text"
-                            v-model="filterForm.search"
-                            @keyup.enter="applyFilters"
-                            placeholder="Cari resi, pengirim, penerima..."
-                            class="w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-sm focus:bg-white focus:border-primary outline-none"
-                        />
-                        <select v-model="filterForm.cod_status" @change="applyFilters" class="w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-sm focus:bg-white focus:border-primary outline-none">
-                            <option value="ALL">Semua Status Uang Masuk COD</option>
-                            <option value="UNPAID">Belum Dibayar / Tempo</option>
-                            <option value="COLLECTED_BY_DRIVER">Tunai di Kurir (Belum Setor)</option>
-                            <option value="PENDING_VERIFICATION">Menunggu Cek Mutasi</option>
-                            <option value="PAID">Sudah Diterima Bos (Clear)</option>
-                            <option value="NOT_APPLICABLE">Non-COD</option>
-                        </select>
-                        <select v-model="filterForm.freight_status" @change="applyFilters" class="w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-sm focus:bg-white focus:border-primary outline-none">
-                            <option value="ALL">Semua Status Ongkos Kirim</option>
-                            <option value="UNPAID">Ongkir Belum Lunas</option>
-                            <option value="PENDING_VERIFICATION">Cek Mutasi Ongkir</option>
-                            <option value="PAID">Ongkir Lunas</option>
-                        </select>
-                        <select v-model="filterForm.disbursement_status" @change="applyFilters" class="w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-sm focus:bg-white focus:border-primary outline-none">
-                            <option value="ALL">Semua Status Pencairan Pengirim</option>
-                            <option value="UNPAID_TO_SENDER">Belum Diteruskan ke Pengirim</option>
-                            <option value="DISBURSED">Sudah Diteruskan ke Pengirim</option>
-                            <option value="NOT_APPLICABLE">Tanpa Tagihan Pengirim</option>
-                        </select>
+            <div v-if="activeTab === 'all'" class="space-y-3 sm:space-y-4">
+                <!-- Filter Bar (Compact on Mobile, Full Grid on Desktop) -->
+                <div class="bg-white rounded-xl sm:rounded-2xl border border-gray-200 p-3 sm:p-4 shadow-sm space-y-2.5 sm:space-y-3">
+                    <!-- Search + Mobile Filter Toggle Row -->
+                    <div class="flex items-center gap-2">
+                        <div class="relative flex-1 min-w-0">
+                            <i class="ri-search-line absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm"></i>
+                            <input
+                                type="text"
+                                v-model="filterForm.search"
+                                @keyup.enter="applyFilters"
+                                placeholder="Cari resi, pengirim, penerima..."
+                                class="w-full rounded-xl border border-gray-200 bg-gray-50 pl-9 pr-3 py-2 text-xs sm:text-sm focus:bg-white focus:border-primary outline-none"
+                            />
+                        </div>
+                        <button
+                            type="button"
+                            @click="applyFilters"
+                            class="md:hidden px-3 py-2 rounded-xl bg-gray-900 text-white text-xs font-bold shrink-0"
+                        >
+                            Cari
+                        </button>
+                        <button
+                            type="button"
+                            @click="showMobileFilters = !showMobileFilters"
+                            class="md:hidden inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold shrink-0 transition"
+                            :class="showMobileFilters || activeFilterCount > 0 ? 'bg-primary/10 border-primary/30 text-primary' : 'bg-white border-gray-200 text-gray-700'"
+                        >
+                            <i class="ri-filter-3-line"></i>
+                            <span>Filter</span>
+                            <span v-if="activeFilterCount > 0" class="px-1.5 py-0.2 rounded-full bg-primary text-white text-[10px] font-black">
+                                {{ activeFilterCount }}
+                            </span>
+                        </button>
                     </div>
-                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-center">
-                        <select v-model="filterForm.sender_id" @change="applyFilters" class="w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-sm focus:bg-white focus:border-primary outline-none">
-                            <option value="">Semua Pengirim</option>
-                            <option v-for="s in senders" :key="s.id" :value="s.id">{{ s.business_name }}</option>
-                        </select>
-                        <input type="date" v-model="filterForm.date_from" @change="applyFilters" class="w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-sm focus:bg-white focus:border-primary outline-none" />
-                        <input type="date" v-model="filterForm.date_to" @change="applyFilters" class="w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-sm focus:bg-white focus:border-primary outline-none" />
-                        <div class="flex gap-2">
-                            <button @click="applyFilters" class="flex-1 px-4 py-2.5 rounded-xl bg-gray-900 hover:bg-gray-800 text-white font-bold text-sm transition">
-                                Terapkan
-                            </button>
-                            <button @click="resetFilters" class="px-4 py-2.5 rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-100 font-bold text-sm transition">
-                                Reset
-                            </button>
+
+                    <!-- Quick Filter Chips (Mobile & Desktop) -->
+                    <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                        <button
+                            type="button"
+                            @click="quickFilterAll()"
+                            class="px-2.5 py-1 rounded-full text-[11px] font-bold border whitespace-nowrap transition shrink-0"
+                            :class="activeFilterCount === 0 && !filterForm.search ? 'bg-gray-900 text-white border-gray-900' : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'"
+                        >
+                            Semua
+                        </button>
+                        <button
+                            type="button"
+                            @click="quickFilterAll({ cod_status: 'COLLECTED_BY_DRIVER' })"
+                            class="px-2.5 py-1 rounded-full text-[11px] font-bold border whitespace-nowrap transition shrink-0"
+                            :class="filterForm.cod_status === 'COLLECTED_BY_DRIVER' ? 'bg-amber-500 text-white border-amber-500' : 'bg-amber-50 text-amber-800 border-amber-200'"
+                        >
+                            Di Kurir
+                        </button>
+                        <button
+                            type="button"
+                            @click="quickFilterAll({ cod_status: 'PENDING_VERIFICATION' })"
+                            class="px-2.5 py-1 rounded-full text-[11px] font-bold border whitespace-nowrap transition shrink-0"
+                            :class="filterForm.cod_status === 'PENDING_VERIFICATION' ? 'bg-sky-600 text-white border-sky-600' : 'bg-sky-50 text-sky-800 border-sky-200'"
+                        >
+                            Cek Mutasi
+                        </button>
+                        <button
+                            type="button"
+                            @click="quickFilterAll({ freight_status: 'UNPAID' })"
+                            class="px-2.5 py-1 rounded-full text-[11px] font-bold border whitespace-nowrap transition shrink-0"
+                            :class="filterForm.freight_status === 'UNPAID' ? 'bg-orange-500 text-white border-orange-500' : 'bg-orange-50 text-orange-800 border-orange-200'"
+                        >
+                            Ongkir Belum Lunas
+                        </button>
+                        <button
+                            type="button"
+                            @click="quickFilterAll({ disbursement_status: 'UNPAID_TO_SENDER' })"
+                            class="px-2.5 py-1 rounded-full text-[11px] font-bold border whitespace-nowrap transition shrink-0"
+                            :class="filterForm.disbursement_status === 'UNPAID_TO_SENDER' ? 'bg-purple-600 text-white border-purple-600' : 'bg-purple-50 text-purple-800 border-purple-200'"
+                        >
+                            Belum Cair
+                        </button>
+                    </div>
+
+                    <!-- Detailed Filters (Always shown on md+, collapsible on mobile) -->
+                    <div :class="showMobileFilters ? 'block' : 'hidden md:block'" class="space-y-2.5 pt-1 border-t border-gray-100 md:border-t-0 md:pt-0">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                            <select v-model="filterForm.cod_status" @change="applyFilters" class="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-xs sm:text-sm focus:bg-white focus:border-primary outline-none">
+                                <option value="ALL">Semua Status Uang Masuk COD</option>
+                                <option value="UNPAID">Belum Dibayar / Tempo</option>
+                                <option value="COLLECTED_BY_DRIVER">Tunai di Kurir (Belum Setor)</option>
+                                <option value="PENDING_VERIFICATION">Menunggu Cek Mutasi</option>
+                                <option value="PAID">Sudah Diterima Bos (Clear)</option>
+                                <option value="NOT_APPLICABLE">Non-COD</option>
+                            </select>
+                            <select v-model="filterForm.freight_status" @change="applyFilters" class="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-xs sm:text-sm focus:bg-white focus:border-primary outline-none">
+                                <option value="ALL">Semua Status Ongkos Kirim</option>
+                                <option value="UNPAID">Ongkir Belum Lunas</option>
+                                <option value="PENDING_VERIFICATION">Cek Mutasi Ongkir</option>
+                                <option value="PAID">Ongkir Lunas</option>
+                            </select>
+                            <select v-model="filterForm.disbursement_status" @change="applyFilters" class="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-xs sm:text-sm focus:bg-white focus:border-primary outline-none">
+                                <option value="ALL">Semua Status Pencairan Pengirim</option>
+                                <option value="UNPAID_TO_SENDER">Belum Diteruskan ke Pengirim</option>
+                                <option value="DISBURSED">Sudah Diteruskan ke Pengirim</option>
+                                <option value="NOT_APPLICABLE">Tanpa Tagihan Pengirim</option>
+                            </select>
+                            <select v-model="filterForm.sender_id" @change="applyFilters" class="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-xs sm:text-sm focus:bg-white focus:border-primary outline-none">
+                                <option value="">Semua Pengirim</option>
+                                <option v-for="s in senders" :key="s.id" :value="s.id">{{ s.business_name }}</option>
+                            </select>
+                        </div>
+                        <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 items-center">
+                            <div>
+                                <label class="block md:hidden text-[10px] font-bold text-gray-400 mb-0.5">Dari Tanggal</label>
+                                <input type="date" v-model="filterForm.date_from" @change="applyFilters" class="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-xs sm:text-sm focus:bg-white focus:border-primary outline-none" />
+                            </div>
+                            <div>
+                                <label class="block md:hidden text-[10px] font-bold text-gray-400 mb-0.5">Sampai Tanggal</label>
+                                <input type="date" v-model="filterForm.date_to" @change="applyFilters" class="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-xs sm:text-sm focus:bg-white focus:border-primary outline-none" />
+                            </div>
+                            <div class="col-span-2 flex gap-2">
+                                <button @click="applyFilters" class="flex-1 px-4 py-2 rounded-xl bg-gray-900 hover:bg-gray-800 text-white font-bold text-xs sm:text-sm transition">
+                                    Terapkan Filter
+                                </button>
+                                <button @click="resetFilters" class="px-4 py-2 rounded-xl border border-gray-200 text-gray-600 hover:bg-gray-100 font-bold text-xs sm:text-sm transition">
+                                    Reset
+                                </button>
+                            </div>
                         </div>
                     </div>
                 </div>
 
-                <!-- Table -->
-                <div class="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+                <!-- MOBILE CARD LIST (Khusus HP < md) -->
+                <div class="md:hidden space-y-2.5">
+                    <div v-if="!shipments?.data?.length" class="bg-white rounded-xl border border-gray-200 p-8 text-center text-gray-400 text-sm font-medium">
+                        Belum ada data resi yang cocok dengan filter.
+                    </div>
+
+                    <div
+                        v-for="s in shipments.data"
+                        :key="`mob-${s.id}`"
+                        class="bg-white rounded-xl border border-gray-200/90 shadow-sm p-3.5 space-y-2.5"
+                    >
+                        <!-- Card Top: Tracking + Status + Time -->
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="min-w-0">
+                                <div class="flex items-center gap-1.5 flex-wrap">
+                                    <span class="font-mono font-black text-sm text-gray-900">{{ s.tracking_number }}</span>
+                                    <span class="px-1.5 py-0.5 rounded bg-gray-100 text-gray-700 text-[10px] font-bold">{{ s.current_status }}</span>
+                                </div>
+                                <div class="text-xs font-bold text-primary mt-0.5 truncate">{{ s.sender?.business_name || '-' }}</div>
+                                <div class="text-[11px] text-gray-500 truncate">Penerima: {{ s.recipient_name }}</div>
+                            </div>
+                            <div class="text-right shrink-0">
+                                <div class="text-[10px] text-gray-400">{{ s.created_at }}</div>
+                                <button
+                                    v-if="s.pod_photo_url"
+                                    @click="previewImageUrl = s.pod_photo_url"
+                                    class="mt-1 text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md font-bold text-[10px] inline-flex items-center gap-1"
+                                >
+                                    <i class="ri-camera-fill"></i> POD
+                                </button>
+                            </div>
+                        </div>
+
+                        <div v-if="s.received_by_name" class="text-[11px] text-emerald-700 bg-emerald-50/70 px-2.5 py-1 rounded-lg font-medium">
+                            Diterima: {{ s.received_by_name }} <span v-if="s.delivered_at">({{ s.delivered_at }})</span>
+                        </div>
+
+                        <!-- Financial 2x2 Summary Grid -->
+                        <div class="grid grid-cols-2 gap-2 bg-gray-50 rounded-xl p-2.5 border border-gray-100">
+                            <div>
+                                <div class="text-[10px] font-bold text-gray-400 uppercase">Tagihan Pengirim</div>
+                                <div class="font-black text-sm text-gray-900 tabular-nums">{{ formatRupiah(s.goods_value) }}</div>
+                                <div class="text-[10px] text-gray-500">
+                                    {{ s.payment_type === 'COD' ? `COD: ${formatRupiah(s.total_cod)}` : 'Non-COD' }}
+                                </div>
+                            </div>
+
+                            <div>
+                                <div class="text-[10px] font-bold text-gray-400 uppercase">Uang Masuk COD</div>
+                                <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold border mt-0.5" :class="codStatusMeta(s.payment_status).cls">
+                                    {{ codStatusMeta(s.payment_status).shortLabel }}
+                                </span>
+                                <div v-if="s.driver_collector_name && s.payment_status === 'COLLECTED_BY_DRIVER'" class="text-[10px] text-amber-700 font-semibold mt-0.5 truncate">
+                                    Kurir: {{ s.driver_collector_name }}
+                                </div>
+                                <div v-else-if="s.payment_verifier_name && s.payment_status === 'PAID'" class="text-[10px] text-emerald-700 mt-0.5 truncate">
+                                    Oleh {{ s.payment_verifier_name }}
+                                </div>
+                            </div>
+
+                            <div>
+                                <div class="text-[10px] font-bold text-gray-400 uppercase">Ongkos Kirim</div>
+                                <div class="font-bold text-xs text-gray-900 tabular-nums">{{ formatRupiah(s.freight_fee) }}</div>
+                                <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold border mt-0.5" :class="freightStatusMeta(s.freight_status).cls">
+                                    {{ freightStatusMeta(s.freight_status).shortLabel }}
+                                </span>
+                                <span class="text-[10px] text-gray-500 ml-1">({{ s.freight_payer === 'RECIPIENT' ? 'Penerima' : 'Pengirim' }})</span>
+                            </div>
+
+                            <div>
+                                <div class="text-[10px] font-bold text-gray-400 uppercase">Pencairan Pengirim</div>
+                                <span class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold border mt-0.5" :class="disbursementStatusMeta(s.disbursement_status).cls">
+                                    {{ disbursementStatusMeta(s.disbursement_status).shortLabel }}
+                                </span>
+                                <div v-if="s.disbursement_reference" class="text-[10px] font-mono text-gray-500 mt-0.5 truncate">
+                                    {{ s.disbursement_reference }}
+                                </div>
+                            </div>
+                        </div>
+
+                        <div v-if="s.payment_notes" class="text-[11px] text-gray-500 italic px-1">
+                            "{{ s.payment_notes }}"
+                        </div>
+
+                        <!-- Touch-friendly Action Buttons -->
+                        <div class="flex flex-wrap gap-1.5 pt-0.5">
+                            <button
+                                v-if="s.payment_type === 'COD' && s.total_cod > 0 && s.payment_status !== 'PAID'"
+                                @click="openVerifyCodModal([s], s.payment_status === 'COLLECTED_BY_DRIVER' ? 'CASH_DRIVER_SETTLEMENT' : 'TRANSFER_BOSS')"
+                                class="flex-1 min-w-[120px] px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition text-center"
+                            >
+                                Verifikasi COD
+                            </button>
+                            <button
+                                v-if="s.freight_fee > 0 && s.freight_status !== 'PAID'"
+                                @click="openVerifyFreightModal([s])"
+                                class="flex-1 min-w-[110px] px-3 py-2 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold transition text-center"
+                            >
+                                Lunaskan Ongkir
+                            </button>
+                            <button
+                                v-if="s.disbursement_status === 'UNPAID_TO_SENDER'"
+                                @click="activeTab = 'disbursement'"
+                                class="flex-1 min-w-[110px] px-3 py-2 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold transition text-center"
+                            >
+                                Teruskan Dana
+                            </button>
+                            <button
+                                v-if="s.payment_proof_url"
+                                @click="previewImageUrl = s.payment_proof_url"
+                                class="px-3 py-2 rounded-lg bg-sky-50 border border-sky-200 text-sky-700 text-xs font-bold inline-flex items-center gap-1"
+                            >
+                                <i class="ri-image-line"></i> Bukti
+                            </button>
+                            <a
+                                v-if="s.disbursement_id"
+                                :href="route('finance.disbursements.print', s.disbursement_id)"
+                                target="_blank"
+                                class="px-3 py-2 rounded-lg border border-gray-200 text-gray-700 hover:bg-gray-100 text-xs font-bold inline-flex items-center gap-1"
+                            >
+                                <i class="ri-printer-line"></i> Slip
+                            </a>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- DESKTOP TABLE (md+) -->
+                <div class="hidden md:block bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
                     <div class="overflow-x-auto">
                         <table class="w-full text-left border-collapse text-sm">
                             <thead>
@@ -679,65 +1003,65 @@ watch(activeTab, () => {
                             </tbody>
                         </table>
                     </div>
+                </div>
 
-                    <!-- Pagination -->
-                    <div v-if="shipments.links && shipments.links.length > 3" class="px-4 py-3 border-t border-gray-100 flex flex-wrap gap-1.5 justify-end">
-                        <template v-for="(link, idx) in shipments.links" :key="idx">
-                            <Link
-                                v-if="link.url"
-                                :href="link.url"
-                                preserve-scroll
-                                preserve-state
-                                class="px-3 py-1.5 rounded-lg text-xs font-bold border transition"
-                                :class="link.active ? 'bg-primary text-white border-primary' : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'"
-                                v-html="link.label"
-                            />
-                            <span v-else class="px-3 py-1.5 rounded-lg text-xs text-gray-400 border border-gray-100" v-html="link.label" />
-                        </template>
-                    </div>
+                <!-- Pagination (Shared Mobile + Desktop) -->
+                <div v-if="shipments.links && shipments.links.length > 3" class="bg-white rounded-xl sm:rounded-2xl border border-gray-200 px-3 py-2.5 sm:px-4 sm:py-3 flex flex-wrap gap-1.5 justify-center sm:justify-end shadow-sm">
+                    <template v-for="(link, idx) in shipments.links" :key="idx">
+                        <Link
+                            v-if="link.url"
+                            :href="link.url"
+                            preserve-scroll
+                            preserve-state
+                            class="px-3 py-1.5 rounded-lg text-xs font-bold border transition"
+                            :class="link.active ? 'bg-primary text-white border-primary' : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'"
+                            v-html="link.label"
+                        />
+                        <span v-else class="px-2.5 py-1.5 rounded-lg text-xs text-gray-400 border border-gray-100" v-html="link.label" />
+                    </template>
                 </div>
             </div>
 
             <!-- ========================================================= -->
             <!-- TAB 2: SETORAN KURIR, CEK MUTASI & PELUNASAN ONGKIR       -->
             <!-- ========================================================= -->
-            <div v-if="activeTab === 'inbound'" class="space-y-6">
+            <div v-if="activeTab === 'inbound'" class="space-y-4 sm:space-y-6">
                 <!-- A. Setoran Tunai per Kurir -->
-                <div class="bg-white rounded-2xl border border-gray-200 shadow-sm p-5 space-y-4">
-                    <div class="flex items-center justify-between">
-                        <div>
-                            <h2 class="text-lg font-black text-gray-900 flex items-center gap-2">
-                                <i class="ri-hand-coin-fill text-amber-500"></i>
-                                <span>Setoran Tunai Kurir (Belum Disetor ke Keuangan)</span>
-                            </h2>
-                            <p class="text-xs text-gray-500">Centang resi yang disetor kurir lalu klik Terima Setoran agar resmi Clear.</p>
-                        </div>
+                <div class="bg-white rounded-xl sm:rounded-2xl border border-gray-200 shadow-sm p-3.5 sm:p-5 space-y-3 sm:space-y-4">
+                    <div>
+                        <h2 class="text-base sm:text-lg font-black text-gray-900 flex items-center gap-2">
+                            <i class="ri-hand-coin-fill text-amber-500"></i>
+                            <span>Setoran Tunai Kurir</span>
+                        </h2>
+                        <p class="text-[11px] sm:text-xs text-gray-500 mt-0.5">Centang resi yang disetor kurir lalu tekan Terima Setoran agar resmi Clear.</p>
                     </div>
 
-                    <div v-if="!driverCollections || driverCollections.length === 0" class="p-6 text-center bg-gray-50 rounded-xl text-sm text-gray-500">
+                    <div v-if="!driverCollections || driverCollections.length === 0" class="p-5 text-center bg-gray-50 rounded-xl text-xs sm:text-sm text-gray-500">
                         Tidak ada uang tunai COD yang tertahan di kurir saat ini.
                     </div>
 
                     <div v-for="col in driverCollections" :key="col.collector_user_id || 'unknown'" class="border border-amber-200 rounded-xl overflow-hidden">
-                        <div class="bg-amber-50 px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-amber-200">
+                        <div class="bg-amber-50 px-3.5 py-3 sm:px-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 border-b border-amber-200">
                             <div>
-                                <div class="font-black text-gray-900">{{ col.collector_name }}</div>
-                                <div class="text-xs text-amber-800">{{ col.count }} resi · Total Tunai: <strong>{{ formatRupiah(col.total_amount) }}</strong></div>
+                                <div class="font-black text-sm sm:text-base text-gray-900">{{ col.collector_name }}</div>
+                                <div class="text-xs text-amber-800">
+                                    {{ col.count }} resi · Total Tunai: <strong class="tabular-nums">{{ formatRupiah(col.total_amount) }}</strong>
+                                </div>
                             </div>
-                            <div class="flex items-center gap-2">
+                            <div class="grid grid-cols-3 sm:flex items-center gap-2">
                                 <button
                                     type="button"
                                     @click="selectAllDriverShipments(col)"
-                                    class="px-3 py-1.5 rounded-lg border border-amber-300 bg-white text-amber-900 text-xs font-bold hover:bg-amber-100 transition"
+                                    class="col-span-1 px-2.5 py-2 sm:py-1.5 rounded-lg border border-amber-300 bg-white text-amber-900 text-xs font-bold hover:bg-amber-100 transition text-center"
                                 >
-                                    Pilih Semua
+                                    {{ selectedDriverSummary(col).allSelected ? 'Batal' : 'Pilih Semua' }}
                                 </button>
                                 <button
                                     type="button"
                                     @click="settleDriverSelected(col)"
-                                    class="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition"
+                                    class="col-span-2 px-3 sm:px-4 py-2 sm:py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition text-center"
                                 >
-                                    Terima Setoran ({{ (selectedDriverShipments[col.collector_user_id || 'unknown'] || []).length || col.count }} Resi)
+                                    Terima ({{ selectedDriverSummary(col).count }} · {{ formatRupiah(selectedDriverSummary(col).total) }})
                                 </button>
                             </div>
                         </div>
@@ -746,54 +1070,62 @@ watch(activeTab, () => {
                             <label
                                 v-for="s in col.shipments"
                                 :key="s.id"
-                                class="flex items-center justify-between gap-3 px-4 py-3 hover:bg-gray-50 cursor-pointer"
+                                class="flex items-start sm:items-center justify-between gap-2.5 px-3.5 py-3 sm:px-4 hover:bg-gray-50 cursor-pointer"
                             >
-                                <div class="flex items-center gap-3 min-w-0">
+                                <div class="flex items-start sm:items-center gap-2.5 min-w-0 flex-1">
                                     <input
                                         type="checkbox"
                                         :checked="(selectedDriverShipments[col.collector_user_id || 'unknown'] || []).includes(s.id)"
                                         @change="toggleDriverShipment(col.collector_user_id || 'unknown', s.id)"
-                                        class="w-4 h-4 rounded text-primary focus:ring-primary"
+                                        class="w-4 h-4 mt-0.5 sm:mt-0 rounded text-primary focus:ring-primary shrink-0"
                                     />
-                                    <div class="min-w-0">
-                                        <div class="font-mono font-bold text-sm text-gray-900">{{ s.tracking_number }}</div>
-                                        <div class="text-xs text-gray-500 truncate">{{ s.sender?.business_name }} → {{ s.recipient_name }} · {{ s.driver_collected_at }}</div>
+                                    <div class="min-w-0 flex-1">
+                                        <div class="flex items-center justify-between gap-2">
+                                            <span class="font-mono font-bold text-xs sm:text-sm text-gray-900 truncate">{{ s.tracking_number }}</span>
+                                            <span class="sm:hidden font-black text-xs text-gray-900 tabular-nums shrink-0">{{ formatRupiah(s.total_cod) }}</span>
+                                        </div>
+                                        <div class="text-[11px] sm:text-xs text-gray-500 truncate mt-0.5">
+                                            {{ s.sender?.business_name }} → {{ s.recipient_name }}
+                                        </div>
+                                        <div v-if="s.driver_collected_at" class="text-[10px] text-gray-400">
+                                            Diambil: {{ s.driver_collected_at }}
+                                        </div>
                                     </div>
                                 </div>
-                                <div class="font-black text-sm text-gray-900 shrink-0">{{ formatRupiah(s.total_cod) }}</div>
+                                <div class="hidden sm:block font-black text-sm text-gray-900 tabular-nums shrink-0">{{ formatRupiah(s.total_cod) }}</div>
                             </label>
                         </div>
                     </div>
                 </div>
 
                 <!-- B. Menunggu Cek Mutasi Transfer -->
-                <div class="bg-white rounded-2xl border border-gray-200 shadow-sm p-5 space-y-4">
+                <div class="bg-white rounded-xl sm:rounded-2xl border border-gray-200 shadow-sm p-3.5 sm:p-5 space-y-3 sm:space-y-4">
                     <div>
-                        <h2 class="text-lg font-black text-gray-900 flex items-center gap-2">
+                        <h2 class="text-base sm:text-lg font-black text-gray-900 flex items-center gap-2">
                             <i class="ri-bank-card-fill text-sky-600"></i>
                             <span>Verifikasi Mutasi Transfer ke Bos</span>
                         </h2>
-                        <p class="text-xs text-gray-500">Daftar pengiriman dengan klaim pembayaran transfer yang menunggu konfirmasi mutasi rekening.</p>
+                        <p class="text-[11px] sm:text-xs text-gray-500 mt-0.5">Daftar pengiriman dengan klaim transfer yang menunggu konfirmasi mutasi rekening.</p>
                     </div>
 
-                    <div v-if="!pendingTransfers || pendingTransfers.length === 0" class="p-6 text-center bg-gray-50 rounded-xl text-sm text-gray-500">
+                    <div v-if="!pendingTransfers || pendingTransfers.length === 0" class="p-5 text-center bg-gray-50 rounded-xl text-xs sm:text-sm text-gray-500">
                         Tidak ada klaim transfer yang menunggu pengecekan mutasi.
                     </div>
 
-                    <div v-else class="grid grid-cols-1 md:grid-cols-2 gap-3">
-                        <div v-for="s in pendingTransfers" :key="s.id" class="border border-sky-200 bg-sky-50/40 rounded-xl p-4 flex flex-col justify-between gap-3">
+                    <div v-else class="grid grid-cols-1 md:grid-cols-2 gap-2.5 sm:gap-3">
+                        <div v-for="s in pendingTransfers" :key="s.id" class="border border-sky-200 bg-sky-50/40 rounded-xl p-3.5 sm:p-4 flex flex-col justify-between gap-3">
                             <div class="flex items-start justify-between gap-3">
-                                <div>
-                                    <div class="font-mono font-black text-gray-900">{{ s.tracking_number }}</div>
-                                    <div class="text-xs font-bold text-primary">{{ s.sender?.business_name }}</div>
-                                    <div class="text-xs text-gray-600 mt-0.5">Penerima: {{ s.recipient_name }}</div>
-                                    <div class="text-sm font-black text-sky-800 mt-2">Nominal COD: {{ formatRupiah(s.total_cod) }}</div>
+                                <div class="min-w-0">
+                                    <div class="font-mono font-black text-sm text-gray-900">{{ s.tracking_number }}</div>
+                                    <div class="text-xs font-bold text-primary truncate">{{ s.sender?.business_name }}</div>
+                                    <div class="text-[11px] sm:text-xs text-gray-600 mt-0.5 truncate">Penerima: {{ s.recipient_name }}</div>
+                                    <div class="text-sm font-black text-sky-800 mt-1.5 tabular-nums">Nominal COD: {{ formatRupiah(s.total_cod) }}</div>
                                     <button
                                         v-if="s.pod_photo_url"
                                         @click="previewImageUrl = s.pod_photo_url"
-                                        class="mt-1.5 text-[11px] font-bold text-emerald-700 hover:underline inline-flex items-center gap-1"
+                                        class="mt-1 text-[11px] font-bold text-emerald-700 hover:underline inline-flex items-center gap-1"
                                     >
-                                        <i class="ri-camera-fill"></i> Lihat Foto Terima Barang (POD)
+                                        <i class="ri-camera-fill"></i> Foto Terima Barang (POD)
                                     </button>
                                 </div>
                                 <button
@@ -807,7 +1139,7 @@ watch(activeTab, () => {
                             </div>
                             <button
                                 @click="openVerifyCodModal([s], 'TRANSFER_BOSS', `Verifikasi Mutasi ${s.tracking_number}`)"
-                                class="w-full py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold transition"
+                                class="w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold transition"
                             >
                                 Konfirmasi Mutasi Sudah Masuk
                             </button>
@@ -816,48 +1148,48 @@ watch(activeTab, () => {
                 </div>
 
                 <!-- C. Ongkos Kirim Belum Lunas (Urusan Ekspedisi & Pengirim) -->
-                <div class="bg-white rounded-2xl border border-gray-200 shadow-sm p-5 space-y-4">
+                <div class="bg-white rounded-xl sm:rounded-2xl border border-gray-200 shadow-sm p-3.5 sm:p-5 space-y-3 sm:space-y-4">
                     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                         <div>
-                            <h2 class="text-lg font-black text-gray-900 flex items-center gap-2">
+                            <h2 class="text-base sm:text-lg font-black text-gray-900 flex items-center gap-2">
                                 <i class="ri-truck-fill text-orange-500"></i>
                                 <span>Ongkos Kirim Belum Lunas</span>
                             </h2>
-                            <p class="text-xs text-gray-500">Ongkir yang dibayar langsung oleh pengirim (di luar pemotongan pencairan COD).</p>
+                            <p class="text-[11px] sm:text-xs text-gray-500 mt-0.5">Ongkir yang dibayar langsung (di luar pemotongan pencairan COD).</p>
                         </div>
                         <button
                             v-if="selectedFreightIds.length > 0"
                             @click="settleSelectedFreights"
-                            class="px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow-sm transition"
+                            class="w-full sm:w-auto px-4 py-2.5 sm:py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow-sm transition"
                         >
-                            Lunaskan Ongkir Terpilih ({{ selectedFreightIds.length }})
+                            Lunaskan Terpilih ({{ selectedFreightIds.length }} · {{ formatRupiah(selectedFreightTotal) }})
                         </button>
                     </div>
 
-                    <div v-if="!unpaidFreights || unpaidFreights.length === 0" class="p-6 text-center bg-gray-50 rounded-xl text-sm text-gray-500">
+                    <div v-if="!unpaidFreights || unpaidFreights.length === 0" class="p-5 text-center bg-gray-50 rounded-xl text-xs sm:text-sm text-gray-500">
                         Semua ongkos kirim sudah lunas!
                     </div>
 
-                    <div v-else class="divide-y divide-gray-100 border border-gray-200 rounded-xl max-h-[400px] overflow-y-auto">
-                        <label v-for="s in unpaidFreights" :key="s.id" class="flex items-center justify-between gap-3 px-4 py-3 hover:bg-gray-50 cursor-pointer">
-                            <div class="flex items-center gap-3 min-w-0">
-                                <input type="checkbox" :value="s.id" v-model="selectedFreightIds" class="w-4 h-4 rounded text-orange-500 focus:ring-orange-500" />
-                                <div class="min-w-0">
-                                    <div class="flex items-center gap-2">
-                                        <span class="font-mono font-bold text-sm text-gray-900">{{ s.tracking_number }}</span>
-                                        <span class="text-[11px] px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 font-semibold">
+                    <div v-else class="divide-y divide-gray-100 border border-gray-200 rounded-xl max-h-[65vh] sm:max-h-[420px] overflow-y-auto">
+                        <label v-for="s in unpaidFreights" :key="s.id" class="flex items-center justify-between gap-2.5 px-3 py-3 sm:px-4 hover:bg-gray-50 cursor-pointer">
+                            <div class="flex items-start sm:items-center gap-2.5 min-w-0 flex-1">
+                                <input type="checkbox" :value="s.id" v-model="selectedFreightIds" class="w-4 h-4 mt-0.5 sm:mt-0 rounded text-orange-500 focus:ring-orange-500 shrink-0" />
+                                <div class="min-w-0 flex-1">
+                                    <div class="flex items-center gap-1.5 flex-wrap">
+                                        <span class="font-mono font-bold text-xs sm:text-sm text-gray-900">{{ s.tracking_number }}</span>
+                                        <span class="text-[10px] sm:text-[11px] px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 font-semibold">
                                             {{ s.freight_payer === 'RECIPIENT' ? 'Penerima' : 'Pengirim' }}
                                         </span>
                                     </div>
-                                    <div class="text-xs text-gray-500 truncate">{{ s.sender?.business_name }} · {{ s.created_at }}</div>
+                                    <div class="text-[11px] sm:text-xs text-gray-500 truncate mt-0.5">{{ s.sender?.business_name }} · {{ s.created_at }}</div>
                                 </div>
                             </div>
-                            <div class="flex items-center gap-3 shrink-0">
-                                <span class="font-black text-sm text-gray-900">{{ formatRupiah(s.freight_fee) }}</span>
+                            <div class="flex flex-col sm:flex-row items-end sm:items-center gap-1 sm:gap-3 shrink-0">
+                                <span class="font-black text-xs sm:text-sm text-gray-900 tabular-nums">{{ formatRupiah(s.freight_fee) }}</span>
                                 <button
                                     type="button"
                                     @click.prevent="openVerifyFreightModal([s])"
-                                    class="px-3 py-1.5 rounded-lg bg-orange-50 text-orange-700 hover:bg-orange-100 border border-orange-200 text-xs font-bold"
+                                    class="px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-lg bg-orange-50 text-orange-700 hover:bg-orange-100 border border-orange-200 text-[11px] sm:text-xs font-bold"
                                 >
                                     Lunaskan
                                 </button>
@@ -870,56 +1202,58 @@ watch(activeTab, () => {
             <!-- ========================================================= -->
             <!-- TAB 3: TERUSKAN KE PENGIRIM (PENCAIRAN TAGIHAN COD)       -->
             <!-- ========================================================= -->
-            <div v-if="activeTab === 'disbursement'" class="space-y-5">
-                <div v-if="!senderPayables || senderPayables.length === 0" class="bg-white rounded-2xl border border-gray-200 p-10 text-center text-gray-500">
+            <div v-if="activeTab === 'disbursement'" class="space-y-4 sm:space-y-5">
+                <div v-if="!senderPayables || senderPayables.length === 0" class="bg-white rounded-xl sm:rounded-2xl border border-gray-200 p-8 sm:p-10 text-center text-gray-500">
                     <i class="ri-checkbox-circle-line text-4xl text-emerald-500 mb-2 block"></i>
                     <p class="font-bold text-gray-800">Semua tagihan pengirim sudah diteruskan!</p>
                     <p class="text-xs mt-1">Tidak ada sisa tagihan pengirim yang belum dicairkan.</p>
                 </div>
 
-                <div v-for="group in senderPayables" :key="group.sender_id" class="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
-                    <div class="p-4 sm:p-5 bg-purple-50/60 border-b border-purple-100 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-                        <div>
-                            <div class="flex flex-wrap items-center gap-2">
-                                <h3 class="text-lg font-black text-gray-900">{{ group.business_name }}</h3>
+                <div v-for="group in senderPayables" :key="group.sender_id" class="bg-white rounded-xl sm:rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+                    <div class="p-3.5 sm:p-5 bg-purple-50/70 border-b border-purple-100 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 sm:gap-4">
+                        <div class="space-y-1.5">
+                            <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                                <h3 class="text-base sm:text-lg font-black text-gray-900">{{ group.business_name }}</h3>
                                 <span v-if="group.owner_name" class="text-xs text-gray-500">({{ group.owner_name }})</span>
-                                <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">
+                                <span class="px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-bold bg-emerald-100 text-emerald-800">
                                     {{ group.cleared_count }} Clear
                                 </span>
-                                <span v-if="group.uncleared_count > 0" class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">
+                                <span v-if="group.uncleared_count > 0" class="px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-bold bg-amber-100 text-amber-800">
                                     {{ group.uncleared_count }} Belum Clear
                                 </span>
                             </div>
-                            <div class="text-xs text-gray-600 mt-1 flex flex-wrap items-center gap-3">
+                            <div class="text-[11px] sm:text-xs text-gray-600 flex flex-wrap items-center gap-x-3 gap-y-1">
                                 <span v-if="group.phone"><i class="ri-phone-line"></i> {{ group.phone }}</span>
                                 <span v-if="group.bank_account_number" class="font-semibold text-gray-800">
                                     <i class="ri-bank-line"></i> {{ group.bank_name }} {{ group.bank_account_number }} (a.n. {{ group.bank_account_name }})
                                 </span>
                                 <button @click="openBankModal(group)" class="text-primary font-bold hover:underline">
-                                    {{ group.bank_account_number ? 'Ubah Rekening' : '+ Tambah Rekening Bank' }}
+                                    {{ group.bank_account_number ? 'Ubah Rekening' : '+ Tambah Rekening' }}
                                 </button>
                             </div>
                         </div>
 
-                        <div class="flex flex-wrap items-center gap-3">
-                            <div class="text-left lg:text-right">
-                                <div class="text-[11px] uppercase font-bold text-gray-500">Total Tagihan Belum Diteruskan</div>
-                                <div class="text-xl font-black text-purple-700">{{ formatRupiah(group.total_goods_value) }}</div>
+                        <div class="flex flex-col sm:flex-row sm:items-center gap-2.5 lg:gap-3">
+                            <div class="bg-white/90 lg:bg-transparent rounded-xl p-2.5 lg:p-0 border border-purple-200/70 lg:border-0 flex items-center justify-between lg:block lg:text-right">
+                                <div class="text-[10px] sm:text-[11px] uppercase font-bold text-gray-500">Total Belum Cair</div>
+                                <div class="text-base sm:text-xl font-black text-purple-700 tabular-nums">{{ formatRupiah(group.total_goods_value) }}</div>
                             </div>
-                            <button
-                                type="button"
-                                @click="toggleAllDisburseForSender(group)"
-                                class="px-3 py-2 rounded-xl border border-purple-200 bg-white text-purple-800 text-xs font-bold hover:bg-purple-50 transition"
-                            >
-                                Pilih Semua
-                            </button>
-                            <button
-                                type="button"
-                                @click="openDisburseModal(group)"
-                                class="px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold shadow-sm transition"
-                            >
-                                Cairkan ke Pengirim ({{ (selectedDisburseIdsBySender[group.sender_id] || []).length || group.shipments.length }} Resi)
-                            </button>
+                            <div class="grid grid-cols-3 sm:flex items-center gap-2">
+                                <button
+                                    type="button"
+                                    @click="toggleAllDisburseForSender(group)"
+                                    class="col-span-1 px-2.5 py-2.5 sm:px-3 sm:py-2 rounded-xl border border-purple-200 bg-white text-purple-800 text-xs font-bold hover:bg-purple-50 transition text-center"
+                                >
+                                    {{ selectedDisburseSummary(group).allSelected ? 'Batal' : 'Pilih Semua' }}
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="openDisburseModal(group)"
+                                    class="col-span-2 px-3 sm:px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold shadow-sm transition text-center"
+                                >
+                                    Cairkan ({{ selectedDisburseSummary(group).count }} · {{ formatRupiah(selectedDisburseSummary(group).total) }})
+                                </button>
+                            </div>
                         </div>
                     </div>
 
@@ -927,29 +1261,34 @@ watch(activeTab, () => {
                         <label
                             v-for="s in group.shipments"
                             :key="s.id"
-                            class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 sm:px-5 py-3 hover:bg-gray-50 cursor-pointer"
+                            class="flex items-start sm:items-center justify-between gap-2.5 px-3.5 sm:px-5 py-3 hover:bg-gray-50 cursor-pointer"
                         >
-                            <div class="flex items-start sm:items-center gap-3">
+                            <div class="flex items-start sm:items-center gap-2.5 min-w-0 flex-1">
                                 <input
                                     type="checkbox"
                                     :checked="(selectedDisburseIdsBySender[group.sender_id] || []).includes(s.id)"
                                     @change="toggleDisburseShipment(group.sender_id, s.id)"
-                                    class="w-4 h-4 mt-1 sm:mt-0 rounded text-purple-600 focus:ring-purple-600"
+                                    class="w-4 h-4 mt-0.5 sm:mt-0 rounded text-purple-600 focus:ring-purple-600 shrink-0"
                                 />
-                                <div>
-                                    <div class="flex flex-wrap items-center gap-2">
-                                        <span class="font-mono font-bold text-sm text-gray-900">{{ s.tracking_number }}</span>
-                                        <span class="px-2 py-0.5 rounded text-[10px] font-bold border" :class="codStatusMeta(s.payment_status).cls">
-                                            {{ codStatusMeta(s.payment_status).label }}
+                                <div class="min-w-0 flex-1">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <span class="font-mono font-bold text-xs sm:text-sm text-gray-900">{{ s.tracking_number }}</span>
+                                        <span class="sm:hidden font-black text-xs text-gray-900 tabular-nums shrink-0">{{ formatRupiah(s.goods_value) }}</span>
+                                    </div>
+                                    <div class="flex flex-wrap items-center gap-1.5 mt-1">
+                                        <span class="px-1.5 py-0.5 rounded text-[10px] font-bold border" :class="codStatusMeta(s.payment_status).cls">
+                                            {{ codStatusMeta(s.payment_status).shortLabel }}
                                         </span>
-                                        <span class="px-2 py-0.5 rounded text-[10px] font-bold border" :class="freightStatusMeta(s.freight_status).cls">
-                                            Ongkir: {{ formatRupiah(s.freight_fee) }} ({{ s.freight_status === 'PAID' ? 'Lunas' : 'Belum Lunas' }})
+                                        <span class="px-1.5 py-0.5 rounded text-[10px] font-bold border" :class="freightStatusMeta(s.freight_status).cls">
+                                            Ongkir: {{ formatRupiah(s.freight_fee) }} ({{ s.freight_status === 'PAID' ? 'Lunas' : 'Belum' }})
                                         </span>
                                     </div>
-                                    <div class="text-xs text-gray-500 mt-0.5">Penerima: {{ s.recipient_name }} · Status Barang: {{ s.current_status }} · {{ s.created_at }}</div>
+                                    <div class="text-[11px] text-gray-500 mt-1 truncate">
+                                        Penerima: {{ s.recipient_name }} · {{ s.current_status }} · {{ s.created_at }}
+                                    </div>
                                 </div>
                             </div>
-                            <div class="font-black text-sm text-gray-900 text-right pl-7 sm:pl-0">
+                            <div class="hidden sm:block font-black text-sm text-gray-900 text-right tabular-nums shrink-0">
                                 {{ formatRupiah(s.goods_value) }}
                             </div>
                         </label>
@@ -960,104 +1299,180 @@ watch(activeTab, () => {
             <!-- ========================================================= -->
             <!-- TAB 4: RIWAYAT SETORAN & PENCAIRAN                        -->
             <!-- ========================================================= -->
-            <div v-if="activeTab === 'history'" class="space-y-6">
+            <div v-if="activeTab === 'history'" class="space-y-4 sm:space-y-6">
                 <!-- Riwayat Pencairan ke Pengirim -->
-                <div class="bg-white rounded-2xl border border-gray-200 shadow-sm p-5 space-y-4">
-                    <h2 class="text-lg font-black text-gray-900">Riwayat Penerusan Dana ke Pengirim</h2>
-                    <div v-if="!disbursements || disbursements.length === 0" class="p-6 text-center bg-gray-50 rounded-xl text-sm text-gray-500">
+                <div class="bg-white rounded-xl sm:rounded-2xl border border-gray-200 shadow-sm p-3.5 sm:p-5 space-y-3 sm:space-y-4">
+                    <h2 class="text-base sm:text-lg font-black text-gray-900">Riwayat Penerusan Dana ke Pengirim</h2>
+                    <div v-if="!disbursements || disbursements.length === 0" class="p-5 text-center bg-gray-50 rounded-xl text-xs sm:text-sm text-gray-500">
                         Belum ada riwayat pencairan ke pengirim.
                     </div>
-                    <div v-else class="overflow-x-auto">
-                        <table class="w-full text-left border-collapse text-sm">
-                            <thead>
-                                <tr class="bg-gray-50 border-b border-gray-200 text-[11px] uppercase tracking-wider text-gray-500 font-bold">
-                                    <th class="p-3">Referensi &amp; Tanggal</th>
-                                    <th class="p-3">Pengirim</th>
-                                    <th class="p-3">Resi</th>
-                                    <th class="p-3 text-right">Tagihan</th>
-                                    <th class="p-3 text-right">Potong Ongkir / Lain</th>
-                                    <th class="p-3 text-right">Netto Diteruskan</th>
-                                    <th class="p-3 text-right">Bukti &amp; Aksi</th>
-                                </tr>
-                            </thead>
-                            <tbody class="divide-y divide-gray-100">
-                                <tr v-for="d in disbursements" :key="d.id" class="hover:bg-gray-50">
-                                    <td class="p-3 align-top">
-                                        <div class="font-mono font-bold text-gray-900">{{ d.reference_number }}</div>
-                                        <div class="text-xs text-gray-500">{{ d.disbursed_at }}</div>
-                                        <span v-if="d.is_advance" class="inline-block mt-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">Talangan</span>
-                                    </td>
-                                    <td class="p-3 align-top">
-                                        <div class="font-bold text-gray-800">{{ d.sender_name }}</div>
-                                        <div class="text-xs text-gray-500">{{ d.method === 'CASH' ? 'Tunai' : 'Transfer Bank' }} · Oleh {{ d.disburser_name || '-' }}</div>
-                                    </td>
-                                    <td class="p-3 align-top">
-                                        <div class="text-xs font-mono text-gray-700">{{ d.tracking_numbers.join(', ') }}</div>
-                                        <div class="text-[11px] text-gray-400">{{ d.items_count }} resi</div>
-                                    </td>
-                                    <td class="p-3 align-top text-right font-semibold">{{ formatRupiah(d.total_goods_value) }}</td>
-                                    <td class="p-3 align-top text-right text-xs text-red-600">
-                                        -{{ formatRupiah(d.freight_deduction + d.other_adjustment) }}
-                                    </td>
-                                    <td class="p-3 align-top text-right font-black text-emerald-700">{{ formatRupiah(d.net_amount) }}</td>
-                                    <td class="p-3 align-top text-right space-x-1.5 whitespace-nowrap">
-                                        <button v-if="d.proof_url" @click="previewImageUrl = d.proof_url" class="px-2.5 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-xs font-bold text-gray-700">
-                                            Bukti
-                                        </button>
-                                        <a :href="d.print_url" target="_blank" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-gray-900 hover:bg-gray-800 text-white text-xs font-bold">
-                                            <i class="ri-printer-line"></i> Cetak
-                                        </a>
-                                        <a v-if="d.wa_url" :href="d.wa_url" target="_blank" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-green-600 hover:bg-green-700 text-white text-xs font-bold">
-                                            <i class="ri-whatsapp-line"></i> WA
-                                        </a>
-                                    </td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
+                    <template v-else>
+                        <!-- Mobile Cards (< md) -->
+                        <div class="md:hidden space-y-2.5">
+                            <div v-for="d in disbursements" :key="`mob-d-${d.id}`" class="border border-gray-200 rounded-xl p-3 space-y-2">
+                                <div class="flex items-start justify-between gap-2">
+                                    <div class="min-w-0">
+                                        <div class="flex items-center gap-1.5 flex-wrap">
+                                            <span class="font-mono font-bold text-xs text-gray-900">{{ d.reference_number }}</span>
+                                            <span v-if="d.is_advance" class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">Talangan</span>
+                                        </div>
+                                        <div class="text-xs font-bold text-gray-800 mt-0.5 truncate">{{ d.sender_name }}</div>
+                                        <div class="text-[11px] text-gray-500">{{ d.disbursed_at }} · {{ d.method === 'CASH' ? 'Tunai' : 'Transfer' }}</div>
+                                    </div>
+                                    <div class="text-right shrink-0">
+                                        <div class="text-[10px] text-gray-400 uppercase font-bold">Netto</div>
+                                        <div class="font-black text-sm text-emerald-700 tabular-nums">{{ formatRupiah(d.net_amount) }}</div>
+                                    </div>
+                                </div>
+
+                                <div class="bg-gray-50 rounded-lg p-2 text-[11px] space-y-1">
+                                    <div class="font-mono text-gray-700 break-all">{{ d.tracking_numbers.join(', ') }} ({{ d.items_count }} resi)</div>
+                                    <div class="flex items-center justify-between text-gray-600 pt-0.5 border-t border-gray-200/70">
+                                        <span>Tagihan: <strong>{{ formatRupiah(d.total_goods_value) }}</strong></span>
+                                        <span class="text-red-600">Potong: -{{ formatRupiah(d.freight_deduction + d.other_adjustment) }}</span>
+                                    </div>
+                                </div>
+
+                                <div class="flex items-center gap-1.5">
+                                    <button v-if="d.proof_url" @click="previewImageUrl = d.proof_url" class="flex-1 py-2 rounded-lg bg-gray-100 hover:bg-gray-200 text-xs font-bold text-gray-700 text-center">
+                                        Bukti
+                                    </button>
+                                    <a :href="d.print_url" target="_blank" class="flex-1 inline-flex items-center justify-center gap-1 py-2 rounded-lg bg-gray-900 hover:bg-gray-800 text-white text-xs font-bold">
+                                        <i class="ri-printer-line"></i> Cetak
+                                    </a>
+                                    <a v-if="d.wa_url" :href="d.wa_url" target="_blank" class="flex-1 inline-flex items-center justify-center gap-1 py-2 rounded-lg bg-green-600 hover:bg-green-700 text-white text-xs font-bold">
+                                        <i class="ri-whatsapp-line"></i> WA
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Desktop Table (md+) -->
+                        <div class="hidden md:block overflow-x-auto">
+                            <table class="w-full text-left border-collapse text-sm">
+                                <thead>
+                                    <tr class="bg-gray-50 border-b border-gray-200 text-[11px] uppercase tracking-wider text-gray-500 font-bold">
+                                        <th class="p-3">Referensi &amp; Tanggal</th>
+                                        <th class="p-3">Pengirim</th>
+                                        <th class="p-3">Resi</th>
+                                        <th class="p-3 text-right">Tagihan</th>
+                                        <th class="p-3 text-right">Potong Ongkir / Lain</th>
+                                        <th class="p-3 text-right">Netto Diteruskan</th>
+                                        <th class="p-3 text-right">Bukti &amp; Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-gray-100">
+                                    <tr v-for="d in disbursements" :key="d.id" class="hover:bg-gray-50">
+                                        <td class="p-3 align-top">
+                                            <div class="font-mono font-bold text-gray-900">{{ d.reference_number }}</div>
+                                            <div class="text-xs text-gray-500">{{ d.disbursed_at }}</div>
+                                            <span v-if="d.is_advance" class="inline-block mt-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">Talangan</span>
+                                        </td>
+                                        <td class="p-3 align-top">
+                                            <div class="font-bold text-gray-800">{{ d.sender_name }}</div>
+                                            <div class="text-xs text-gray-500">{{ d.method === 'CASH' ? 'Tunai' : 'Transfer Bank' }} · Oleh {{ d.disburser_name || '-' }}</div>
+                                        </td>
+                                        <td class="p-3 align-top">
+                                            <div class="text-xs font-mono text-gray-700">{{ d.tracking_numbers.join(', ') }}</div>
+                                            <div class="text-[11px] text-gray-400">{{ d.items_count }} resi</div>
+                                        </td>
+                                        <td class="p-3 align-top text-right font-semibold">{{ formatRupiah(d.total_goods_value) }}</td>
+                                        <td class="p-3 align-top text-right text-xs text-red-600">
+                                            -{{ formatRupiah(d.freight_deduction + d.other_adjustment) }}
+                                        </td>
+                                        <td class="p-3 align-top text-right font-black text-emerald-700">{{ formatRupiah(d.net_amount) }}</td>
+                                        <td class="p-3 align-top text-right space-x-1.5 whitespace-nowrap">
+                                            <button v-if="d.proof_url" @click="previewImageUrl = d.proof_url" class="px-2.5 py-1.5 rounded-lg bg-gray-100 hover:bg-gray-200 text-xs font-bold text-gray-700">
+                                                Bukti
+                                            </button>
+                                            <a :href="d.print_url" target="_blank" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-gray-900 hover:bg-gray-800 text-white text-xs font-bold">
+                                                <i class="ri-printer-line"></i> Cetak
+                                            </a>
+                                            <a v-if="d.wa_url" :href="d.wa_url" target="_blank" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-green-600 hover:bg-green-700 text-white text-xs font-bold">
+                                                <i class="ri-whatsapp-line"></i> WA
+                                            </a>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </template>
                 </div>
 
                 <!-- Riwayat Verifikasi Uang Masuk -->
-                <div class="bg-white rounded-2xl border border-gray-200 shadow-sm p-5 space-y-4">
-                    <h2 class="text-lg font-black text-gray-900">Riwayat Verifikasi Uang Masuk (COD &amp; Ongkir)</h2>
-                    <div v-if="!settlements || settlements.length === 0" class="p-6 text-center bg-gray-50 rounded-xl text-sm text-gray-500">
+                <div class="bg-white rounded-xl sm:rounded-2xl border border-gray-200 shadow-sm p-3.5 sm:p-5 space-y-3 sm:space-y-4">
+                    <h2 class="text-base sm:text-lg font-black text-gray-900">Riwayat Verifikasi Uang Masuk (COD &amp; Ongkir)</h2>
+                    <div v-if="!settlements || settlements.length === 0" class="p-5 text-center bg-gray-50 rounded-xl text-xs sm:text-sm text-gray-500">
                         Belum ada riwayat verifikasi uang masuk.
                     </div>
-                    <div v-else class="overflow-x-auto">
-                        <table class="w-full text-left border-collapse text-sm">
-                            <thead>
-                                <tr class="bg-gray-50 border-b border-gray-200 text-[11px] uppercase tracking-wider text-gray-500 font-bold">
-                                    <th class="p-3">Tanggal</th>
-                                    <th class="p-3">Resi &amp; Pengirim</th>
-                                    <th class="p-3">Jenis</th>
-                                    <th class="p-3">Metode</th>
-                                    <th class="p-3 text-right">Nominal</th>
-                                    <th class="p-3">Verifikator &amp; Catatan</th>
-                                </tr>
-                            </thead>
-                            <tbody class="divide-y divide-gray-100">
-                                <tr v-for="st in settlements" :key="st.id" class="hover:bg-gray-50">
-                                    <td class="p-3 text-xs text-gray-600">{{ st.settled_at }}</td>
-                                    <td class="p-3">
-                                        <div class="font-mono font-bold text-gray-900">{{ st.tracking_number }}</div>
-                                        <div class="text-xs text-gray-500">{{ st.sender_name || '-' }}</div>
-                                    </td>
-                                    <td class="p-3">
-                                        <span class="px-2 py-0.5 rounded text-xs font-bold" :class="st.settlement_scope === 'COD' ? 'bg-emerald-100 text-emerald-800' : 'bg-orange-100 text-orange-800'">
-                                            {{ st.settlement_scope === 'COD' ? 'Tagihan COD' : 'Ongkos Kirim' }}
-                                        </span>
-                                    </td>
-                                    <td class="p-3 text-xs font-semibold text-gray-700">{{ st.method }}</td>
-                                    <td class="p-3 text-right font-black text-gray-900">{{ formatRupiah(st.amount) }}</td>
-                                    <td class="p-3 text-xs text-gray-600">
-                                        <div>{{ st.verifier_name || '-' }}</div>
-                                        <div v-if="st.notes" class="italic text-gray-400">"{{ st.notes }}"</div>
-                                        <button v-if="st.proof_url" @click="previewImageUrl = st.proof_url" class="text-sky-700 font-bold hover:underline mt-0.5">Lihat Bukti</button>
-                                    </td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
+                    <template v-else>
+                        <!-- Mobile Cards (< md) -->
+                        <div class="md:hidden space-y-2.5">
+                            <div v-for="st in settlements" :key="`mob-st-${st.id}`" class="border border-gray-200 rounded-xl p-3 space-y-1.5">
+                                <div class="flex items-start justify-between gap-2">
+                                    <div class="min-w-0">
+                                        <div class="flex items-center gap-1.5 flex-wrap">
+                                            <span class="font-mono font-bold text-xs text-gray-900">{{ st.tracking_number }}</span>
+                                            <span class="px-1.5 py-0.5 rounded text-[10px] font-bold" :class="st.settlement_scope === 'COD' ? 'bg-emerald-100 text-emerald-800' : 'bg-orange-100 text-orange-800'">
+                                                {{ st.settlement_scope === 'COD' ? 'Tagihan COD' : 'Ongkos Kirim' }}
+                                            </span>
+                                        </div>
+                                        <div class="text-xs font-semibold text-gray-700 truncate mt-0.5">{{ st.sender_name || '-' }}</div>
+                                    </div>
+                                    <div class="font-black text-sm text-gray-900 tabular-nums shrink-0">{{ formatRupiah(st.amount) }}</div>
+                                </div>
+
+                                <div class="flex items-center justify-between text-[11px] text-gray-500 pt-1 border-t border-gray-100">
+                                    <span class="truncate">{{ st.settled_at }} · {{ st.method }}</span>
+                                    <span class="shrink-0 font-medium text-gray-700">{{ st.verifier_name || '-' }}</span>
+                                </div>
+
+                                <div v-if="st.notes || st.proof_url" class="flex items-center justify-between gap-2 pt-0.5">
+                                    <span v-if="st.notes" class="text-[11px] italic text-gray-400 truncate">"{{ st.notes }}"</span>
+                                    <button v-if="st.proof_url" @click="previewImageUrl = st.proof_url" class="text-xs text-sky-700 font-bold hover:underline shrink-0 ml-auto">
+                                        Lihat Bukti
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Desktop Table (md+) -->
+                        <div class="hidden md:block overflow-x-auto">
+                            <table class="w-full text-left border-collapse text-sm">
+                                <thead>
+                                    <tr class="bg-gray-50 border-b border-gray-200 text-[11px] uppercase tracking-wider text-gray-500 font-bold">
+                                        <th class="p-3">Tanggal</th>
+                                        <th class="p-3">Resi &amp; Pengirim</th>
+                                        <th class="p-3">Jenis</th>
+                                        <th class="p-3">Metode</th>
+                                        <th class="p-3 text-right">Nominal</th>
+                                        <th class="p-3">Verifikator &amp; Catatan</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-gray-100">
+                                    <tr v-for="st in settlements" :key="st.id" class="hover:bg-gray-50">
+                                        <td class="p-3 text-xs text-gray-600">{{ st.settled_at }}</td>
+                                        <td class="p-3">
+                                            <div class="font-mono font-bold text-gray-900">{{ st.tracking_number }}</div>
+                                            <div class="text-xs text-gray-500">{{ st.sender_name || '-' }}</div>
+                                        </td>
+                                        <td class="p-3">
+                                            <span class="px-2 py-0.5 rounded text-xs font-bold" :class="st.settlement_scope === 'COD' ? 'bg-emerald-100 text-emerald-800' : 'bg-orange-100 text-orange-800'">
+                                                {{ st.settlement_scope === 'COD' ? 'Tagihan COD' : 'Ongkos Kirim' }}
+                                            </span>
+                                        </td>
+                                        <td class="p-3 text-xs font-semibold text-gray-700">{{ st.method }}</td>
+                                        <td class="p-3 text-right font-black text-gray-900">{{ formatRupiah(st.amount) }}</td>
+                                        <td class="p-3 text-xs text-gray-600">
+                                            <div>{{ st.verifier_name || '-' }}</div>
+                                            <div v-if="st.notes" class="italic text-gray-400">"{{ st.notes }}"</div>
+                                            <button v-if="st.proof_url" @click="previewImageUrl = st.proof_url" class="text-sky-700 font-bold hover:underline mt-0.5">Lihat Bukti</button>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </template>
                 </div>
             </div>
         </div>
@@ -1066,19 +1481,19 @@ watch(activeTab, () => {
         <!-- MODAL VERIFIKASI UANG MASUK (COD / ONGKIR)                -->
         <!-- ========================================================= -->
         <Teleport to="body">
-            <div v-if="verifyModal.open" class="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-                <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
-                    <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between bg-gray-50">
-                        <div>
-                            <h3 class="font-black text-gray-900">{{ verifyModal.title }}</h3>
+            <div v-if="verifyModal.open" class="fixed inset-0 z-[80] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/50 backdrop-blur-sm">
+                <div class="bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl w-full max-w-md max-h-[92vh] flex flex-col overflow-hidden">
+                    <div class="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-gray-100 flex items-center justify-between bg-gray-50 shrink-0">
+                        <div class="min-w-0 pr-2">
+                            <h3 class="font-black text-sm sm:text-base text-gray-900 truncate">{{ verifyModal.title }}</h3>
                             <p class="text-xs text-gray-500">{{ verifyModal.subtitle }} · Total {{ formatRupiah(verifyModal.totalAmount) }}</p>
                         </div>
-                        <button @click="verifyModal.open = false" class="w-8 h-8 rounded-full bg-gray-200/70 text-gray-600 flex items-center justify-center hover:bg-gray-200">
+                        <button @click="verifyModal.open = false" class="w-8 h-8 rounded-full bg-gray-200/70 text-gray-600 flex items-center justify-center hover:bg-gray-200 shrink-0">
                             <i class="ri-close-line text-lg"></i>
                         </button>
                     </div>
 
-                    <form @submit.prevent="submitVerification" class="p-5 space-y-4">
+                    <form @submit.prevent="submitVerification" class="p-4 sm:p-5 space-y-3.5 sm:space-y-4 overflow-y-auto">
                         <div>
                             <label class="block text-xs font-bold uppercase text-gray-500 mb-1.5">Metode Penerimaan Dana</label>
                             <select v-model="verifyForm.method" class="w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-sm font-semibold">
@@ -1098,10 +1513,10 @@ watch(activeTab, () => {
                             <textarea v-model="verifyForm.notes" rows="2" placeholder="Misal: Sudah cek mutasi BCA tgl 20/12" class="w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2 text-sm"></textarea>
                         </div>
 
-                        <div class="flex justify-end gap-2 pt-2">
-                            <button type="button" @click="verifyModal.open = false" class="px-4 py-2 rounded-xl border border-gray-200 text-gray-600 font-bold text-sm">Batal</button>
-                            <button type="submit" :disabled="verifyForm.processing" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm disabled:opacity-50">
-                                {{ verifyForm.processing ? 'Menyimpan...' : 'Konfirmasi Clear / Lunas' }}
+                        <div class="grid grid-cols-2 sm:flex sm:justify-end gap-2 pt-2 pb-2 sm:pb-0">
+                            <button type="button" @click="verifyModal.open = false" class="px-4 py-2.5 sm:py-2 rounded-xl border border-gray-200 text-gray-600 font-bold text-sm">Batal</button>
+                            <button type="submit" :disabled="verifyForm.processing" class="px-4 sm:px-5 py-2.5 sm:py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm disabled:opacity-50">
+                                {{ verifyForm.processing ? 'Menyimpan...' : 'Konfirmasi Clear' }}
                             </button>
                         </div>
                     </form>
@@ -1113,26 +1528,26 @@ watch(activeTab, () => {
         <!-- MODAL TERUSKAN DANA KE PENGIRIM (DISBURSEMENT)            -->
         <!-- ========================================================= -->
         <Teleport to="body">
-            <div v-if="activeSenderDisburse" class="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-                <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden">
-                    <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between bg-purple-50">
-                        <div>
-                            <h3 class="font-black text-gray-900">Teruskan Tagihan ke {{ activeSenderDisburse.business_name }}</h3>
+            <div v-if="activeSenderDisburse" class="fixed inset-0 z-[80] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/50 backdrop-blur-sm">
+                <div class="bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden">
+                    <div class="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-gray-100 flex items-center justify-between bg-purple-50 shrink-0">
+                        <div class="min-w-0 pr-2">
+                            <h3 class="font-black text-sm sm:text-base text-gray-900 truncate">Teruskan Tagihan ke {{ activeSenderDisburse.business_name }}</h3>
                             <p class="text-xs text-purple-800">{{ disburseForm.shipment_ids.length }} resi terpilih</p>
                         </div>
-                        <button @click="activeSenderDisburse = null" class="w-8 h-8 rounded-full bg-white text-gray-600 flex items-center justify-center hover:bg-gray-100">
+                        <button @click="activeSenderDisburse = null" class="w-8 h-8 rounded-full bg-white text-gray-600 flex items-center justify-center hover:bg-gray-100 shrink-0">
                             <i class="ri-close-line text-lg"></i>
                         </button>
                     </div>
 
-                    <form @submit.prevent="submitDisbursement" class="p-5 space-y-4 overflow-y-auto">
+                    <form @submit.prevent="submitDisbursement" class="p-4 sm:p-5 space-y-3.5 sm:space-y-4 overflow-y-auto">
                         <div v-if="activeSenderDisburse.bank_account_number" class="p-3 rounded-xl bg-gray-50 border border-gray-200 text-xs">
                             <span class="font-bold text-gray-500 uppercase block text-[10px]">Rekening Tujuan Pengirim</span>
                             <span class="font-black text-gray-900 text-sm">{{ activeSenderDisburse.bank_name }} · {{ activeSenderDisburse.bank_account_number }}</span>
                             <span class="block text-gray-600">a.n. {{ activeSenderDisburse.bank_account_name }}</span>
                         </div>
 
-                        <div v-if="disbursePreview?.unclearedCount > 0" class="p-3.5 rounded-xl bg-amber-50 border border-amber-300 space-y-2">
+                        <div v-if="disbursePreview?.unclearedCount > 0" class="p-3 sm:p-3.5 rounded-xl bg-amber-50 border border-amber-300 space-y-2">
                             <div class="flex items-start gap-2 text-amber-900 text-xs font-bold">
                                 <i class="ri-error-warning-fill text-lg text-amber-600 shrink-0"></i>
                                 <span>Perhatian: Ada {{ disbursePreview.unclearedCount }} resi yang uang COD-nya belum Clear masuk ke Bos/Keuangan!</span>
@@ -1144,39 +1559,39 @@ watch(activeTab, () => {
                             <p v-if="disburseForm.errors.allow_advance" class="text-xs text-red-600 font-bold">{{ disburseForm.errors.allow_advance }}</p>
                         </div>
 
-                        <div class="p-4 rounded-xl bg-purple-50/70 border border-purple-200 space-y-2.5 text-sm">
+                        <div class="p-3.5 sm:p-4 rounded-xl bg-purple-50/70 border border-purple-200 space-y-2.5 text-sm">
                             <div class="flex justify-between">
-                                <span class="text-gray-600">Total Tagihan Pengirim</span>
-                                <span class="font-bold text-gray-900">{{ formatRupiah(disbursePreview?.totalGoods) }}</span>
+                                <span class="text-gray-600 text-xs sm:text-sm">Total Tagihan Pengirim</span>
+                                <span class="font-bold text-gray-900 tabular-nums">{{ formatRupiah(disbursePreview?.totalGoods) }}</span>
                             </div>
                             <label class="flex items-center justify-between gap-2 cursor-pointer">
                                 <span class="flex items-center gap-2 text-gray-700 text-xs font-semibold">
                                     <input type="checkbox" v-model="disburseForm.deduct_unpaid_freight" class="rounded text-purple-600 focus:ring-purple-600" />
-                                    <span>Potong Ongkir yang Belum Lunas</span>
+                                    <span>Potong Ongkir Belum Lunas</span>
                                 </span>
-                                <span class="font-bold text-red-600">- {{ formatRupiah(disbursePreview?.unpaidFreight) }}</span>
+                                <span class="font-bold text-red-600 text-xs sm:text-sm tabular-nums">- {{ formatRupiah(disbursePreview?.unpaidFreight) }}</span>
                             </label>
                             <div class="flex items-center justify-between gap-3">
-                                <span class="text-xs text-gray-600 font-semibold">Potongan / Biaya Lain (Rp)</span>
-                                <input type="number" min="0" v-model="disburseForm.other_adjustment" class="w-36 text-right rounded-lg border border-gray-200 bg-white px-2.5 py-1 text-sm font-bold" />
+                                <span class="text-xs text-gray-600 font-semibold">Potongan Lain (Rp)</span>
+                                <input type="number" min="0" v-model="disburseForm.other_adjustment" class="w-32 sm:w-36 text-right rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-sm font-bold" />
                             </div>
                             <div class="border-t border-purple-200 pt-2 flex justify-between items-center">
                                 <span class="font-black text-gray-900">Netto Diteruskan</span>
-                                <span class="text-xl font-black text-purple-700">{{ formatRupiah(disbursePreview?.net) }}</span>
+                                <span class="text-lg sm:text-xl font-black text-purple-700 tabular-nums">{{ formatRupiah(disbursePreview?.net) }}</span>
                             </div>
                         </div>
 
-                        <div class="grid grid-cols-2 gap-3">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
                                 <label class="block text-xs font-bold uppercase text-gray-500 mb-1">Metode Pencairan</label>
-                                <select v-model="disburseForm.method" class="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2 text-sm font-semibold">
+                                <select v-model="disburseForm.method" class="w-full rounded-xl border border-gray-200 bg-gray-50 px-3 py-2.5 text-sm font-semibold">
                                     <option value="TRANSFER">Transfer Bank</option>
                                     <option value="CASH">Tunai / Cash</option>
                                 </select>
                             </div>
                             <div>
                                 <label class="block text-xs font-bold uppercase text-gray-500 mb-1">Bukti Transfer (Opsional)</label>
-                                <input type="file" accept="image/*" @change="e => disburseForm.proof = e.target.files[0]" class="w-full text-xs border border-gray-200 rounded-xl p-1.5 bg-gray-50" />
+                                <input type="file" accept="image/*" @change="e => disburseForm.proof = e.target.files[0]" class="w-full text-xs border border-gray-200 rounded-xl p-2 bg-gray-50" />
                             </div>
                         </div>
 
@@ -1187,9 +1602,9 @@ watch(activeTab, () => {
 
                         <p v-if="disburseForm.errors.shipment_ids" class="text-xs text-red-600 font-bold">{{ disburseForm.errors.shipment_ids }}</p>
 
-                        <div class="flex justify-end gap-2 pt-2">
-                            <button type="button" @click="activeSenderDisburse = null" class="px-4 py-2 rounded-xl border border-gray-200 text-gray-600 font-bold text-sm">Batal</button>
-                            <button type="submit" :disabled="disburseForm.processing" class="px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-sm disabled:opacity-50">
+                        <div class="grid grid-cols-2 sm:flex sm:justify-end gap-2 pt-2 pb-2 sm:pb-0">
+                            <button type="button" @click="activeSenderDisburse = null" class="px-4 py-2.5 sm:py-2 rounded-xl border border-gray-200 text-gray-600 font-bold text-sm">Batal</button>
+                            <button type="submit" :disabled="disburseForm.processing" class="px-4 sm:px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-sm disabled:opacity-50">
                                 {{ disburseForm.processing ? 'Memproses...' : 'Simpan Pencairan' }}
                             </button>
                         </div>
@@ -1202,9 +1617,9 @@ watch(activeTab, () => {
         <!-- MODAL EDIT REKENING PENGIRIM                              -->
         <!-- ========================================================= -->
         <Teleport to="body">
-            <div v-if="bankModalOpen" class="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-                <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
-                    <div class="px-5 py-4 border-b border-gray-100 flex items-center justify-between bg-gray-50">
+            <div v-if="bankModalOpen" class="fixed inset-0 z-[80] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/50 backdrop-blur-sm">
+                <div class="bg-white rounded-t-3xl sm:rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
+                    <div class="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-gray-100 flex items-center justify-between bg-gray-50">
                         <div>
                             <h3 class="font-black text-gray-900">Rekening Pengirim</h3>
                             <p class="text-xs text-gray-500">{{ editingSenderName }}</p>
@@ -1213,7 +1628,7 @@ watch(activeTab, () => {
                             <i class="ri-close-line text-lg"></i>
                         </button>
                     </div>
-                    <form @submit.prevent="saveSenderBank" class="p-5 space-y-3">
+                    <form @submit.prevent="saveSenderBank" class="p-4 sm:p-5 space-y-3">
                         <div>
                             <label class="block text-xs font-bold text-gray-600 mb-1">Nama Bank</label>
                             <input type="text" v-model="bankForm.bank_name" placeholder="BCA / BRI / Mandiri" class="w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-sm" />
@@ -1226,9 +1641,9 @@ watch(activeTab, () => {
                             <label class="block text-xs font-bold text-gray-600 mb-1">Atas Nama</label>
                             <input type="text" v-model="bankForm.bank_account_name" placeholder="Nama pemilik rekening" class="w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2.5 text-sm" />
                         </div>
-                        <div class="flex justify-end gap-2 pt-2">
-                            <button type="button" @click="bankModalOpen = false" class="px-4 py-2 rounded-xl border border-gray-200 text-gray-600 font-bold text-sm">Batal</button>
-                            <button type="submit" :disabled="bankForm.processing" class="px-4 py-2 rounded-xl bg-primary text-white font-bold text-sm">Simpan Rekening</button>
+                        <div class="grid grid-cols-2 sm:flex sm:justify-end gap-2 pt-2 pb-2 sm:pb-0">
+                            <button type="button" @click="bankModalOpen = false" class="px-4 py-2.5 sm:py-2 rounded-xl border border-gray-200 text-gray-600 font-bold text-sm">Batal</button>
+                            <button type="submit" :disabled="bankForm.processing" class="px-4 py-2.5 sm:py-2 rounded-xl bg-primary text-white font-bold text-sm">Simpan Rekening</button>
                         </div>
                     </form>
                 </div>
@@ -1241,12 +1656,22 @@ watch(activeTab, () => {
         <Teleport to="body">
             <div v-if="previewImageUrl" @click="previewImageUrl = null" class="fixed inset-0 z-[90] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
                 <div class="relative max-w-2xl w-full" @click.stop>
-                    <button @click="previewImageUrl = null" class="absolute -top-10 right-0 text-white bg-white/20 hover:bg-white/30 w-8 h-8 rounded-full flex items-center justify-center">
+                    <button @click="previewImageUrl = null" class="absolute top-2 right-2 z-10 text-white bg-black/60 hover:bg-black/80 w-9 h-9 rounded-full flex items-center justify-center shadow-lg">
                         <i class="ri-close-line text-xl"></i>
                     </button>
-                    <img :src="previewImageUrl" class="w-full max-h-[80vh] object-contain rounded-xl shadow-2xl bg-white" />
+                    <img :src="previewImageUrl" class="w-full max-h-[82vh] object-contain rounded-xl shadow-2xl bg-white" />
                 </div>
             </div>
         </Teleport>
     </AdminLayout>
 </template>
+
+<style scoped>
+.no-scrollbar::-webkit-scrollbar {
+    display: none;
+}
+.no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+}
+</style>
