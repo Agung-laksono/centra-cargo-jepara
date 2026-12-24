@@ -2,10 +2,10 @@
     <Transition name="drawer">
         <div 
             v-if="show" 
-            class="fixed inset-x-0 bottom-0 top-0 z-[100] lg:sticky lg:top-[88px] lg:z-0 lg:w-72 xl:w-80 shrink-0 flex flex-col justify-end items-center lg:items-start lg:justify-start bg-gray-900/50 lg:bg-transparent backdrop-blur-sm lg:backdrop-blur-none drawer-wrapper overflow-hidden lg:overflow-visible" 
+            class="fixed inset-x-0 bottom-0 top-0 z-[100] lg:sticky lg:top-16 xl:top-20 lg:z-0 lg:w-72 xl:w-80 shrink-0 flex flex-col justify-end items-center lg:items-start lg:justify-start bg-gray-900/50 lg:bg-transparent backdrop-blur-sm lg:backdrop-blur-none drawer-wrapper overflow-hidden lg:overflow-visible" 
             @click.self="close"
         >
-            <div class="drawer-content mt-auto lg:mt-0 bg-white w-full sm:w-[450px] lg:w-full max-h-[85vh] lg:max-h-[calc(100vh-100px)] rounded-t-3xl lg:rounded-2xl shadow-2xl lg:shadow-sm border-0 lg:border lg:border-gray-100 flex flex-col transform overflow-hidden">
+            <div class="drawer-content mt-auto lg:mt-0 bg-white w-full sm:w-[450px] lg:w-full max-h-[85vh] lg:max-h-[calc(100vh-80px)] xl:max-h-[calc(100vh-96px)] rounded-t-3xl lg:rounded-2xl shadow-2xl lg:shadow-sm border-0 lg:border lg:border-gray-100 flex flex-col transform overflow-hidden">
                 
                 <!-- Drag handle for mobile -->
                 <div v-if="!hideDragHandle" class="w-full flex justify-center pt-3 pb-1 lg:hidden bg-white shrink-0">

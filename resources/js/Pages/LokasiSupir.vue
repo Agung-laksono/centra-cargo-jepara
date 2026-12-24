@@ -259,7 +259,7 @@ onUnmounted(() => {
                 
                 <button
                     @click="toggleSatellite"
-                    class="flex items-center gap-1.5 px-2 md:px-3 py-1.5 rounded-lg text-[10px] md:text-xs font-bold transition-all border shadow-sm active:scale-95"
+                    class="flex items-center gap-1.5 px-2 xl:px-3 py-1 xl:py-1.5 rounded-lg text-[10px] md:text-xs font-bold transition-all border shadow-sm active:scale-95"
                     :class="isSatelliteView ? 'bg-blue-50 text-blue-600 border-blue-200' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'"
                 >
                     <i :class="isSatelliteView ? 'ri-earth-fill' : 'ri-satellite-fill'" class="text-sm"></i>
@@ -268,7 +268,7 @@ onUnmounted(() => {
 
                 <button
                     @click="toggleMapFullscreen"
-                    class="flex items-center gap-1.5 px-2 md:px-3 py-1.5 rounded-lg text-[10px] md:text-xs font-bold bg-white text-gray-600 border border-gray-200 hover:bg-gray-50 transition-all shadow-sm active:scale-95"
+                    class="flex items-center gap-1.5 px-2 xl:px-3 py-1 xl:py-1.5 rounded-lg text-[10px] md:text-xs font-bold bg-white text-gray-600 border border-gray-200 hover:bg-gray-50 transition-all shadow-sm active:scale-95"
                 >
                     <i :class="isMapFullscreen ? 'ri-fullscreen-exit-line' : 'ri-fullscreen-line'" class="text-sm"></i>
                     <span class="hidden sm:inline">{{ isMapFullscreen ? 'Keluar' : 'Perbesar' }}</span>
@@ -276,7 +276,7 @@ onUnmounted(() => {
 
                 <button
                     @click="refreshLocation"
-                    class="flex items-center gap-1.5 px-2 md:px-3 py-1.5 rounded-lg text-[10px] md:text-xs font-bold bg-primary text-white border border-primary hover:bg-primary/90 transition-all shadow-sm active:scale-95 shadow-primary/20"
+                    class="flex items-center gap-1.5 px-2 xl:px-3 py-1 xl:py-1.5 rounded-lg text-[10px] md:text-xs font-bold bg-primary text-white border border-primary hover:bg-primary/90 transition-all shadow-sm active:scale-95 shadow-primary/20"
                 >
                     <i class="ri-refresh-line text-sm"></i>
                     <span class="hidden sm:inline">Refresh</span>
@@ -284,7 +284,7 @@ onUnmounted(() => {
             </div>
         </template>
 
-        <div class="absolute inset-x-0 bottom-0 top-[48px] md:top-[64px] flex pb-16 lg:pb-0 z-10">
+        <div class="absolute inset-x-0 bottom-0 top-[44px] md:top-[48px] xl:top-[56px] flex pb-16 lg:pb-0 z-10">
             <!-- Peta + Panel -->
             <div class="flex flex-1 overflow-hidden relative border-t border-gray-200">
 

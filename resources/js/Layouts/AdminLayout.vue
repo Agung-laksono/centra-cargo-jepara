@@ -617,9 +617,9 @@ const transitionProps = computed(() => {
             ]"
         >
             <!-- Header Sidebar (Logo & Tombol Collapse) -->
-            <div class="h-16 flex items-center justify-between px-4 border-b border-gray-100 overflow-hidden">
+            <div class="h-12 xl:h-14 flex items-center justify-between px-3 xl:px-4 border-b border-gray-100 overflow-hidden">
                 <div class="flex items-center min-w-0 flex-1 pr-2">
-                    <i class="ri-truck-fill text-2xl text-primary shrink-0"></i>
+                    <i class="ri-truck-fill text-xl xl:text-2xl text-primary shrink-0"></i>
                     <!-- Videotron Container -->
                     <div 
                         class="ml-2 overflow-hidden flex-1 transition-all duration-300"
@@ -632,8 +632,8 @@ const transitionProps = computed(() => {
                 </div>
                 <div class="flex items-center gap-1 shrink-0">
                     <!-- Tombol collapse (Desktop) -->
-                    <button @click="toggleCollapse" class="flex items-center justify-center w-8 h-8 shrink-0 rounded-lg bg-primary/10 text-primary hover:bg-primary hover:text-white transition shadow-sm">
-                        <i :class="isCollapsed ? 'ri-menu-unfold-line' : 'ri-menu-fold-line'" class="text-lg"></i>
+                    <button @click="toggleCollapse" class="flex items-center justify-center w-7 h-7 xl:w-8 xl:h-8 shrink-0 rounded-lg bg-primary/10 text-primary hover:bg-primary hover:text-white transition shadow-sm">
+                        <i :class="isCollapsed ? 'ri-menu-unfold-line' : 'ri-menu-fold-line'" class="text-base xl:text-lg"></i>
                     </button>
                 </div>
             </div>
@@ -977,7 +977,7 @@ const transitionProps = computed(() => {
             <div v-if="pages.indexOf(route().current()) > 0" class="lg:hidden absolute top-0 bottom-0 w-full bg-gray-100/70 z-20 overflow-hidden transform" style="left: -100%;">
                 <div v-if="globalPageCache[pages[pages.indexOf(route().current()) - 1]]" v-html="globalPageCache[pages[pages.indexOf(route().current()) - 1]]" class="flex-1 flex flex-col pointer-events-none"></div>
                 <div v-else>
-                    <div class="h-12 bg-white border-b border-gray-200 flex items-center px-4 shadow-sm">
+                    <div class="h-11 md:h-12 bg-white border-b border-gray-200 flex items-center px-3 md:px-5 shadow-sm">
                         <div class="w-6 h-6 bg-gray-200 rounded-full animate-pulse mr-3"></div>
                         <div class="w-32 h-4 bg-gray-200 rounded animate-pulse"></div>
                     </div>
@@ -992,7 +992,7 @@ const transitionProps = computed(() => {
             <div v-if="pages.indexOf(route().current()) < pages.length - 1" class="lg:hidden absolute top-0 bottom-0 w-full bg-gray-100/70 z-20 overflow-hidden transform" style="right: -100%;">
                 <div v-if="globalPageCache[pages[pages.indexOf(route().current()) + 1]]" v-html="globalPageCache[pages[pages.indexOf(route().current()) + 1]]" class="flex-1 flex flex-col pointer-events-none"></div>
                 <div v-else>
-                    <div class="h-12 bg-white border-b border-gray-200 flex items-center px-4 shadow-sm">
+                    <div class="h-11 md:h-12 bg-white border-b border-gray-200 flex items-center px-3 md:px-5 shadow-sm">
                         <div class="w-6 h-6 bg-gray-200 rounded-full animate-pulse mr-3"></div>
                         <div class="w-32 h-4 bg-gray-200 rounded animate-pulse"></div>
                     </div>
@@ -1013,42 +1013,42 @@ const transitionProps = computed(() => {
                 <div id="page-content" class="flex-1 flex flex-col w-full relative">
                     <!-- Topbar / Header -->
                     <header v-if="!hideHeader" class="bg-white border-b border-gray-200 sticky top-0 z-30 shadow-sm flex flex-col">
-                        <div class="h-12 md:h-16 flex items-center justify-between px-3 md:px-8">
+                        <div class="h-11 md:h-12 xl:h-14 flex items-center justify-between px-3 md:px-5 xl:px-8">
                     <div class="flex items-center min-w-0">
                         <!-- Judul Halaman Dinamis -->
-                        <div class="flex items-center gap-1.5 md:gap-6 min-w-0">
-                            <h2 class="hidden lg:block text-lg font-bold text-dark truncate leading-tight">{{ title }}</h2>
+                        <div class="flex items-center gap-1.5 md:gap-4 xl:gap-6 min-w-0">
+                            <h2 class="hidden lg:block text-base xl:text-lg font-bold text-dark truncate leading-tight">{{ title }}</h2>
                             <slot name="header_tabs" />
                         </div>
                     </div>
-                    <div class="flex items-center gap-2 md:gap-4 shrink-0">
+                    <div class="flex items-center gap-1.5 md:gap-2.5 xl:gap-4 shrink-0">
                         <slot name="header_actions" />
                         
                         <!-- Tombol Fullscreen (Terutama untuk PC) -->
-                        <button @click.stop="toggleFullscreen" class="hidden lg:block relative p-1 md:p-2 text-gray-500 hover:text-primary transition" title="Layar Penuh">
-                            <i :class="isFullscreen ? 'ri-fullscreen-exit-line' : 'ri-fullscreen-line'" class="text-lg md:text-xl"></i>
+                        <button @click.stop="toggleFullscreen" class="hidden lg:block relative p-1 xl:p-2 text-gray-500 hover:text-primary transition" title="Layar Penuh">
+                            <i :class="isFullscreen ? 'ri-fullscreen-exit-line' : 'ri-fullscreen-line'" class="text-lg xl:text-xl"></i>
                         </button>
 
                         <button
                             type="button"
                             @click="handleEnablePush"
                             :disabled="isRegisteringPush"
-                            class="relative p-1 md:p-2 text-gray-500 hover:text-primary transition"
+                            class="relative p-1 xl:p-2 text-gray-500 hover:text-primary transition"
                             :title="pushPermission === 'granted' ? 'Notifikasi Push Aktif' : 'Aktifkan Notifikasi Push'"
                         >
-                            <i :class="[isRegisteringPush ? 'ri-loader-4-line animate-spin' : 'ri-notification-3-line', pushPermission === 'granted' ? 'text-emerald-600' : '']" class="text-lg md:text-xl"></i>
+                            <i :class="[isRegisteringPush ? 'ri-loader-4-line animate-spin' : 'ri-notification-3-line', pushPermission === 'granted' ? 'text-emerald-600' : '']" class="text-lg xl:text-xl"></i>
                             <span
-                                class="absolute top-0.5 right-0.5 md:top-1 md:right-1 w-2 md:w-2.5 h-2 md:h-2.5 rounded-full border-2 border-white"
+                                class="absolute top-0.5 right-0.5 xl:top-1 xl:right-1 w-2 xl:w-2.5 h-2 xl:h-2.5 rounded-full border-2 border-white"
                                 :class="pushPermission === 'granted' ? 'bg-emerald-500' : 'bg-amber-500'"
                             ></span>
                         </button>
                     </div>
-                    <!-- Menutup div.h-12 yang merupakan baris utama header -->
+                    <!-- Menutup baris utama header -->
                     </div>
                 </header>
 
                     <!-- Konten Khusus Halaman (Slot) akan disuntikkan ke sini -->
-                    <div class="px-4 md:px-8 max-w-7xl mx-auto w-full mb-6 pb-4 md:pb-8" :class="noPaddingTop ? '' : 'pt-4 md:pt-8'">
+                    <div class="px-4 md:px-6 xl:px-8 max-w-7xl mx-auto w-full mb-6 pb-4 md:pb-8" :class="noPaddingTop ? '' : 'pt-3 md:pt-4 xl:pt-6'">
                         <slot />
                     </div>
                 </div>

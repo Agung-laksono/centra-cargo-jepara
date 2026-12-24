@@ -1158,16 +1158,16 @@ const testFcmConnection = async () => {
 <template>
     <AdminLayout title="Pengaturan">
         <template #header_tabs>
-            <nav class="flex bg-gray-100/80 p-0.5 md:p-1 rounded-lg md:rounded-xl border border-gray-200/50 items-center shrink-0" aria-label="Tabs">
+            <nav class="flex bg-gray-100/80 p-0.5 xl:p-1 rounded-lg xl:rounded-xl border border-gray-200/50 items-center shrink-0" aria-label="Tabs">
                 <button 
                     v-for="tab in topTabs"
                     :key="tab.id"
                     @click="currentTopTab = tab.id" 
                     type="button"
-                    class="px-2 md:px-4 py-1 md:py-1.5 rounded-md md:rounded-lg font-bold text-[10px] md:text-sm transition-all flex items-center gap-1"
+                    class="px-2 sm:px-2.5 md:px-3 xl:px-4 py-1 xl:py-1.5 rounded-md xl:rounded-lg font-bold text-[10px] sm:text-[11px] md:text-xs xl:text-sm transition-all flex items-center gap-1"
                     :class="currentTopTab === tab.id ? 'bg-primary text-white shadow-md shadow-primary/30' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-200/50 font-medium'"
                 >
-                    <i :class="tab.icon" class="text-xs md:text-base"></i>
+                    <i :class="tab.icon" class="text-xs xl:text-base"></i>
                     <span class="hidden sm:inline">{{ tab.label }}</span>
                     <span class="sm:hidden">{{ tab.shortLabel }}</span>
                 </button>

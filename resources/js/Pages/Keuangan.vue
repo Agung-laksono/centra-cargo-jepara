@@ -549,16 +549,16 @@ watch(activeTab, () => {
     <AdminLayout title="Keuangan & Rekonsiliasi">
         <!-- STICKY HEADER TABS (Mobile + Desktop) -->
         <template #header_tabs>
-            <nav class="flex bg-gray-100/90 p-0.5 md:p-1 rounded-lg md:rounded-xl border border-gray-200/60 items-center overflow-x-auto no-scrollbar max-w-full" aria-label="Tab Keuangan">
+            <nav class="flex bg-gray-100/90 p-0.5 xl:p-1 rounded-lg xl:rounded-xl border border-gray-200/60 items-center overflow-x-auto no-scrollbar max-w-full" aria-label="Tab Keuangan">
                 <button
                     v-for="tab in financeTabs"
                     :key="tab.id"
                     type="button"
                     @click="activeTab = tab.id"
-                    class="px-2 sm:px-3 md:px-3.5 py-1 md:py-1.5 rounded-md md:rounded-lg font-bold text-[10px] sm:text-xs md:text-sm transition-all flex items-center gap-1 shrink-0 whitespace-nowrap"
+                    class="px-2 sm:px-2.5 md:px-3 xl:px-3.5 py-1 xl:py-1.5 rounded-md xl:rounded-lg font-bold text-[10px] sm:text-xs xl:text-sm transition-all flex items-center gap-1 shrink-0 whitespace-nowrap"
                     :class="activeTab === tab.id ? 'bg-primary text-white shadow-sm shadow-primary/30' : 'text-gray-600 hover:text-gray-900 hover:bg-gray-200/50'"
                 >
-                    <i :class="tab.icon" class="text-xs md:text-sm"></i>
+                    <i :class="tab.icon" class="text-xs xl:text-sm"></i>
                     <span class="hidden sm:inline">{{ tab.label }}</span>
                     <span class="sm:hidden">{{ tab.shortLabel }}</span>
                     <span
@@ -578,7 +578,7 @@ watch(activeTab, () => {
                 <button
                     type="button"
                     @click="triggerRealtimeReload"
-                    class="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-full sm:rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-[10px] sm:text-xs font-bold text-gray-700 transition shrink-0"
+                    class="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 xl:py-1.5 rounded-full sm:rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-[10px] sm:text-xs font-bold text-gray-700 transition shrink-0"
                     :title="connectionState === 'connected' ? 'Realtime aktif · Klik untuk muat ulang' : 'Klik untuk muat ulang data'"
                 >
                     <span
@@ -590,7 +590,7 @@ watch(activeTab, () => {
                 </button>
                 <a
                     :href="exportCsvUrl"
-                    class="inline-flex items-center justify-center gap-1.5 w-7 h-7 sm:w-auto sm:h-auto sm:px-3 sm:py-1.5 rounded-full sm:rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition shrink-0"
+                    class="inline-flex items-center justify-center gap-1.5 w-7 h-7 sm:w-auto sm:h-auto sm:px-2.5 sm:py-1 xl:px-3 xl:py-1.5 rounded-full sm:rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition shrink-0"
                     title="Export Laporan CSV"
                 >
                     <i class="ri-file-excel-2-line text-sm sm:text-base"></i>

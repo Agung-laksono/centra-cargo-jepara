@@ -701,8 +701,8 @@ const submitAllScan = async () => {
         <template #header_actions>
             <div class="flex items-center gap-1 md:gap-2 shrink-0">
                 <!-- Mobile Search Toggle -->
-                <button @click="isSearchExpanded = true" class="md:hidden flex items-center justify-center w-8 h-8 bg-white border border-gray-200 rounded-full text-gray-600 hover:bg-gray-50 hover:text-primary transition-all shadow-sm">
-                    <i class="ri-search-line text-sm"></i>
+                <button @click="isSearchExpanded = true" class="md:hidden flex items-center justify-center w-7 h-7 bg-white border border-gray-200 rounded-full text-gray-600 hover:bg-gray-50 hover:text-primary transition-all shadow-sm">
+                    <i class="ri-search-line text-xs"></i>
                 </button>
                 
                 <!-- Expanded Search Overlay (Mobile) -->
@@ -716,9 +716,9 @@ const submitAllScan = async () => {
 
                 <!-- Input Search Desktop -->
                 <div class="hidden md:block relative animate-fade-in transition-all">
-                    <i class="ri-search-line absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm"></i>
+                    <i class="ri-search-line absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs xl:text-sm"></i>
                     <input type="text" v-model="searchQuery" placeholder="Cari resi, nama, atau barang..." 
-                           class="pl-9 pr-4 py-1.5 text-xs border border-gray-200 rounded-full focus:ring-primary focus:border-primary w-64 transition-all bg-gray-50 hover:bg-white outline-none shadow-sm" />
+                           class="pl-8 xl:pl-9 pr-3 xl:pr-4 py-1 xl:py-1.5 text-xs border border-gray-200 rounded-full focus:ring-primary focus:border-primary w-56 xl:w-64 transition-all bg-gray-50 hover:bg-white outline-none shadow-sm" />
                 </div>
             </div>
         </template>
@@ -729,7 +729,7 @@ const submitAllScan = async () => {
              ========================================== -->
         <div 
             :class="[
-                isScannerOpen ? 'top-0' : 'top-12 md:top-16',
+                isScannerOpen ? 'top-0' : 'top-11 md:top-12 xl:top-14',
                 'sticky z-30 -mx-4 md:mx-0 mb-3 bg-white border-b border-gray-200/90 shadow-md md:rounded-2xl md:border transition-all overflow-hidden'
             ]"
         >

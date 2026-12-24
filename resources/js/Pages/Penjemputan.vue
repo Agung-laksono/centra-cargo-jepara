@@ -517,21 +517,21 @@ const hasActiveFilters = computed(() => {
     <AdminLayout title="Penjemputan" :noPaddingTop="true">
         <!-- TABS NAV IN HEADER -->
         <template #header_tabs>
-            <nav class="flex bg-gray-100/80 p-0.5 md:p-1 rounded-lg md:rounded-xl border border-gray-200/50 items-center shrink-0" aria-label="Tabs">
+            <nav class="flex bg-gray-100/80 p-0.5 xl:p-1 rounded-lg xl:rounded-xl border border-gray-200/50 items-center shrink-0" aria-label="Tabs">
                 <button 
                     @click="activeTab = 'antrean'" 
                     :class="activeTab === 'antrean' ? 'bg-primary text-white shadow-md shadow-primary/30' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-200/50'"
-                    class="px-2 md:px-4 py-1 md:py-1.5 rounded-md md:rounded-lg font-bold text-[10px] md:text-xs transition-all flex items-center gap-1"
+                    class="px-2 sm:px-2.5 md:px-3 xl:px-4 py-1 xl:py-1.5 rounded-md xl:rounded-lg font-bold text-[10px] sm:text-[11px] md:text-xs transition-all flex items-center gap-1"
                 >
-                    <i class="ri-list-check-2 text-xs md:text-sm"></i> <span class="hidden sm:inline">Antrean</span><span class="sm:hidden">Antre</span>
+                    <i class="ri-list-check-2 text-xs xl:text-sm"></i> <span class="hidden sm:inline">Antrean</span><span class="sm:hidden">Antre</span>
                 </button>
                 
                 <button 
                     @click="activeTab = 'riwayat'"
                     :class="activeTab === 'riwayat' ? 'bg-primary text-white shadow-md shadow-primary/30' : 'text-gray-500 hover:text-gray-700 hover:bg-gray-200/50'"
-                    class="px-2 md:px-4 py-1 md:py-1.5 rounded-md md:rounded-lg font-bold text-[10px] md:text-xs transition-all flex items-center gap-1"
+                    class="px-2 sm:px-2.5 md:px-3 xl:px-4 py-1 xl:py-1.5 rounded-md xl:rounded-lg font-bold text-[10px] sm:text-[11px] md:text-xs transition-all flex items-center gap-1"
                 >
-                    <i class="ri-history-line text-xs md:text-sm"></i> Riwayat
+                    <i class="ri-history-line text-xs xl:text-sm"></i> Riwayat
                 </button>
             </nav>
         </template>
@@ -556,17 +556,17 @@ const hasActiveFilters = computed(() => {
 
                 <!-- Input Search Dinamis (Desktop) -->
                 <div class="hidden md:block relative animate-fade-in transition-all">
-                    <i class="ri-search-line absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"></i>
+                    <i class="ri-search-line absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-xs xl:text-sm"></i>
                     <input v-if="activeTab === 'antrean'" type="text" v-model="searchQuery" placeholder="Cari area atau toko..." 
-                           class="pl-9 pr-4 py-1.5 text-sm border border-gray-200 rounded-full focus:ring-primary focus:border-primary w-48 transition-all bg-gray-50 hover:bg-white outline-none shadow-sm" />
+                           class="pl-8 xl:pl-9 pr-3 xl:pr-4 py-1 xl:py-1.5 text-xs xl:text-sm border border-gray-200 rounded-full focus:ring-primary focus:border-primary w-44 xl:w-48 transition-all bg-gray-50 hover:bg-white outline-none shadow-sm" />
                     <input v-else type="text" v-model="searchRiwayat" placeholder="Cari supir atau resi..." 
-                           class="pl-9 pr-4 py-1.5 text-sm border border-gray-200 rounded-full focus:ring-primary focus:border-primary w-48 transition-all bg-gray-50 hover:bg-white outline-none shadow-sm" />
+                           class="pl-8 xl:pl-9 pr-3 xl:pr-4 py-1 xl:py-1.5 text-xs xl:text-sm border border-gray-200 rounded-full focus:ring-primary focus:border-primary w-44 xl:w-48 transition-all bg-gray-50 hover:bg-white outline-none shadow-sm" />
                 </div>
                 
                 <!-- Tombol Filter Toggle -->
-                <button @click="showFilters = !showFilters" class="relative flex items-center justify-center w-7 h-7 md:w-8 md:h-8 bg-white border border-gray-200 rounded-full text-gray-600 hover:bg-gray-50 hover:text-primary transition-all shadow-sm cursor-pointer" title="Filter">
-                    <i class="ri-filter-3-line text-xs md:text-base"></i>
-                    <span v-if="hasActiveFilters" class="absolute -top-0.5 -right-0.5 w-2 h-2 md:w-2.5 md:h-2.5 bg-red-500 rounded-full border-2 border-white shadow-sm"></span>
+                <button @click="showFilters = !showFilters" class="relative flex items-center justify-center w-7 h-7 xl:w-8 xl:h-8 bg-white border border-gray-200 rounded-full text-gray-600 hover:bg-gray-50 hover:text-primary transition-all shadow-sm cursor-pointer" title="Filter">
+                    <i class="ri-filter-3-line text-xs xl:text-base"></i>
+                    <span v-if="hasActiveFilters" class="absolute -top-0.5 -right-0.5 w-2 h-2 xl:w-2.5 xl:h-2.5 bg-red-500 rounded-full border-2 border-white shadow-sm"></span>
                 </button>
             </div>
         </template>
@@ -575,7 +575,7 @@ const hasActiveFilters = computed(() => {
 
         
         
-        <div class="flex flex-col lg:flex-row items-start gap-6 lg:gap-8 relative pb-24 pt-4 md:pt-8 w-full">
+        <div class="flex flex-col lg:flex-row items-start gap-6 lg:gap-8 relative pb-24 pt-3 md:pt-4 xl:pt-6 w-full">
             <!-- MAIN CONTENT (Left) -->
             <SwipeableTabs 
                 v-model="activeTab" 
