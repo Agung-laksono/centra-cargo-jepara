@@ -1,11 +1,12 @@
-import { ref, onMounted, onUnmounted } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import axios from 'axios';
-import { registerPlugin } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 const BackgroundGeolocation = registerPlugin('BackgroundGeolocation');
 
-export function useLocationTracking(token) {
+export function useLocationTracking(tokenSource) {
     let watcherId = null;
     let browserWatchId = null;
+    let isMounted = false;
 
     const isTracking = ref(false);
     const hasSynced = ref(false);
@@ -13,14 +14,25 @@ export function useLocationTracking(token) {
     const trackingError = ref(null);
     const currentLocation = ref(null);
 
+    const resolvedToken = computed(() => {
+        if (typeof tokenSource === 'function') {
+            return tokenSource() || null;
+        }
+        if (tokenSource && typeof tokenSource === 'object' && 'value' in tokenSource) {
+            return tokenSource.value || null;
+        }
+        return tokenSource || null;
+    });
+
     const sendLocation = (lat, lng) => {
         if (typeof lat === 'number' && typeof lng === 'number') {
             currentLocation.value = { lat, lng };
         }
-        if (!token) return;
-        console.log('📡 Mengirim lokasi GPS:', lat, lng);
+        const activeToken = resolvedToken.value;
+        if (!activeToken) return;
+
         axios.post('/api/driver/location', {
-            token: token,
+            token: activeToken,
             lat: lat,
             lng: lng,
         }).then(() => {
@@ -33,7 +45,7 @@ export function useLocationTracking(token) {
         });
     };
 
-    const startBrowserGeolocation = () => {
+    const startBrowserGeolocation = (enableWatch = true) => {
         if (typeof navigator !== 'undefined' && 'geolocation' in navigator) {
             // Ambil posisi awal segera
             navigator.geolocation.getCurrentPosition(
@@ -43,9 +55,16 @@ export function useLocationTracking(token) {
                 },
                 (err) => {
                     console.warn('Geolocation initial error:', err.message);
+                    if (err.code === 1 && !enableWatch) {
+                        trackingError.value = 'Izin lokasi GPS belum diaktifkan';
+                    }
                 },
                 { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
             );
+
+            if (!enableWatch || browserWatchId !== null) {
+                return;
+            }
 
             // Pantau pergerakan secara real-time di browser / PWA
             browserWatchId = navigator.geolocation.watchPosition(
@@ -62,58 +81,6 @@ export function useLocationTracking(token) {
                 { enableHighAccuracy: true, maximumAge: 10000 }
             );
         }
-    };
-
-    const startTracking = async () => {
-        if (!token) {
-            trackingError.value = 'Token tidak ditemukan';
-            return;
-        }
-
-        trackingError.value = null;
-        isTracking.value = true;
-
-        // 1. Coba gunakan BackgroundGeolocation Capacitor (jika berjalan di Native Android/iOS App)
-        let nativeStarted = false;
-        try {
-            let dynamicDistance = 10;
-            try {
-                const res = await axios.get('/api/settings/tracking-distance');
-                if (res.data && res.data.distance) {
-                    dynamicDistance = parseInt(res.data.distance);
-                }
-            } catch (err) {}
-
-            watcherId = await BackgroundGeolocation.addWatcher(
-                {
-                    backgroundMessage: "Aplikasi sedang melacak lokasi armada Anda.",
-                    backgroundTitle: "Melacak Lokasi Supir",
-                    requestPermissions: true,
-                    stale: false,
-                    distanceFilter: dynamicDistance
-                },
-                function (location, error) {
-                    if (error) {
-                        if (error.code === "NOT_AUTHORIZED") {
-                            trackingError.value = "Izin lokasi ditolak";
-                        }
-                        return;
-                    }
-
-                    if (location) {
-                        trackingError.value = null;
-                        sendLocation(location.latitude, location.longitude);
-                    }
-                }
-            );
-            nativeStarted = true;
-        } catch (e) {
-            // BackgroundGeolocation native tidak tersedia (misal di web browser / PWA)
-            nativeStarted = false;
-        }
-
-        // 2. Selalu aktifkan HTML5 Geolocation browser sebagai fallback andalan agar supir yang buka via link WA / Chrome langsung terlacak
-        startBrowserGeolocation();
     };
 
     const stopTracking = () => {
@@ -133,11 +100,88 @@ export function useLocationTracking(token) {
         hasSynced.value = false;
     };
 
+    const startTracking = async () => {
+        const activeToken = resolvedToken.value;
+        if (!activeToken) {
+            stopTracking();
+            trackingError.value = null;
+            return;
+        }
+
+        stopTracking();
+        trackingError.value = null;
+        isTracking.value = true;
+
+        // 1. Gunakan BackgroundGeolocation Capacitor saat berjalan di Native Android/iOS App
+        let nativeStarted = false;
+        if (Capacitor.isNativePlatform()) {
+            try {
+                let dynamicDistance = 10;
+                try {
+                    const res = await axios.get('/api/settings/tracking-distance');
+                    if (res.data && res.data.distance) {
+                        dynamicDistance = parseInt(res.data.distance, 10);
+                    }
+                } catch (err) {}
+
+                if (!resolvedToken.value) {
+                    stopTracking();
+                    return;
+                }
+
+                watcherId = await BackgroundGeolocation.addWatcher(
+                    {
+                        backgroundMessage: "Aplikasi sedang melacak lokasi armada Anda.",
+                        backgroundTitle: "Melacak Lokasi Supir",
+                        requestPermissions: true,
+                        stale: false,
+                        distanceFilter: dynamicDistance
+                    },
+                    function (location, error) {
+                        if (error) {
+                            if (error.code === "NOT_AUTHORIZED") {
+                                trackingError.value = "Izin lokasi ditolak";
+                            }
+                            return;
+                        }
+
+                        if (location) {
+                            trackingError.value = null;
+                            sendLocation(location.latitude, location.longitude);
+                        }
+                    }
+                );
+                nativeStarted = true;
+            } catch (e) {
+                nativeStarted = false;
+            }
+        }
+
+        // 2. Ambil posisi awal segera, dan aktifkan watchPosition browser jika bukan native
+        startBrowserGeolocation(!nativeStarted);
+    };
+
+    watch(resolvedToken, (newToken, oldToken) => {
+        if (!isMounted) return;
+        if (!newToken) {
+            stopTracking();
+            trackingError.value = null;
+            return;
+        }
+        if (newToken !== oldToken || !isTracking.value) {
+            startTracking();
+        }
+    });
+
     onMounted(() => {
-        startTracking();
+        isMounted = true;
+        if (resolvedToken.value) {
+            startTracking();
+        }
     });
 
     onUnmounted(() => {
+        isMounted = false;
         stopTracking();
     });
 

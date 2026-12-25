@@ -4,9 +4,9 @@ use App\Events\DriverLocationUpdated;
 use App\Events\ManifestUpdated;
 use App\Http\Controllers\BackupController;
 use App\Http\Controllers\BiometricAuthController;
-use App\Http\Controllers\DriverRouteMapController;
 use App\Http\Controllers\DriverOnboardingController;
 use App\Http\Controllers\DriverPortalController;
+use App\Http\Controllers\DriverRouteMapController;
 use App\Http\Controllers\ExpeditionController;
 use App\Http\Controllers\FinanceController;
 use App\Http\Controllers\ManifestReassignController;
@@ -31,6 +31,7 @@ use App\Models\TrackingLog;
 use App\Models\Unit;
 use App\Models\User;
 use App\Models\Warehouse;
+use App\Services\DriverManifestPayloadService;
 use App\Services\FcmService;
 use App\Services\TrackingService;
 use App\Services\WarehouseInboundService;
@@ -246,7 +247,7 @@ Route::get('/track-resi/{resi}', function ($resi) {
 // Magic Links / Dashboard untuk Supir Pickup
 Route::get('/supir/pickup', function (Request $request) {
     $token = $request->query('token');
-    $payloadService = app(\App\Services\DriverManifestPayloadService::class);
+    $payloadService = app(DriverManifestPayloadService::class);
 
     // Jika tanpa parameter token (misal supir login dari aplikasi mobile)
     if (! $token) {
@@ -402,7 +403,7 @@ Route::post('/supir/pickup/complete', function (Request $request) {
 // Magic Links / Dashboard untuk Supir Lintas
 Route::get('/supir/lintas', function (Request $request) {
     $token = $request->query('token');
-    $payloadService = app(\App\Services\DriverManifestPayloadService::class);
+    $payloadService = app(DriverManifestPayloadService::class);
 
     // Jika tanpa parameter token (misal supir lintas login dari aplikasi mobile)
     if (! $token) {
@@ -501,33 +502,56 @@ Route::get('/supir/lintas', function (Request $request) {
 Route::post('/api/driver/location', function (Request $request) {
     $request->validate([
         'token' => 'required|string',
-        'lat' => 'required|numeric',
-        'lng' => 'required|numeric',
+        'lat' => 'required|numeric|between:-90,90',
+        'lng' => 'required|numeric|between:-180,180',
     ]);
 
-    $manifest = Manifest::withoutGlobalScope('expedition')->where('magic_link_token', $request->token)->first();
-    if ($manifest && $manifest->driver_id) {
-        $driver = Driver::withoutGlobalScope('expedition')->find($manifest->driver_id);
-        if ($driver) {
-            if ($driver->isBlocked()) {
-                return response()->json(['status' => 'blocked'], 403);
-            }
-            $driver->update([
-                'last_lat' => $request->lat,
-                'last_lng' => $request->lng,
-                'last_location_update' => now(),
-            ]);
+    $manifest = Manifest::withoutGlobalScope('expedition')
+        ->where('magic_link_token', $request->token)
+        ->first();
 
-            try {
-                broadcast(new DriverLocationUpdated($driver, $request->lat, $request->lng));
-            } catch (Throwable $e) {
-            }
-        }
-
-        return response()->json(['status' => 'success']);
+    if (! $manifest || ! $manifest->driver_id) {
+        return response()->json(['status' => 'not_found'], 404);
     }
 
-    return response()->json(['status' => 'not_found'], 404);
+    if ($manifest->status !== 'IN_TRANSIT') {
+        return response()->json(['status' => 'inactive_manifest'], 422);
+    }
+
+    $driver = Driver::withoutGlobalScope('expedition')->find($manifest->driver_id);
+    if (! $driver) {
+        return response()->json(['status' => 'not_found'], 404);
+    }
+
+    if ($driver->isBlocked()) {
+        return response()->json(['status' => 'blocked'], 403);
+    }
+
+    $driver->update([
+        'last_lat' => (float) $request->lat,
+        'last_lng' => (float) $request->lng,
+        'last_location_update' => now(),
+    ]);
+
+    $activeExpeditionIds = Manifest::withoutGlobalScope('expedition')
+        ->where('driver_id', $driver->id)
+        ->where('status', 'IN_TRANSIT')
+        ->whereNotNull('expedition_id')
+        ->pluck('expedition_id')
+        ->unique()
+        ->values()
+        ->all();
+
+    if (empty($activeExpeditionIds) && $manifest->expedition_id) {
+        $activeExpeditionIds = [$manifest->expedition_id];
+    }
+
+    try {
+        broadcast(new DriverLocationUpdated($driver, $request->lat, $request->lng, $activeExpeditionIds));
+    } catch (Throwable $e) {
+    }
+
+    return response()->json(['status' => 'success']);
 });
 
 Route::get('/dashboard', function (Request $request) {
@@ -726,13 +750,13 @@ Route::get('/dashboard', function (Request $request) {
             'terkirim_bulan_ini' => $terkirimBulanIni,
             'uang_cod_di_supir' => $uangCodDiSupir,
         ],
-        'drivers_location' => Driver::whereNotNull('last_lat')->whereNotNull('last_lng')->get(),
+        'drivers_location' => Driver::visibleLocationsFor($user, onlyWithCoordinates: true),
     ]);
 })->middleware(['auth', 'verified'])->name('dashboard');
 
-Route::get('/lokasi-supir', function () {
+Route::get('/lokasi-supir', function (Request $request) {
     return Inertia::render('LokasiSupir', [
-        'drivers_location' => Driver::whereNotNull('last_lat')->whereNotNull('last_lng')->get(),
+        'drivers_location' => Driver::visibleLocationsFor($request->user()),
     ]);
 })->middleware(['auth', 'verified'])->name('lokasi-supir');
 

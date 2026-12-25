@@ -482,8 +482,9 @@ const getMapsLink = (item) => {
     return `https://www.google.com/maps/search/?api=1&query=${query}`;
 };
 
-// Mulai lacak lokasi supir otomatis jika ada token manifest
-const { isTracking, hasSynced, lastSyncTime, trackingError, stopTracking, currentLocation: driverCurrentLocation } = useLocationTracking(activeManifest.value?.token);
+// Mulai lacak lokasi supir otomatis hanya saat ada manifest aktif
+const activeTrackingToken = computed(() => (isStandby.value ? null : (activeManifest.value?.token || null)));
+const { isTracking, hasSynced, lastSyncTime, trackingError, stopTracking, currentLocation: driverCurrentLocation } = useLocationTracking(activeTrackingToken);
 
 const routeMapStops = computed(() => {
     if (isWarehouseDrop.value && destinationWarehouse.value) {
@@ -1742,6 +1743,11 @@ onUnmounted(() => {
                             <span>Transfer Bos: {{ formatRupiah(tagihanTransferTerkumpul) }}</span>
                         </div>
                     </div>
+                </div>
+
+                <div v-if="trackingError" class="mt-2 flex items-center gap-1.5 bg-amber-500/15 text-amber-200 border border-amber-400/30 px-2.5 py-1 rounded-lg text-[11px] font-semibold">
+                    <i class="ri-map-pin-time-line text-amber-300 shrink-0"></i>
+                    <span class="truncate">{{ trackingError }}</span>
                 </div>
             </header>
             </div>

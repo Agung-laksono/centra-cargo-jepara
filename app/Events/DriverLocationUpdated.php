@@ -14,16 +14,28 @@ class DriverLocationUpdated implements ShouldBroadcastNow
     use Dispatchable, InteractsWithSockets, SerializesModels;
 
     public $driverId;
+
     public $driverName;
+
     public $vehicleName;
+
     public $lat;
+
     public $lng;
+
     public $timestamp;
 
     /**
-     * Create a new event instance.
+     * @var array<int, int>
      */
-    public function __construct(Driver $driver, $lat, $lng)
+    public array $expeditionIds = [];
+
+    /**
+     * Create a new event instance.
+     *
+     * @param  array<int, int|string>  $expeditionIds
+     */
+    public function __construct(Driver $driver, $lat, $lng, array $expeditionIds = [])
     {
         $this->driverId = $driver->id;
         $this->driverName = $driver->name;
@@ -31,6 +43,12 @@ class DriverLocationUpdated implements ShouldBroadcastNow
         $this->lat = (float) $lat;
         $this->lng = (float) $lng;
         $this->timestamp = now()->toIso8601String();
+        $this->expeditionIds = collect($expeditionIds)
+            ->filter(fn ($id) => $id !== null && $id !== '')
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
     }
 
     /**
@@ -38,10 +56,16 @@ class DriverLocationUpdated implements ShouldBroadcastNow
      */
     public function broadcastOn(): array
     {
-        return [
+        $channels = [
             new Channel('driver-locations'),
-            new Channel('driver.' . $this->driverId),
+            new Channel('driver.'.$this->driverId),
         ];
+
+        foreach ($this->expeditionIds as $expeditionId) {
+            $channels[] = new Channel('expedition.'.$expeditionId);
+        }
+
+        return $channels;
     }
 
     /**

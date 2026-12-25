@@ -411,8 +411,9 @@ const activeManifest = computed(() => {
 
 const isAllScopeMode = computed(() => selectedManifestScope.value === 'ALL' && operationalManifestEntries.value.length > 1);
 
-// Tracking Lokasi Supir tetap berjalan di background jika ada token
-const { isTracking, hasSynced, lastSyncTime, trackingError, stopTracking, currentLocation: driverCurrentLocation } = useLocationTracking(activeManifest.value?.token);
+// Tracking Lokasi Supir tetap berjalan di background hanya saat ada manifest aktif
+const activeTrackingToken = computed(() => (isStandby.value ? null : (activeManifest.value?.token || null)));
+const { isTracking, hasSynced, lastSyncTime, trackingError, stopTracking, currentLocation: driverCurrentLocation } = useLocationTracking(activeTrackingToken);
 
 const isSticky = ref(false);
 
@@ -1369,6 +1370,11 @@ onUnmounted(() => {
                             <span class="font-mono">#{{ entry.manifest.id }}</span>
                             <span class="max-w-[105px] truncate opacity-85">{{ entry.manifest.expedition_name }}</span>
                         </button>
+                    </div>
+
+                    <div v-if="trackingError" class="w-full flex items-center gap-1.5 bg-amber-500/15 text-amber-200 border border-amber-400/30 px-2.5 py-1 rounded-lg text-[11px] font-semibold">
+                        <i class="ri-map-pin-time-line text-amber-300 shrink-0"></i>
+                        <span class="truncate">{{ trackingError }}</span>
                     </div>
                 </div>
             </header>

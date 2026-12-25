@@ -1,7 +1,7 @@
 <script setup>
 import { ref, onMounted, onUnmounted, nextTick, watch } from 'vue';
 import AdminLayout from '@/Layouts/AdminLayout.vue';
-import { router } from '@inertiajs/vue3';
+import { router, usePage } from '@inertiajs/vue3';
 import axios from 'axios';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -19,8 +19,12 @@ const props = defineProps({
     }
 });
 
+const page = usePage();
 const { getEcho, connectionState } = useEcho();
 let driverLocationsChannel = null;
+const driverLocationsChannelName = page.props.auth?.user?.expedition_id
+    ? `expedition.${page.props.auth.user.expedition_id}`
+    : 'driver-locations';
 
 const driversList = ref([...props.drivers_location]);
 
@@ -192,7 +196,7 @@ onMounted(async () => {
     // Subscribe ke WebSocket Echo untuk live GPS tracking
     const echo = getEcho();
     if (echo) {
-        driverLocationsChannel = echo.channel('driver-locations');
+        driverLocationsChannel = echo.channel(driverLocationsChannelName);
         driverLocationsChannel.listen('.driver.location.updated', (event) => {
             const found = driversList.value.find(d => d.id == event.driverId);
             if (found) {
@@ -226,7 +230,7 @@ onUnmounted(() => {
     if (locationInterval) clearInterval(locationInterval);
     if (driverLocationsChannel) {
         try {
-            getEcho()?.leave('driver-locations');
+            getEcho()?.leave(driverLocationsChannelName);
         } catch (e) {}
     }
     if (mapInstance) { mapInstance.remove(); mapInstance = null; }

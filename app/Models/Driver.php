@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Traits\BelongsToExpedition;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 
 class Driver extends Model
@@ -24,6 +25,9 @@ class Driver extends Model
         'avatar_path',
         'expedition_id',
         'user_id',
+        'last_lat',
+        'last_lng',
+        'last_location_update',
     ];
 
     protected function casts(): array
@@ -31,6 +35,9 @@ class Driver extends Model
         return [
             'is_blocked' => 'boolean',
             'blocked_at' => 'datetime',
+            'last_lat' => 'float',
+            'last_lng' => 'float',
+            'last_location_update' => 'datetime',
         ];
     }
 
@@ -78,6 +85,45 @@ class Driver extends Model
     public function partnerships()
     {
         return $this->hasMany(DriverExpedition::class);
+    }
+
+    public function manifests()
+    {
+        return $this->hasMany(Manifest::class);
+    }
+
+    /**
+     * Ambil daftar supir yang sedang menjalankan manifest aktif (IN_TRANSIT)
+     * sesuai cakupan ekspedisi admin (termasuk supir mitra lintas ekspedisi).
+     *
+     * @return Collection<int, self>
+     */
+    public static function visibleLocationsFor(?User $user, bool $onlyWithCoordinates = false): Collection
+    {
+        if (! $user) {
+            return new Collection;
+        }
+
+        $query = static::withoutGlobalScope('expedition')
+            ->where('is_blocked', false)
+            ->whereHas('manifests', function ($q) use ($user) {
+                $q->withoutGlobalScope('expedition')
+                    ->where('status', 'IN_TRANSIT');
+
+                if ($user->expedition_id !== null) {
+                    $q->where('expedition_id', $user->expedition_id);
+                }
+            });
+
+        if ($onlyWithCoordinates) {
+            $query->whereNotNull('last_lat')->whereNotNull('last_lng');
+        }
+
+        return $query
+            ->orderByRaw('last_location_update IS NULL ASC')
+            ->orderByDesc('last_location_update')
+            ->orderBy('name')
+            ->get();
     }
 
     public function partnerExpeditions()
