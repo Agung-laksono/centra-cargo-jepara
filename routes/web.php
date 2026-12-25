@@ -20,6 +20,7 @@ use App\Http\Controllers\UserController;
 use App\Http\Controllers\WarehouseController;
 use App\Http\Controllers\WilayahController;
 use App\Models\Driver;
+use App\Models\DriverLocationLog;
 use App\Models\Expedition;
 use App\Models\Koli;
 use App\Models\Manifest;
@@ -33,6 +34,7 @@ use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\DriverManifestPayloadService;
 use App\Services\FcmService;
+use App\Services\RouteGeocodingService;
 use App\Services\TrackingService;
 use App\Services\WarehouseInboundService;
 use Illuminate\Http\Request;
@@ -533,6 +535,30 @@ Route::post('/api/driver/location', function (Request $request) {
         'last_location_update' => now(),
     ]);
 
+    $lastLog = DriverLocationLog::where('driver_id', $driver->id)
+        ->where('manifest_id', $manifest->id)
+        ->orderByDesc('recorded_at')
+        ->orderByDesc('id')
+        ->first();
+
+    $lat = (float) $request->lat;
+    $lng = (float) $request->lng;
+    $shouldRecordLog = ! $lastLog
+        || abs($lat - (float) $lastLog->lat) >= 0.00015
+        || abs($lng - (float) $lastLog->lng) >= 0.00015
+        || ($lastLog->recorded_at && $lastLog->recorded_at->diffInSeconds(now()) >= 60);
+
+    if ($shouldRecordLog) {
+        DriverLocationLog::create([
+            'driver_id' => $driver->id,
+            'manifest_id' => $manifest->id,
+            'expedition_id' => $manifest->expedition_id,
+            'lat' => $lat,
+            'lng' => $lng,
+            'recorded_at' => now(),
+        ]);
+    }
+
     $activeExpeditionIds = Manifest::withoutGlobalScope('expedition')
         ->where('driver_id', $driver->id)
         ->where('status', 'IN_TRANSIT')
@@ -771,6 +797,18 @@ Route::get('/api/lokasi-supir/drivers/{driverId}/manifests', function (Request $
         'manifests' => Driver::activeManifestDetailsFor($user, $driverId),
     ]);
 })->middleware(['auth', 'verified'])->name('lokasi-supir.driver-manifests');
+
+Route::get('/api/lokasi-supir/drivers/{driverId}/route-context', function (Request $request, int $driverId, RouteGeocodingService $geocodingService) {
+    $user = $request->user();
+    if (! $user || in_array($user->role, ['DRIVER_PICKUP', 'DRIVER_LINTAS'], true)) {
+        return response()->json(['status' => 'error', 'message' => 'Akses ditolak.'], 403);
+    }
+
+    return response()->json([
+        'status' => 'success',
+        ...Driver::routeContextFor($user, $driverId, $geocodingService),
+    ]);
+})->middleware(['auth', 'verified'])->name('lokasi-supir.driver-route-context');
 
 Route::get('/shipments/{trackingNumber}/print', [ShipmentController::class, 'print'])->name('shipments.print');
 

@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Events\DriverLocationUpdated;
 use App\Models\Driver;
 use App\Models\DriverExpedition;
+use App\Models\DriverLocationLog;
 use App\Models\Expedition;
 use App\Models\Koli;
 use App\Models\Manifest;
@@ -350,5 +351,117 @@ class DriverLocationTrackingTest extends TestCase
         $this->actingAs($driverUser)
             ->getJson("/api/lokasi-supir/drivers/{$driver->id}/manifests")
             ->assertForbidden();
+    }
+
+    public function test_driver_location_updates_record_breadcrumb_logs_and_route_context_returns_stops_and_trail(): void
+    {
+        $expedition = Expedition::create([
+            'name' => 'Sexy Cargo',
+            'domain_slug' => 'sexy-cargo-route-ctx',
+            'partnership_token' => 'EXP-SCRC01',
+            'is_active' => true,
+        ]);
+
+        $admin = User::factory()->create([
+            'role' => 'ADMIN',
+            'expedition_id' => $expedition->id,
+        ]);
+
+        $driver = Driver::create([
+            'name' => 'Fian munazar',
+            'vehicle_name' => 'Canter K 1234 SC',
+            'phone_number' => '081355667788',
+            'expedition_id' => $expedition->id,
+            'kyc_status' => 'VERIFIED',
+        ]);
+
+        $sender = Sender::create([
+            'expedition_id' => $expedition->id,
+            'business_name' => 'Jati Jaya',
+            'owner_name' => 'Pak Jati',
+            'phone' => '0811001100',
+            'address' => 'Jl. Jepara Raya 1',
+            'latitude' => -6.5888,
+            'longitude' => 110.6684,
+        ]);
+
+        $shipment = Shipment::create([
+            'expedition_id' => $expedition->id,
+            'sender_id' => $sender->id,
+            'tracking_number' => 'SC-ROUTE-001',
+            'recipient_name' => 'Ibu Sari',
+            'recipient_phone' => '081999888777',
+            'recipient_address' => 'Jl. Ahmad Yani 9',
+            'destination_province' => 'Jawa Tengah',
+            'destination_city' => 'Semarang',
+            'destination_district' => 'Tembalang',
+            'latitude' => -7.0512,
+            'longitude' => 110.4381,
+            'payment_type' => 'COD',
+            'total_cod' => 750000,
+            'current_status' => 'Dalam Perjalanan',
+        ]);
+
+        $koli = Koli::create([
+            'shipment_id' => $shipment->id,
+            'koli_number' => 1,
+            'total_koli' => 1,
+            'barcode_id' => 'SC-RT-001',
+            'description' => 'Lemari Jati',
+            'physical_status' => Koli::STATUS_DALAM_PERJALANAN,
+        ]);
+
+        $manifest = Manifest::create([
+            'expedition_id' => $expedition->id,
+            'manifest_type' => 'DELIVERY',
+            'driver_id' => $driver->id,
+            'magic_link_token' => 'tok-route-ctx-01',
+            'status' => 'IN_TRANSIT',
+        ]);
+        $manifest->kolis()->attach($koli->id);
+
+        // First GPS point recorded
+        $this->postJson('/api/driver/location', [
+            'token' => $manifest->magic_link_token,
+            'lat' => -6.5910,
+            'lng' => 110.6710,
+        ])->assertOk();
+
+        // Nearly identical point within 60s should not duplicate log
+        $this->postJson('/api/driver/location', [
+            'token' => $manifest->magic_link_token,
+            'lat' => -6.59101,
+            'lng' => 110.67101,
+        ])->assertOk();
+
+        // Moved significantly -> second breadcrumb recorded
+        $this->postJson('/api/driver/location', [
+            'token' => $manifest->magic_link_token,
+            'lat' => -6.6200,
+            'lng' => 110.6900,
+        ])->assertOk();
+
+        $this->assertSame(2, DriverLocationLog::where('driver_id', $driver->id)->where('manifest_id', $manifest->id)->count());
+
+        $this->actingAs($admin)
+            ->get('/lokasi-supir')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('LokasiSupir')
+                ->where('drivers_location.0.wa_url', 'https://wa.me/6281355667788')
+                ->where('drivers_location.0.tel_url', 'tel:081355667788')
+                ->where('drivers_location.0.progress_completed', 0)
+                ->where('drivers_location.0.progress_total', 1)
+                ->where('drivers_location.0.total_cod_active', 750000)
+            );
+
+        $this->actingAs($admin)
+            ->getJson("/api/lokasi-supir/drivers/{$driver->id}/route-context")
+            ->assertOk()
+            ->assertJsonPath('status', 'success')
+            ->assertJsonCount(1, 'stops')
+            ->assertJsonPath('stops.0.title', 'Ibu Sari')
+            ->assertJsonPath('stops.0.kind', 'delivery')
+            ->assertJsonCount(2, 'trail');
     }
 }

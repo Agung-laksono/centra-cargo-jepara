@@ -92,14 +92,34 @@ onUnmounted(() => {
                         </div>
                     </div>
 
-                    <button
-                        type="button"
-                        @click="emit('close')"
-                        class="w-9 h-9 rounded-xl bg-white border border-gray-200 text-gray-500 hover:text-gray-800 hover:bg-gray-100 flex items-center justify-center transition shrink-0"
-                        aria-label="Tutup detail muatan"
-                    >
-                        <i class="ri-close-line text-lg"></i>
-                    </button>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <a
+                            v-if="driver?.wa_url"
+                            :href="driver.wa_url"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="w-8 h-8 rounded-lg bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white border border-emerald-200 flex items-center justify-center transition"
+                            title="Chat WhatsApp Supir"
+                        >
+                            <i class="ri-whatsapp-line text-base"></i>
+                        </a>
+                        <a
+                            v-if="driver?.tel_url"
+                            :href="driver.tel_url"
+                            class="w-8 h-8 rounded-lg bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white border border-blue-200 flex items-center justify-center transition"
+                            title="Telepon Supir"
+                        >
+                            <i class="ri-phone-line text-base"></i>
+                        </a>
+                        <button
+                            type="button"
+                            @click="emit('close')"
+                            class="w-8 h-8 rounded-lg bg-white border border-gray-200 text-gray-500 hover:text-gray-800 hover:bg-gray-100 flex items-center justify-center transition shrink-0"
+                            aria-label="Tutup detail muatan"
+                        >
+                            <i class="ri-close-line text-lg"></i>
+                        </button>
+                    </div>
                 </div>
 
                 <!-- Content -->
