@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Events\ShipmentCreated;
 use App\Models\Koli;
+use App\Models\Recipient;
 use App\Models\Sender;
 use App\Models\Shipment;
 use App\Models\ShipmentItem;
@@ -57,18 +58,41 @@ class ShipmentCreationService
             $pickupType = $isPickup ? 'Minta Dijemput Armada' : 'Diantar Pengirim';
             $koliStatus = $isPickup ? Koli::STATUS_MENUNGGU_PICKUP : Koli::STATUS_MENUNGGU_DROPOFF;
 
+            $province = $this->normalizeRegion($validated['destination_province'] ?? null, 'Jawa');
+            $city = $this->normalizeRegion($validated['destination_city'] ?? null, 'Kota');
+            $district = $this->normalizeRegion($validated['destination_district'] ?? null, 'Kecamatan');
+            $village = $validated['destination_village'] ?? null;
+            $recipientName = trim($validated['recipient_name']);
+            $recipientPhone = trim($validated['recipient_phone']);
+            $recipientAddress = trim((string) ($validated['recipient_address'] ?? ''));
+            $recipientMapsUrl = filled($validated['recipient_maps_url'] ?? null) ? trim((string) $validated['recipient_maps_url']) : null;
+
+            $recipientRecord = $this->resolveOrCreateRecipient(
+                expeditionId: $expeditionId,
+                recipientId: $validated['recipient_id'] ?? null,
+                name: $recipientName,
+                phone: $recipientPhone,
+                address: $recipientAddress,
+                mapsUrl: $recipientMapsUrl,
+                province: $province,
+                city: $city,
+                district: $district,
+                village: $village,
+            );
+
             $shipment = Shipment::create([
                 'expedition_id' => $expeditionId,
                 'tracking_number' => $trackingNumber,
                 'sender_id' => $validated['sender_id'],
-                'recipient_name' => trim($validated['recipient_name']),
-                'recipient_phone' => trim($validated['recipient_phone']),
-                'recipient_address' => $validated['recipient_address'] ?? '',
-                'recipient_maps_url' => filled($validated['recipient_maps_url'] ?? null) ? trim((string) $validated['recipient_maps_url']) : null,
-                'destination_province' => $this->normalizeRegion($validated['destination_province'] ?? null, 'Jawa'),
-                'destination_city' => $this->normalizeRegion($validated['destination_city'] ?? null, 'Kota'),
-                'destination_district' => $this->normalizeRegion($validated['destination_district'] ?? null, 'Kecamatan'),
-                'destination_village' => $validated['destination_village'] ?? null,
+                'recipient_id' => $recipientRecord?->id,
+                'recipient_name' => $recipientName,
+                'recipient_phone' => $recipientPhone,
+                'recipient_address' => $recipientAddress,
+                'recipient_maps_url' => $recipientMapsUrl,
+                'destination_province' => $province,
+                'destination_city' => $city,
+                'destination_district' => $district,
+                'destination_village' => $village,
                 'payment_type' => $paymentType,
                 'freight_payer' => $freightPayer,
                 'goods_value' => $goodsValue,
@@ -149,6 +173,88 @@ class ShipmentCreationService
         }
 
         return $shipment->load(['kolis', 'sender', 'items']);
+    }
+
+    protected function resolveOrCreateRecipient(
+        ?int $expeditionId,
+        ?int $recipientId,
+        string $name,
+        string $phone,
+        string $address,
+        ?string $mapsUrl,
+        array $province,
+        array $city,
+        array $district,
+        ?string $village,
+    ): ?Recipient {
+        if ($recipientId) {
+            $existingById = Recipient::withoutGlobalScope('expedition')->find($recipientId);
+            if ($existingById && (! $expeditionId || $existingById->expedition_id === $expeditionId)) {
+                $updates = [];
+                if ($mapsUrl && ! $existingById->maps_url) {
+                    $updates['maps_url'] = $mapsUrl;
+                }
+                if ($updates !== []) {
+                    $existingById->update($updates);
+                } else {
+                    $existingById->touch();
+                }
+
+                return $existingById;
+            }
+        }
+
+        $normPhone = Recipient::normalizePhone($phone);
+        $addrHash = Recipient::computeAddressHash($address, $district, $city);
+
+        $existing = null;
+        if ($normPhone !== '') {
+            $existing = Recipient::withoutGlobalScope('expedition')
+                ->where('expedition_id', $expeditionId)
+                ->where('normalized_phone', $normPhone)
+                ->where('address_hash', $addrHash)
+                ->first();
+        } else {
+            $existing = Recipient::withoutGlobalScope('expedition')
+                ->where('expedition_id', $expeditionId)
+                ->whereRaw('LOWER(name) = ?', [mb_strtolower($name)])
+                ->where('address_hash', $addrHash)
+                ->first();
+        }
+
+        if ($existing) {
+            $updates = [];
+            if ($address !== '' && ! $existing->address) {
+                $updates['address'] = $address;
+            }
+            if ($mapsUrl && ! $existing->maps_url) {
+                $updates['maps_url'] = $mapsUrl;
+            }
+            if ($village && ! $existing->destination_village) {
+                $updates['destination_village'] = $village;
+            }
+            if ($updates !== []) {
+                $existing->update($updates);
+            } else {
+                $existing->touch();
+            }
+
+            return $existing;
+        }
+
+        return Recipient::withoutGlobalScope('expedition')->create([
+            'expedition_id' => $expeditionId,
+            'name' => $name,
+            'phone' => $phone,
+            'normalized_phone' => $normPhone,
+            'address' => $address,
+            'address_hash' => $addrHash,
+            'maps_url' => $mapsUrl,
+            'destination_province' => $province,
+            'destination_city' => $city,
+            'destination_district' => $district,
+            'destination_village' => $village,
+        ]);
     }
 
     /**

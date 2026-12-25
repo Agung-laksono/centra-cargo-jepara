@@ -12,6 +12,7 @@ use App\Http\Controllers\FinanceController;
 use App\Http\Controllers\ManifestReassignController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\PushTokenController;
+use App\Http\Controllers\RecipientController;
 use App\Http\Controllers\SenderController;
 use App\Http\Controllers\SettingController;
 use App\Http\Controllers\ShipmentController;
@@ -24,6 +25,7 @@ use App\Models\DriverLocationLog;
 use App\Models\Expedition;
 use App\Models\Koli;
 use App\Models\Manifest;
+use App\Models\Recipient;
 use App\Models\Sender;
 use App\Models\Setting;
 use App\Models\Shipment;
@@ -837,12 +839,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         return Inertia::render('BuatResi', [
             'senders' => Sender::orderBy('business_name')->get(),
-            'recipients' => Shipment::select('recipient_name', 'recipient_phone', 'recipient_address', 'recipient_maps_url', 'destination_province', 'destination_city', 'destination_district', 'destination_village')
-                ->whereNotNull('recipient_name')
-                ->distinct()
-                ->orderBy('recipient_name')
+            'recipients' => Recipient::orderByDesc('updated_at')
                 ->limit(200)
-                ->get(),
+                ->get()
+                ->map(fn (Recipient $r) => $r->toOptionArray()),
             'suggestedItems' => ShipmentItem::whereHas('shipment')
                 ->distinct()
                 ->orderBy('name')
@@ -887,10 +887,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     // Route untuk memproses form simpan resi & parsing pesan konsumen
     Route::post('/shipments', [ShipmentController::class, 'store'])->name('shipments.store');
+    Route::get('/api/recipients/search', [ShipmentController::class, 'searchRecipients'])->name('api.recipients.search');
     Route::post('/api/resi/parse-message', [ShipmentController::class, 'parseMessage'])->name('api.resi.parse-message');
 
-    // Route Pengrajin
+    // Route Pengrajin & Penerima
     Route::post('/senders', [SenderController::class, 'store'])->name('senders.store');
+    Route::put('/recipients/{recipient}', [RecipientController::class, 'update'])->name('recipients.update');
 
     Route::get('/pickup', function () {
         // Ambil koli_id yang sudah masuk dalam manifest PICKUP yang masih aktif (bukan selesai)

@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Events\ShipmentCreated;
 use App\Models\Expedition;
 use App\Models\Koli;
+use App\Models\Recipient;
 use App\Models\Sender;
 use App\Models\Setting;
 use App\Models\Shipment;
@@ -465,5 +466,101 @@ class ShipmentInputAndAutofillTest extends TestCase
             ->postJson(route('settings.ai.test'), $payload)
             ->assertOk()
             ->assertJsonPath('status', 'success');
+    }
+
+    public function test_recipient_search_detects_matching_phone_and_address_within_expedition(): void
+    {
+        ['expedition' => $exp1, 'user' => $user1, 'sender' => $sender1] = $this->createExpeditionSetup('cargo-satu', 'JPR');
+        ['expedition' => $exp2, 'sender' => $sender2] = $this->createExpeditionSetup('cargo-dua', 'KDS');
+
+        $basePayload = [
+            'sender_id' => $sender1->id,
+            'metode_pickup' => 'DROP_OFF',
+            'recipient_name' => 'Bpk. Hendra',
+            'recipient_phone' => '0812-3456-7890',
+            'destination_province' => ['id' => '31', 'name' => 'DKI JAKARTA'],
+            'destination_city' => ['id' => '3174', 'name' => 'KOTA JAKARTA SELATAN'],
+            'destination_district' => ['id' => '317403', 'name' => 'MAMPANG PRAPATAN'],
+            'destination_village' => 'KEMANG',
+            'recipient_address' => 'Jl. Sudirman No. 45 RT 02 RW 05',
+            'payment_type' => 'COD',
+            'freight_payer' => 'SENDER',
+            'goods_value' => 1000000,
+            'freight_fee' => 250000,
+            'items' => [
+                ['name' => 'Kursi Tamu', 'unit' => 'Set', 'qty' => 1, 'koli_per_item' => 1],
+            ],
+        ];
+
+        // Kirim 2x ke alamat & nomor HP yang sama (beda tanda baca sedikit) -> tetap 1 master penerima
+        $this->actingAs($user1)->post(route('shipments.store'), $basePayload)->assertRedirect(route('buat-resi'));
+        $this->actingAs($user1)->post(route('shipments.store'), array_merge($basePayload, [
+            'recipient_phone' => '+6281234567890',
+            'recipient_address' => 'Jl Sudirman No 45 RT 02/RW 05',
+        ]))->assertRedirect(route('buat-resi'));
+
+        $this->assertSame(1, Recipient::withoutGlobalScope('expedition')->where('expedition_id', $exp1->id)->count());
+
+        // Orang & nomor HP sama tetapi alamat pengiriman BERBEDA -> tersimpan sebagai entri alamat ke-2
+        $this->actingAs($user1)->post(route('shipments.store'), array_merge($basePayload, [
+            'recipient_address' => 'Perum Griya Indah Blok C4',
+        ]))->assertRedirect(route('buat-resi'));
+
+        $this->assertSame(2, Recipient::withoutGlobalScope('expedition')->where('expedition_id', $exp1->id)->count());
+
+        // Ekspedisi lain tidak boleh bocor saat pencarian
+        Recipient::withoutGlobalScope('expedition')->create([
+            'expedition_id' => $exp2->id,
+            'name' => 'Ibu Sinta',
+            'phone' => '081234567890',
+            'normalized_phone' => '081234567890',
+            'address' => 'Jl. Sudirman No. 99',
+            'address_hash' => Recipient::computeAddressHash('Jl. Sudirman No. 99'),
+            'destination_province' => ['id' => '31', 'name' => 'DKI JAKARTA'],
+            'destination_city' => ['id' => '3174', 'name' => 'KOTA JAKARTA SELATAN'],
+            'destination_district' => ['id' => '317403', 'name' => 'MAMPANG PRAPATAN'],
+            'destination_village' => 'KEMANG',
+        ]);
+
+        // Pencarian nomor WA memakai awalan +62 menemukan kedua alamat Bpk. Hendra di ekspedisi sendiri
+        $this->actingAs($user1)
+            ->getJson(route('api.recipients.search', ['type' => 'phone', 'q' => '+628123456']))
+            ->assertOk()
+            ->assertJsonCount(2, 'recipients');
+
+        // Pencarian alamat multi-kata hanya mengembalikan alamat yang cocok
+        $this->actingAs($user1)
+            ->getJson(route('api.recipients.search', ['type' => 'address', 'q' => 'sudirman 45']))
+            ->assertOk()
+            ->assertJsonCount(1, 'recipients')
+            ->assertJsonPath('recipients.0.recipient_address', 'Jl. Sudirman No. 45 RT 02 RW 05');
+
+        // Edit Master Penerima sekali untuk pemakaian berikutnya + proteksi lintas ekspedisi
+        $master = Recipient::withoutGlobalScope('expedition')->where('expedition_id', $exp1->id)->firstOrFail();
+        $this->actingAs($user1)
+            ->putJson(route('recipients.update', $master->id), [
+                'recipient_name' => 'Bpk. Hendra Wijaya',
+                'recipient_phone' => '081234567890',
+                'destination_province' => ['id' => '31', 'name' => 'DKI JAKARTA'],
+                'destination_city' => ['id' => '3174', 'name' => 'KOTA JAKARTA SELATAN'],
+                'destination_district' => ['id' => '317403', 'name' => 'MAMPANG PRAPATAN'],
+                'destination_village' => 'KEMANG',
+                'recipient_address' => 'Jl. Sudirman No. 45A (Dekat Masjid)',
+                'recipient_maps_url' => 'https://maps.app.goo.gl/tes123',
+            ])
+            ->assertOk()
+            ->assertJsonPath('recipient.recipient_name', 'Bpk. Hendra Wijaya')
+            ->assertJsonPath('recipient.recipient_address', 'Jl. Sudirman No. 45A (Dekat Masjid)');
+
+        $otherMaster = Recipient::withoutGlobalScope('expedition')->where('expedition_id', $exp2->id)->firstOrFail();
+        $this->actingAs($user1)
+            ->putJson(route('recipients.update', $otherMaster->id), [
+                'recipient_name' => 'Hack',
+                'recipient_phone' => '08120000',
+                'destination_province' => ['id' => '31', 'name' => 'DKI JAKARTA'],
+                'destination_city' => ['id' => '3174', 'name' => 'KOTA JAKARTA SELATAN'],
+                'destination_district' => ['id' => '317403', 'name' => 'MAMPANG PRAPATAN'],
+            ])
+            ->assertNotFound();
     }
 }

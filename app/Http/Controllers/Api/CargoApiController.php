@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Koli;
+use App\Models\Recipient;
 use App\Models\Sender;
 use App\Models\Shipment;
 use App\Services\ShipmentCreationService;
@@ -87,6 +88,7 @@ class CargoApiController extends Controller
     {
         $validated = $request->validate([
             'sender_id' => 'required|exists:senders,id',
+            'recipient_id' => 'nullable|exists:recipients,id',
             'metode_pickup' => 'required|in:DROP_OFF,PICKUP',
             'recipient_name' => 'required|string|max:255',
             'recipient_phone' => 'required|string|max:50',
@@ -141,12 +143,10 @@ class CargoApiController extends Controller
      */
     public function getRecipients()
     {
-        $recipients = Shipment::select('recipient_name', 'recipient_phone', 'recipient_address', 'recipient_maps_url', 'destination_city', 'destination_district', 'destination_village', 'destination_province')
-            ->whereNotNull('recipient_name')
-            ->groupBy('recipient_phone', 'recipient_name', 'recipient_address', 'recipient_maps_url', 'destination_city', 'destination_district', 'destination_village', 'destination_province')
-            ->orderBy('recipient_name', 'asc')
+        $recipients = Recipient::orderByDesc('updated_at')
             ->limit(50)
-            ->get();
+            ->get()
+            ->map(fn (Recipient $r) => $r->toOptionArray());
 
         return response()->json([
             'status' => 'success',

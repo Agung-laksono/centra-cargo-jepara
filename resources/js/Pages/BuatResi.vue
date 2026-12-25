@@ -3,13 +3,12 @@ import { ref, onMounted, onUnmounted, watch, computed, nextTick } from 'vue';
 import axios from 'axios';
 import localforage from 'localforage';
 import AdminLayout from '@/Layouts/AdminLayout.vue';
-import { useForm } from '@inertiajs/vue3';
+import { useForm, Head, Link, router } from '@inertiajs/vue3';
 import SwipeableTabs from '@/Components/SwipeableTabs.vue';
 import { useTabCache } from '@/Composables/useTabCache';
 import { useFilterCache } from '@/Composables/useFilterCache';
 import AppDrawer from '@/Components/AppDrawer.vue';
 import LoadMoreButton from '@/Components/LoadMoreButton.vue';
-import { Head, Link } from '@inertiajs/vue3';
 import { Browser } from '@capacitor/browser';
 import { Capacitor } from '@capacitor/core';
 
@@ -279,6 +278,7 @@ onUnmounted(() => {
 // Menggunakan useForm Inertia agar lebih mudah mengirim data ke backend nanti
 const form = useForm({
     sender_id: '',
+    recipient_id: '',
     metode_pickup: 'PICKUP', // Default ke Minta Dijemput Armada
     recipient_name: '',
     recipient_phone: '',
@@ -349,27 +349,173 @@ const selectFirstSender = () => {
 
 const searchRecipientQuery = ref('');
 const showRecipientDropdown = ref(false);
+const showPhoneDropdown = ref(false);
+const showAddressDropdown = ref(false);
+
+const localRecipients = ref([...(props.recipients || [])]);
+watch(() => props.recipients, (val) => {
+    if (Array.isArray(val)) {
+        localRecipients.value = [...val];
+    }
+});
+
+const remoteNameRecipients = ref([]);
+const remotePhoneRecipients = ref([]);
+const remoteAddressRecipients = ref([]);
+
+let nameSearchTimer = null;
+let phoneSearchTimer = null;
+let addressSearchTimer = null;
+
+const normalizePhoneForMatch = (phone) => {
+    let digits = String(phone || '').replace(/\D/g, '');
+    if (digits.startsWith('62')) {
+        digits = '0' + digits.slice(2);
+    }
+    return digits;
+};
+
+const formatRecipientRegion = (recipient) => {
+    const dist = typeof recipient.destination_district === 'object' ? recipient.destination_district?.name : recipient.destination_district;
+    const city = typeof recipient.destination_city === 'object' ? recipient.destination_city?.name : recipient.destination_city;
+    if (dist && city) return `${dist}, ${city}`;
+    return city || dist || 'Riwayat';
+};
+
+const dedupeRecipients = (list, limit = 8) => {
+    const seen = new Set();
+    const result = [];
+    for (const r of list) {
+        if (!r || !r.recipient_name) continue;
+        const key = `${String(r.recipient_name).trim().toLowerCase()}|${normalizePhoneForMatch(r.recipient_phone)}|${String(r.recipient_address || '').trim().toLowerCase()}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        result.push(r);
+        if (result.length >= limit) break;
+    }
+    return result;
+};
+
+const fetchRemoteRecipients = async (type, q, targetRef) => {
+    if (!navigator.onLine || String(q || '').trim().length < 3) {
+        targetRef.value = [];
+        return;
+    }
+    try {
+        const res = await axios.get(route('api.recipients.search'), { params: { type, q } });
+        if (Array.isArray(res.data?.recipients)) {
+            targetRef.value = res.data.recipients;
+        }
+    } catch (e) {
+        // Abaikan jika offline / gagal, tetap gunakan cache props.recipients
+    }
+};
 
 const handleRecipientBlur = () => {
-    setTimeout(() => { showRecipientDropdown.value = false; }, 300);
+    setTimeout(() => { showRecipientDropdown.value = false; }, 250);
+};
+
+const handlePhoneBlur = () => {
+    setTimeout(() => { showPhoneDropdown.value = false; }, 250);
+};
+
+const handleAddressBlur = () => {
+    setTimeout(() => { showAddressDropdown.value = false; }, 250);
+};
+
+const onRecipientNameInput = (val) => {
+    form.recipient_name = val;
+    showRecipientDropdown.value = true;
+    clearTimeout(nameSearchTimer);
+    if (String(val || '').trim().length >= 3) {
+        nameSearchTimer = setTimeout(() => fetchRemoteRecipients('name', val, remoteNameRecipients), 250);
+    } else {
+        remoteNameRecipients.value = [];
+    }
+};
+
+const onRecipientPhoneInput = () => {
+    if (isRecipientSelected.value) return;
+    const norm = normalizePhoneForMatch(form.recipient_phone);
+    clearTimeout(phoneSearchTimer);
+    if (norm.length >= 5) {
+        showPhoneDropdown.value = true;
+        phoneSearchTimer = setTimeout(() => fetchRemoteRecipients('phone', form.recipient_phone, remotePhoneRecipients), 250);
+    } else {
+        showPhoneDropdown.value = false;
+        remotePhoneRecipients.value = [];
+    }
+};
+
+const onRecipientAddressInput = () => {
+    if (isRecipientSelected.value) return;
+    const val = String(form.recipient_address || '').trim();
+    clearTimeout(addressSearchTimer);
+    if (val.length >= 4) {
+        showAddressDropdown.value = true;
+        addressSearchTimer = setTimeout(() => fetchRemoteRecipients('address', val, remoteAddressRecipients), 250);
+    } else {
+        showAddressDropdown.value = false;
+        remoteAddressRecipients.value = [];
+    }
 };
 
 const filteredRecipients = computed(() => {
-    if (!searchRecipientQuery.value) return props.recipients;
+    const combined = [...remoteNameRecipients.value, ...localRecipients.value];
+    if (!searchRecipientQuery.value) return dedupeRecipients(combined, 12);
     const query = searchRecipientQuery.value.toLowerCase();
-    return props.recipients.filter(r => 
-        r.recipient_name.toLowerCase().includes(query) || 
-        r.recipient_phone.includes(query)
+    const normQuery = normalizePhoneForMatch(searchRecipientQuery.value);
+    const matched = combined.filter(r =>
+        r.recipient_name?.toLowerCase().includes(query) ||
+        r.recipient_phone?.includes(query) ||
+        (normQuery.length >= 4 && normalizePhoneForMatch(r.recipient_phone).includes(normQuery))
     );
+    return dedupeRecipients(matched, 10);
+});
+
+const matchedPhoneRecipients = computed(() => {
+    if (isRecipientSelected.value) return [];
+    const normQuery = normalizePhoneForMatch(form.recipient_phone);
+    if (normQuery.length < 5) return [];
+
+    const combined = [...remotePhoneRecipients.value, ...localRecipients.value];
+    const matched = combined.filter(r => {
+        const normPhone = normalizePhoneForMatch(r.recipient_phone);
+        return normPhone && (normPhone.includes(normQuery) || normQuery.includes(normPhone));
+    });
+    return dedupeRecipients(matched, 6);
+});
+
+const matchedAddressRecipients = computed(() => {
+    if (isRecipientSelected.value) return [];
+    const raw = String(form.recipient_address || '').trim().toLowerCase();
+    if (raw.length < 4) return [];
+
+    const tokens = raw.split(/\s+/).filter(t => t.length >= 2);
+    if (tokens.length === 0) return [];
+
+    const combined = [...remoteAddressRecipients.value, ...localRecipients.value];
+    const matched = combined.filter(r => {
+        const addr = String(r.recipient_address || '').toLowerCase();
+        return addr.length > 0 && tokens.every(t => addr.includes(t));
+    });
+    return dedupeRecipients(matched, 6);
 });
 
 const isRecipientSelected = ref(false);
 
 const resetRecipient = () => {
     isRecipientSelected.value = false;
+    form.recipient_id = '';
     searchRecipientQuery.value = '';
     searchWilayahQuery.value = '';
     aiFillNotice.value = null;
+    showRecipientDropdown.value = false;
+    showPhoneDropdown.value = false;
+    showAddressDropdown.value = false;
+    remoteNameRecipients.value = [];
+    remotePhoneRecipients.value = [];
+    remoteAddressRecipients.value = [];
     form.recipient_name = '';
     form.recipient_phone = '';
     form.recipient_address = '';
@@ -378,12 +524,15 @@ const resetRecipient = () => {
 };
 
 const selectRecipient = async (recipient) => {
+    form.recipient_id = recipient.id || recipient.recipient_id || '';
     form.recipient_name = recipient.recipient_name;
     form.recipient_phone = recipient.recipient_phone;
     form.recipient_address = recipient.recipient_address || '';
     form.recipient_maps_url = recipient.recipient_maps_url || '';
     searchRecipientQuery.value = recipient.recipient_name;
     showRecipientDropdown.value = false;
+    showPhoneDropdown.value = false;
+    showAddressDropdown.value = false;
     isRecipientSelected.value = true;
 
     await populateWilayahHierarchy({
@@ -392,6 +541,140 @@ const selectRecipient = async (recipient) => {
         district: recipient.destination_district,
         village: recipient.destination_village,
     });
+};
+
+// ---------------------------------------------------------
+// EDIT MASTER PENERIMA (UPDATE SEKALI UNTUK SEMUA RESI BERIKUTNYA)
+// ---------------------------------------------------------
+const isEditRecipientModalOpen = ref(false);
+const isSavingRecipient = ref(false);
+const editRecipientError = ref('');
+const editRecipientData = ref({
+    id: '',
+    recipient_name: '',
+    recipient_phone: '',
+    recipient_address: '',
+    recipient_maps_url: '',
+    destination_village: '',
+});
+const editProvinceId = ref('');
+const editCityId = ref('');
+const editDistrictId = ref('');
+const editCities = ref([]);
+const editDistricts = ref([]);
+const editVillages = ref([]);
+let isProgrammaticEditWilayah = false;
+
+watch(editProvinceId, async (newId) => {
+    if (isProgrammaticEditWilayah) return;
+    editCities.value = [];
+    editDistricts.value = [];
+    editVillages.value = [];
+    editCityId.value = '';
+    editDistrictId.value = '';
+    editRecipientData.value.destination_village = '';
+    if (newId) {
+        editCities.value = await fetchWilayahData(`/api/wilayah/regencies/${newId}`, 'regency', newId);
+    }
+});
+
+watch(editCityId, async (newId) => {
+    if (isProgrammaticEditWilayah) return;
+    editDistricts.value = [];
+    editVillages.value = [];
+    editDistrictId.value = '';
+    editRecipientData.value.destination_village = '';
+    if (newId) {
+        editDistricts.value = await fetchWilayahData(`/api/wilayah/districts/${newId}`, 'district', newId);
+    }
+});
+
+watch(editDistrictId, async (newId) => {
+    if (isProgrammaticEditWilayah) return;
+    editVillages.value = [];
+    editRecipientData.value.destination_village = '';
+    if (newId) {
+        editVillages.value = await fetchWilayahData(`/api/wilayah/villages/${newId}`, 'village', newId);
+    }
+});
+
+const openEditRecipientModal = async () => {
+    if (!form.recipient_id) return;
+    editRecipientError.value = '';
+    editRecipientData.value = {
+        id: form.recipient_id,
+        recipient_name: form.recipient_name,
+        recipient_phone: form.recipient_phone,
+        recipient_address: form.recipient_address || '',
+        recipient_maps_url: form.recipient_maps_url || '',
+        destination_village: form.destination_village || '',
+    };
+    isEditRecipientModalOpen.value = true;
+
+    isProgrammaticEditWilayah = true;
+    try {
+        if (provinces.value.length === 0) {
+            provinces.value = await fetchWilayahData('/api/wilayah/provinces', 'provinces');
+        }
+        editProvinceId.value = selectedProvinceId.value || '';
+        editCities.value = editProvinceId.value
+            ? await fetchWilayahData(`/api/wilayah/regencies/${editProvinceId.value}`, 'regency', editProvinceId.value)
+            : [];
+        editCityId.value = selectedCityId.value || '';
+        editDistricts.value = editCityId.value
+            ? await fetchWilayahData(`/api/wilayah/districts/${editCityId.value}`, 'district', editCityId.value)
+            : [];
+        editDistrictId.value = selectedDistrictId.value || '';
+        editVillages.value = editDistrictId.value
+            ? await fetchWilayahData(`/api/wilayah/villages/${editDistrictId.value}`, 'village', editDistrictId.value)
+            : [];
+    } finally {
+        await nextTick();
+        isProgrammaticEditWilayah = false;
+    }
+};
+
+const saveEditedRecipient = async () => {
+    if (!editRecipientData.value.id) return;
+    const prov = provinces.value.find(p => String(p.id) === String(editProvinceId.value));
+    const city = editCities.value.find(c => String(c.id) === String(editCityId.value));
+    const dist = editDistricts.value.find(d => String(d.id) === String(editDistrictId.value));
+
+    if (!editRecipientData.value.recipient_name.trim() || !editRecipientData.value.recipient_phone.trim() || !prov || !city || !dist) {
+        editRecipientError.value = 'Nama, No. WhatsApp, Provinsi, Kota/Kab, dan Kecamatan wajib diisi.';
+        return;
+    }
+
+    isSavingRecipient.value = true;
+    editRecipientError.value = '';
+    try {
+        const res = await axios.put(route('recipients.update', editRecipientData.value.id), {
+            recipient_name: editRecipientData.value.recipient_name,
+            recipient_phone: editRecipientData.value.recipient_phone,
+            recipient_address: editRecipientData.value.recipient_address,
+            recipient_maps_url: editRecipientData.value.recipient_maps_url,
+            destination_province: { id: prov.id, name: prov.name },
+            destination_city: { id: city.id, name: city.name },
+            destination_district: { id: dist.id, name: dist.name },
+            destination_village: editRecipientData.value.destination_village || null,
+        });
+
+        const updated = res.data?.recipient;
+        if (updated) {
+            const idx = localRecipients.value.findIndex(r => String(r.id || r.recipient_id) === String(updated.id));
+            if (idx >= 0) {
+                localRecipients.value.splice(idx, 1, updated);
+            } else {
+                localRecipients.value.unshift(updated);
+            }
+            await selectRecipient(updated);
+        }
+        isEditRecipientModalOpen.value = false;
+    } catch (err) {
+        editRecipientError.value = err.response?.data?.message || 'Gagal memperbarui Master Penerima.';
+    } finally {
+        isSavingRecipient.value = false;
+    }
 };
 
 const selectFirstRecipient = () => {
@@ -696,6 +979,20 @@ const hapusItem = (index) => {
     }
 };
 
+const resetResiFormState = () => {
+    form.reset();
+    selectedProvinceId.value = '';
+    selectedCityId.value = '';
+    selectedDistrictId.value = '';
+    searchSenderQuery.value = '';
+    searchRecipientQuery.value = '';
+    searchWilayahQuery.value = '';
+    isRecipientSelected.value = false;
+    aiFillNotice.value = null;
+    currentStep.value = 1;
+    maxStepReached.value = 1;
+};
+
 const simpanResi = () => {
     const dataToSave = {
         ...form.data(),
@@ -706,14 +1003,7 @@ const simpanResi = () => {
     if (!navigator.onLine) {
         queueResiSync(dataToSave);
         alert("OFFLINE MODE: Resi sementara disimpan di HP Anda. Resi akan dikirim ke server dan diterbitkan secara resmi ketika internet kembali.");
-        form.reset();
-        selectedProvinceId.value = '';
-        selectedCityId.value = '';
-        selectedDistrictId.value = '';
-        searchSenderQuery.value = '';
-        searchRecipientQuery.value = '';
-        currentStep.value = 1;
-        maxStepReached.value = 1;
+        resetResiFormState();
         return;
     }
 
@@ -775,14 +1065,7 @@ const simpanResi = () => {
             }
             
             // Reset form langsung setelah resi dibuat
-            form.reset();
-            selectedProvinceId.value = '';
-            selectedCityId.value = '';
-            selectedDistrictId.value = '';
-            searchSenderQuery.value = '';
-            searchRecipientQuery.value = '';
-            currentStep.value = 1;
-            maxStepReached.value = 1;
+            resetResiFormState();
 
             showSuccessAlert.value = true;
         },
@@ -1190,6 +1473,111 @@ const processRecipientWithAi = async () => {
         isParsingMessage.value = false;
     }
 };
+
+// ---------------------------------------------------------
+// KONFIRMASI SAAT KELUAR HALAMAN DENGAN DATA BELUM SELESAI
+// ---------------------------------------------------------
+const isLeaveConfirmModalOpen = ref(false);
+const pendingNavigationVisit = ref(null);
+let allowLeavePageOnce = false;
+let removeInertiaBeforeListener = null;
+
+const hasUnsavedResiInput = computed(() => {
+    if (form.processing) return false;
+
+    const hasSender = Boolean(form.sender_id) || Boolean(searchSenderQuery.value?.trim());
+    const hasPickupChanged = form.metode_pickup !== 'PICKUP';
+    const hasRecipient = Boolean(
+        form.recipient_name?.trim() ||
+        form.recipient_phone?.trim() ||
+        searchRecipientQuery.value?.trim() ||
+        searchWilayahQuery.value?.trim() ||
+        selectedProvinceId.value ||
+        selectedCityId.value ||
+        selectedDistrictId.value ||
+        form.destination_village ||
+        form.recipient_address?.trim() ||
+        form.recipient_maps_url?.trim()
+    );
+    const hasItems = form.items.length > 1 || form.items.some(item =>
+        Boolean(item.name?.trim() || item.unit || item.qty || item.koli_per_item)
+    );
+    const hasFinance = Boolean(
+        form.payment_type !== 'COD' ||
+        form.freight_payer !== 'SENDER' ||
+        (form.goods_value && String(form.goods_value).trim() !== '' && String(form.goods_value) !== '0') ||
+        (form.freight_fee && String(form.freight_fee).trim() !== '')
+    );
+
+    return hasSender || hasPickupChanged || hasRecipient || hasItems || hasFinance;
+});
+
+const cancelLeavePage = () => {
+    isLeaveConfirmModalOpen.value = false;
+    pendingNavigationVisit.value = null;
+};
+
+const confirmLeavePage = () => {
+    const target = pendingNavigationVisit.value;
+    isLeaveConfirmModalOpen.value = false;
+    pendingNavigationVisit.value = null;
+
+    if (!target) return;
+
+    allowLeavePageOnce = true;
+    router.visit(target.url, {
+        method: target.method,
+        data: target.data,
+        replace: target.replace,
+        preserveScroll: target.preserveScroll,
+        preserveState: target.preserveState,
+        onFinish: () => {
+            allowLeavePageOnce = false;
+        },
+    });
+};
+
+const handleBeforeUnload = (e) => {
+    if (hasUnsavedResiInput.value && !allowLeavePageOnce) {
+        e.preventDefault();
+        e.returnValue = '';
+    }
+};
+
+onMounted(() => {
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    removeInertiaBeforeListener = router.on('before', (event) => {
+        if (allowLeavePageOnce || !hasUnsavedResiInput.value) return;
+
+        const visit = event.detail?.visit;
+        if (!visit) return;
+
+        const method = String(visit.method || 'get').toLowerCase();
+        const targetPath = new URL(String(visit.url), window.location.origin).pathname;
+        const isLeavingRoute = targetPath !== window.location.pathname;
+        const isPageNavigation = method === 'get' || targetPath.endsWith('/logout');
+
+        if (!isLeavingRoute || !isPageNavigation) return;
+
+        event.preventDefault();
+        pendingNavigationVisit.value = {
+            url: visit.url,
+            method: visit.method,
+            data: visit.data,
+            replace: visit.replace,
+            preserveScroll: visit.preserveScroll,
+            preserveState: visit.preserveState,
+        };
+        isLeaveConfirmModalOpen.value = true;
+    });
+});
+
+onUnmounted(() => {
+    window.removeEventListener('beforeunload', handleBeforeUnload);
+    if (typeof removeInertiaBeforeListener === 'function') {
+        removeInertiaBeforeListener();
+    }
+});
 </script>
 
 <template>
@@ -1252,20 +1640,20 @@ const processRecipientWithAi = async () => {
 
 
 
-        <div class="flex flex-col lg:flex-row items-start gap-6 lg:gap-8 relative pb-24 pt-2 md:pt-3 xl:pt-4 w-full transition-all duration-300">
+        <div class="flex flex-col lg:flex-row items-start gap-6 lg:gap-8 relative pb-6 md:pb-8 lg:pb-4 pt-0.5 md:pt-1 xl:pt-2 w-full transition-all duration-300">
         <SwipeableTabs v-model="activeTab" :tabs="[{ id: 'form' }, { id: 'list' }]">
             <template #form>
         <!-- ==========================================
              FORMULIR PENGISIAN
              ========================================== -->
-        <div class="max-w-4xl mx-auto md:mt-4 h-full">
+        <div class="max-w-5xl mx-auto h-full">
 
-            <form autocomplete='off' @submit.prevent="simpanResi" class="space-y-4 md:space-y-6">
+            <form autocomplete='off' @submit.prevent="simpanResi" class="space-y-2.5 md:space-y-3">
                 
                 <!-- ==========================================
                      BREADCRUMB STEPPER 1 BARIS + STRIP RINGKASAN
                      ========================================== -->
-                <div class="space-y-1.5 mb-3 md:mb-4">
+                <div class="space-y-1 mb-2 md:mb-2.5">
                     <nav
                         aria-label="Langkah Pembuatan Resi"
                         class="bg-white rounded-xl border border-gray-200/80 px-2 py-1.5 sm:px-3.5 sm:py-2 shadow-sm flex items-center justify-between gap-0.5 sm:gap-2 overflow-x-auto no-scrollbar"
@@ -1433,10 +1821,10 @@ const processRecipientWithAi = async () => {
                     </div>
                     
                     <!-- Row 2: Penerima -->
-                    <div v-show="currentStep === 2" class="space-y-4 transition-all duration-500">
+                    <div v-show="currentStep === 2" class="space-y-2.5 md:space-y-3 transition-all duration-500">
                         <div class="bg-white rounded-2xl border border-gray-200/80 shadow-md hover:shadow-lg transition-shadow duration-300 relative">
                             <!-- Header Langkah 2 + Tombol Opsional Isi dari Pesan (AI) -->
-                            <div class="bg-gray-50/80 px-4 py-3 border-b border-gray-100 flex flex-wrap justify-between items-center gap-2 rounded-t-2xl">
+                            <div class="bg-gray-50/80 px-4 py-2 md:py-2.5 border-b border-gray-100 flex flex-wrap justify-between items-center gap-2 rounded-t-2xl">
                                 <div class="flex items-center gap-2">
                                     <span class="bg-gray-200 text-gray-700 text-[10px] font-bold px-2 py-0.5 rounded shadow-sm">LANGKAH 2</span>
                                     <h3 class="font-bold text-dark text-sm md:text-base flex items-center gap-1.5"><i class="ri-user-location-fill text-gray-600"></i> Data Penerima</h3>
@@ -1444,7 +1832,7 @@ const processRecipientWithAi = async () => {
                                 <button
                                     type="button"
                                     @click="openAutofillModal"
-                                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#8B5E34]/10 hover:bg-[#8B5E34] text-[#8B5E34] hover:text-white border border-[#8B5E34]/25 text-xs font-bold transition-all shadow-sm"
+                                    class="inline-flex items-center gap-1.5 px-3 py-1 md:py-1.5 rounded-xl bg-[#8B5E34]/10 hover:bg-[#8B5E34] text-[#8B5E34] hover:text-white border border-[#8B5E34]/25 text-xs font-bold transition-all shadow-sm"
                                     title="Tempel pesan chat konsumen tanpa template untuk mengisi kolom & pilihan wilayah otomatis dengan AI"
                                 >
                                     <i class="ri-sparkling-line text-sm"></i>
@@ -1453,9 +1841,9 @@ const processRecipientWithAi = async () => {
                             </div>
 
                             <!-- Banner Hasil Pengisian AI -->
-                            <div v-if="aiFillNotice" class="mx-5 mt-4 p-3 rounded-xl border text-xs flex items-start justify-between gap-2"
+                            <div v-if="aiFillNotice" class="mx-4 mt-2.5 p-2.5 rounded-xl border text-xs flex items-start justify-between gap-2"
                                  :class="aiFillNotice.type === 'success' ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-amber-50 border-amber-200 text-amber-900'">
-                                <div class="space-y-1">
+                                <div class="space-y-0.5">
                                     <div class="font-bold flex items-center gap-1.5">
                                         <i :class="aiFillNotice.type === 'success' ? 'ri-checkbox-circle-fill text-emerald-600' : 'ri-alert-line text-amber-600'"></i>
                                         <span>{{ aiFillNotice.title }}</span>
@@ -1470,147 +1858,227 @@ const processRecipientWithAi = async () => {
                                 </button>
                             </div>
                         
-                            <div class="p-5 md:p-6 space-y-4">
-                                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">
-                            <!-- Autocomplete Nama Lengkap Penerima -->
-                            <div class="relative z-[50]">
-                                <label class="block text-sm font-medium text-gray-700 mb-1">Nama Lengkap <span class="text-red-500">*</span></label>
-                                <div class="relative">
-                                    <input 
-                                        type="text" 
-                                        autocomplete="off"
-                                        v-model="searchRecipientQuery" 
-                                        :disabled="isRecipientSelected"
-                                        @focus="!isRecipientSelected && (showRecipientDropdown = true)"
-                                        @blur="handleRecipientBlur"
-                                        @keydown.enter.prevent="selectFirstRecipient"
-                                        @input="showRecipientDropdown = true; form.recipient_name = $event.target.value"
-                                        placeholder="Ketik Bpk. Andi atau pilih dari riwayat..." 
-                                        class="w-full bg-gray-50 border border-gray-200 text-gray-800 rounded-xl px-4 py-3 pl-11 pr-10 focus:bg-white focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-all disabled:opacity-80 disabled:bg-gray-100 disabled:cursor-not-allowed"
-                                    >
-                                    <i class="ri-user-search-line absolute left-4 top-3.5 text-gray-400 text-lg"></i>
-                                    <!-- Tombol X jika terpilih -->
-                                    <button v-if="isRecipientSelected" @click="resetRecipient" type="button" class="absolute inset-y-0 right-0 pr-4 flex items-center text-red-500 hover:text-red-700">
-                                        <i class="ri-close-circle-fill text-xl"></i>
-                                    </button>
-                                </div>
-                                <!-- Dropdown Suggestion -->
-                                <div v-if="showRecipientDropdown && filteredRecipients.length > 0" 
-                                     @mousedown.prevent
-                                     class="absolute z-20 w-full mt-2 bg-white border border-gray-100 rounded-xl shadow-xl overflow-hidden max-h-60 overflow-y-auto">
-                                    <ul>
-                                        <li v-for="recipient in filteredRecipients" :key="recipient.recipient_phone"
-                                            @mousedown.prevent="selectRecipient(recipient)"
-                                            @click="selectRecipient(recipient)"
-                                            class="px-4 py-3 hover:bg-primary/5 cursor-pointer border-b border-gray-50 last:border-0 transition-colors flex items-center justify-between group">
-                                            <div>
-                                                <div class="font-bold text-gray-800 group-hover:text-primary transition-colors">{{ recipient.recipient_name }}</div>
-                                                <div class="text-xs text-gray-500"><i class="ri-map-pin-line mr-1"></i>{{ (typeof recipient.destination_city === 'object' ? recipient.destination_city?.name : recipient.destination_city) || 'Riwayat' }}</div>
+                            <div class="p-3.5 md:p-4">
+                                <div class="grid grid-cols-1 md:grid-cols-12 gap-2.5 md:gap-3">
+                                    <!-- Autocomplete Nama Lengkap Penerima -->
+                                    <div class="relative z-[50] col-span-1 md:col-span-7">
+                                        <label class="block text-xs font-semibold text-gray-700 mb-1">Nama Lengkap <span class="text-red-500">*</span></label>
+                                        <div class="relative">
+                                            <input 
+                                                type="text" 
+                                                autocomplete="off"
+                                                v-model="searchRecipientQuery" 
+                                                :disabled="isRecipientSelected"
+                                                @focus="!isRecipientSelected && (showRecipientDropdown = true)"
+                                                @blur="handleRecipientBlur"
+                                                @keydown.enter.prevent="selectFirstRecipient"
+                                                @input="onRecipientNameInput($event.target.value)"
+                                                placeholder="Ketik Bpk. Andi atau pilih dari riwayat..." 
+                                                class="w-full bg-gray-50 border border-gray-200 text-gray-800 rounded-xl px-3.5 py-2 pl-9 text-sm focus:bg-white focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-all disabled:opacity-80 disabled:bg-gray-100 disabled:cursor-not-allowed"
+                                                :class="isRecipientSelected && form.recipient_id ? 'pr-16' : 'pr-9'"
+                                            >
+                                            <i class="ri-user-search-line absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-base"></i>
+                                            <!-- Tombol Edit Master & Reset jika terpilih -->
+                                            <div v-if="isRecipientSelected" class="absolute inset-y-0 right-0 pr-2.5 flex items-center gap-1">
+                                                <button v-if="form.recipient_id" @click="openEditRecipientModal" type="button" class="p-1 text-primary hover:bg-primary/10 rounded-md transition-colors" title="Edit Master Penerima">
+                                                    <i class="ri-edit-box-line text-base"></i>
+                                                </button>
+                                                <button @click="resetRecipient" type="button" class="text-red-500 hover:text-red-700 flex items-center" title="Ubah / reset penerima">
+                                                    <i class="ri-close-circle-fill text-lg"></i>
+                                                </button>
                                             </div>
-                                            <div class="text-xs font-medium text-gray-400 bg-gray-100 px-2 py-1 rounded-md">{{ recipient.recipient_phone }}</div>
-                                        </li>
-                                    </ul>
-                                </div>
-                            </div>
-                            <div>
-                                <label class="block text-sm font-medium text-gray-700 mb-1">No. WhatsApp Penerima <span class="text-red-500">*</span></label>
-                                <input autocomplete='off' type="tel" v-model="form.recipient_phone" :disabled="isRecipientSelected" placeholder="0812xxxxxx" class="w-full bg-gray-50 border border-gray-200 text-gray-800 rounded-xl px-4 py-3 focus:bg-white focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-all disabled:opacity-80 disabled:bg-gray-100 disabled:cursor-not-allowed">
-                            </div>
-                            
-                            <!-- Area Wilayah Dinamis (EMSIFA API) -->
-                            <div class="col-span-1 md:col-span-2">
-                                <label class="block text-sm font-medium text-gray-700 mb-1">Cari Wilayah (Kecamatan / Kelurahan)</label>
-                                <div class="relative mb-4 z-[45]">
-                                    <input 
-                                        type="text" 
-                                        autocomplete="off"
-                                        v-model="searchWilayahQuery" 
-                                        :disabled="isRecipientSelected"
-                                        @input="searchWilayah"
-                                        @focus="!isRecipientSelected && searchWilayahQuery.length >= 3 && (showWilayahDropdown = true)"
-                                        @blur="handleWilayahBlur"
-                                        @keydown.enter.prevent="selectFirstWilayah"
-                                        placeholder="Ketik nama kecamatan atau desa..." 
-                                        class="w-full bg-white border border-gray-300 text-gray-800 rounded-xl px-4 py-3 pl-11 focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none shadow-sm transition-all disabled:opacity-80 disabled:bg-gray-100 disabled:cursor-not-allowed"
-                                    >
-                                    <i class="ri-search-line absolute left-4 top-3.5 text-gray-400 text-lg"></i>
-                                    <!-- Dropdown Wilayah -->
-                                    <div v-if="showWilayahDropdown && wilayahResults.length > 0" 
-                                         @mousedown.prevent
-                                         class="absolute w-full mt-2 bg-white border border-gray-100 rounded-xl shadow-xl overflow-hidden max-h-60 overflow-y-auto">
-                                        <ul>
-                                            <li v-for="wil in wilayahResults" :key="wil.village_id"
-                                                @mousedown.prevent="selectWilayah(wil)"
-                                                @click="selectWilayah(wil)"
-                                                class="px-4 py-3 hover:bg-primary/5 cursor-pointer border-b border-gray-50 last:border-0 transition-colors">
-                                                <div class="font-bold text-gray-800">{{ wil.village_name }}, {{ wil.district_name }}</div>
-                                                <div class="text-xs text-gray-500">{{ wil.city_name }}, {{ wil.province_name }}</div>
-                                            </li>
-                                        </ul>
+                                        </div>
+                                        <!-- Dropdown Suggestion Nama -->
+                                        <div v-if="showRecipientDropdown && filteredRecipients.length > 0" 
+                                             @mousedown.prevent
+                                             class="absolute z-30 w-full mt-1 bg-white border border-gray-200 rounded-xl shadow-xl overflow-hidden max-h-56 overflow-y-auto">
+                                            <ul>
+                                                <li v-for="recipient in filteredRecipients" :key="`${recipient.recipient_name}-${recipient.recipient_phone}-${recipient.recipient_address}`"
+                                                    @mousedown.prevent="selectRecipient(recipient)"
+                                                    @click="selectRecipient(recipient)"
+                                                    class="px-3.5 py-2 hover:bg-primary/5 cursor-pointer border-b border-gray-50 last:border-0 transition-colors flex items-center justify-between gap-2 group">
+                                                    <div class="min-w-0 flex-1">
+                                                        <div class="font-bold text-sm text-gray-800 group-hover:text-primary transition-colors truncate">{{ recipient.recipient_name }}</div>
+                                                        <div class="text-[11px] text-gray-500 truncate">
+                                                            <i class="ri-map-pin-line mr-0.5"></i>{{ formatRecipientRegion(recipient) }}<span v-if="recipient.recipient_address"> &bull; {{ recipient.recipient_address }}</span>
+                                                        </div>
+                                                    </div>
+                                                    <div class="text-[11px] font-medium text-gray-500 bg-gray-100 px-2 py-0.5 rounded-md shrink-0">{{ recipient.recipient_phone }}</div>
+                                                </li>
+                                            </ul>
+                                        </div>
                                     </div>
-                                </div>
-                                <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
-                                    <div>
-                                        <label class="block text-sm font-medium text-gray-700 mb-1">Provinsi Tujuan <span class="text-red-500">*</span></label>
-                                        <select v-model="selectedProvinceId" :disabled="isRecipientSelected" class="w-full bg-gray-50 border border-gray-200 text-gray-800 rounded-xl px-4 py-3 focus:bg-white focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-all disabled:opacity-80 disabled:bg-gray-100 disabled:cursor-not-allowed">
-                                            <option value="">Pilih Provinsi...</option>
-                                            <option v-for="prov in provinces" :key="prov.id" :value="prov.id">{{ prov.name }}</option>
-                                        </select>
+                                    <div class="relative z-[49] col-span-1 md:col-span-5">
+                                        <label class="block text-xs font-semibold text-gray-700 mb-1">No. WhatsApp Penerima <span class="text-red-500">*</span></label>
+                                        <input
+                                            autocomplete="off"
+                                            type="tel"
+                                            v-model="form.recipient_phone"
+                                            :disabled="isRecipientSelected"
+                                            @focus="!isRecipientSelected && normalizePhoneForMatch(form.recipient_phone).length >= 5 && (showPhoneDropdown = true)"
+                                            @blur="handlePhoneBlur"
+                                            @input="onRecipientPhoneInput"
+                                            placeholder="0812xxxxxx"
+                                            class="w-full bg-gray-50 border border-gray-200 text-gray-800 rounded-xl px-3.5 py-2 text-sm focus:bg-white focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-all disabled:opacity-80 disabled:bg-gray-100 disabled:cursor-not-allowed"
+                                        >
+                                        <!-- Deteksi Duplikat / Data Lama Berdasarkan No. WhatsApp -->
+                                        <div v-if="showPhoneDropdown && matchedPhoneRecipients.length > 0"
+                                             @mousedown.prevent
+                                             class="absolute z-30 w-full mt-1 bg-white border border-amber-200 rounded-xl shadow-xl overflow-hidden max-h-52 overflow-y-auto">
+                                            <div class="px-3 py-1.5 bg-amber-50 border-b border-amber-100 text-[10px] font-bold text-amber-800 flex items-center gap-1">
+                                                <i class="ri-sparkling-line"></i> Nomor sudah ada — klik untuk isi otomatis
+                                            </div>
+                                            <ul>
+                                                <li v-for="recipient in matchedPhoneRecipients" :key="`ph-${recipient.recipient_name}-${recipient.recipient_phone}-${recipient.recipient_address}`"
+                                                    @mousedown.prevent="selectRecipient(recipient)"
+                                                    @click="selectRecipient(recipient)"
+                                                    class="px-3 py-2 hover:bg-primary/5 cursor-pointer border-b border-gray-50 last:border-0 transition-colors group">
+                                                    <div class="flex items-center justify-between gap-2">
+                                                        <span class="font-bold text-xs text-gray-800 group-hover:text-primary truncate">{{ recipient.recipient_name }}</span>
+                                                        <span class="text-[11px] font-bold text-[#8B5E34] bg-[#8B5E34]/10 px-1.5 py-0.5 rounded shrink-0">{{ recipient.recipient_phone }}</span>
+                                                    </div>
+                                                    <div class="text-[11px] text-gray-500 truncate mt-0.5">
+                                                        <i class="ri-map-pin-line mr-0.5"></i>{{ formatRecipientRegion(recipient) }}<span v-if="recipient.recipient_address"> &bull; {{ recipient.recipient_address }}</span>
+                                                    </div>
+                                                </li>
+                                            </ul>
+                                        </div>
                                     </div>
-                                    <div>
-                                        <label class="block text-sm font-medium text-gray-700 mb-1">Kota/Kab <span class="text-red-500">*</span></label>
-                                        <select v-model="selectedCityId" :disabled="!selectedProvinceId || cities.length === 0 || isRecipientSelected" class="w-full bg-gray-50 border border-gray-200 text-gray-800 rounded-xl px-4 py-3 focus:bg-white focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-all disabled:opacity-50 disabled:cursor-not-allowed">
-                                            <option value="">Pilih Kota...</option>
-                                            <option v-for="city in cities" :key="city.id" :value="city.id">{{ city.name }}</option>
-                                        </select>
+                                    
+                                    <!-- Area Wilayah Dinamis (EMSIFA API) -->
+                                    <div class="col-span-1 md:col-span-12 bg-gray-50/70 border border-gray-200/80 rounded-xl p-2.5 md:p-3 space-y-2">
+                                        <div class="flex flex-col md:flex-row md:items-center gap-1.5 md:gap-3">
+                                            <label class="text-xs font-semibold text-gray-700 shrink-0 flex items-center gap-1.5 whitespace-nowrap">
+                                                <i class="ri-map-pin-2-line text-primary"></i>
+                                                <span>Cari Wilayah</span>
+                                                <span class="text-[11px] font-normal text-gray-400">(Kec. / Kel.)</span>
+                                            </label>
+                                            <div class="relative flex-1 z-[45]">
+                                                <input 
+                                                    type="text" 
+                                                    autocomplete="off"
+                                                    v-model="searchWilayahQuery" 
+                                                    :disabled="isRecipientSelected"
+                                                    @input="searchWilayah"
+                                                    @focus="!isRecipientSelected && searchWilayahQuery.length >= 3 && (showWilayahDropdown = true)"
+                                                    @blur="handleWilayahBlur"
+                                                    @keydown.enter.prevent="selectFirstWilayah"
+                                                    placeholder="Ketik nama kecamatan atau desa untuk isi cepat..." 
+                                                    class="w-full bg-white border border-gray-300 text-gray-800 rounded-lg px-3.5 py-1.5 md:py-2 pl-9 text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none shadow-sm transition-all disabled:opacity-80 disabled:bg-gray-100 disabled:cursor-not-allowed"
+                                                >
+                                                <i class="ri-search-line absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-base"></i>
+                                                <!-- Dropdown Wilayah -->
+                                                <div v-if="showWilayahDropdown && wilayahResults.length > 0" 
+                                                     @mousedown.prevent
+                                                     class="absolute z-50 w-full mt-1 bg-white border border-gray-100 rounded-xl shadow-xl overflow-hidden max-h-52 overflow-y-auto">
+                                                    <ul>
+                                                        <li v-for="wil in wilayahResults" :key="wil.village_id"
+                                                            @mousedown.prevent="selectWilayah(wil)"
+                                                            @click="selectWilayah(wil)"
+                                                            class="px-3.5 py-2 hover:bg-primary/5 cursor-pointer border-b border-gray-50 last:border-0 transition-colors">
+                                                            <div class="font-bold text-sm text-gray-800">{{ wil.village_name }}, {{ wil.district_name }}</div>
+                                                            <div class="text-xs text-gray-500">{{ wil.city_name }}, {{ wil.province_name }}</div>
+                                                        </li>
+                                                    </ul>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div class="grid grid-cols-2 md:grid-cols-4 gap-2 md:gap-2.5">
+                                            <div>
+                                                <label class="block text-[11px] md:text-xs font-medium text-gray-600 mb-0.5 md:mb-1">Provinsi Tujuan <span class="text-red-500">*</span></label>
+                                                <select v-model="selectedProvinceId" :disabled="isRecipientSelected" class="w-full bg-white border border-gray-200 text-gray-800 rounded-lg px-2.5 md:px-3 py-1.5 md:py-2 text-xs md:text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-all disabled:opacity-80 disabled:bg-gray-100 disabled:cursor-not-allowed">
+                                                    <option value="">Pilih Provinsi...</option>
+                                                    <option v-for="prov in provinces" :key="prov.id" :value="prov.id">{{ prov.name }}</option>
+                                                </select>
+                                            </div>
+                                            <div>
+                                                <label class="block text-[11px] md:text-xs font-medium text-gray-600 mb-0.5 md:mb-1">Kota/Kab <span class="text-red-500">*</span></label>
+                                                <select v-model="selectedCityId" :disabled="!selectedProvinceId || cities.length === 0 || isRecipientSelected" class="w-full bg-white border border-gray-200 text-gray-800 rounded-lg px-2.5 md:px-3 py-1.5 md:py-2 text-xs md:text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-all disabled:opacity-50 disabled:cursor-not-allowed">
+                                                    <option value="">Pilih Kota...</option>
+                                                    <option v-for="city in cities" :key="city.id" :value="city.id">{{ city.name }}</option>
+                                                </select>
+                                            </div>
+                                            <div>
+                                                <label class="block text-[11px] md:text-xs font-medium text-gray-600 mb-0.5 md:mb-1">Kecamatan <span class="text-red-500">*</span></label>
+                                                <select v-model="selectedDistrictId" :disabled="!selectedCityId || districts.length === 0 || isRecipientSelected" class="w-full bg-white border border-gray-200 text-gray-800 rounded-lg px-2.5 md:px-3 py-1.5 md:py-2 text-xs md:text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-all disabled:opacity-50 disabled:cursor-not-allowed">
+                                                    <option value="">Pilih Kecamatan...</option>
+                                                    <option v-for="dist in districts" :key="dist.id" :value="dist.id">{{ dist.name }}</option>
+                                                </select>
+                                            </div>
+                                            <div>
+                                                <label class="block text-[11px] md:text-xs font-medium text-gray-600 mb-0.5 md:mb-1">Kelurahan / Desa</label>
+                                                <select v-model="form.destination_village" :disabled="!selectedDistrictId || villages.length === 0 || isRecipientSelected" class="w-full bg-white border border-gray-200 text-gray-800 rounded-lg px-2.5 md:px-3 py-1.5 md:py-2 text-xs md:text-sm focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-all disabled:opacity-50 disabled:cursor-not-allowed">
+                                                    <option value="">Pilih Kelurahan...</option>
+                                                    <option v-for="vil in villages" :key="vil.id" :value="vil.name">{{ vil.name }}</option>
+                                                </select>
+                                            </div>
+                                        </div>
                                     </div>
-                                    <div>
-                                        <label class="block text-sm font-medium text-gray-700 mb-1">Kecamatan <span class="text-red-500">*</span></label>
-                                        <select v-model="selectedDistrictId" :disabled="!selectedCityId || districts.length === 0 || isRecipientSelected" class="w-full bg-gray-50 border border-gray-200 text-gray-800 rounded-xl px-4 py-3 focus:bg-white focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-all disabled:opacity-50 disabled:cursor-not-allowed">
-                                            <option value="">Pilih Kecamatan...</option>
-                                            <option v-for="dist in districts" :key="dist.id" :value="dist.id">{{ dist.name }}</option>
-                                        </select>
-                                    </div>
-                                    <div>
-                                        <label class="block text-sm font-medium text-gray-700 mb-1">Kelurahan / Desa</label>
-                                        <select v-model="form.destination_village" :disabled="!selectedDistrictId || villages.length === 0 || isRecipientSelected" class="w-full bg-gray-50 border border-gray-200 text-gray-800 rounded-xl px-4 py-3 focus:bg-white focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-all disabled:opacity-50 disabled:cursor-not-allowed">
-                                            <option value="">Pilih Kelurahan...</option>
-                                            <option v-for="vil in villages" :key="vil.id" :value="vil.name">{{ vil.name }}</option>
-                                        </select>
-                                    </div>
-                                </div>
-                            </div>
 
-                            <div class="col-span-1 md:col-span-2">
-                                <label class="block text-sm font-medium text-gray-700 mb-1">Alamat Lengkap</label>
-                                <textarea v-model="form.recipient_address" :disabled="isRecipientSelected" rows="2" placeholder="Jalan, RT/RW, Patokan Rumah..." class="w-full bg-gray-50 border border-gray-200 text-gray-800 rounded-xl px-4 py-3 focus:bg-white focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-all disabled:opacity-80 disabled:bg-gray-100 disabled:cursor-not-allowed"></textarea>
-                            </div>
+                                    <div class="relative z-[40] col-span-1 md:col-span-7">
+                                        <label class="block text-xs font-semibold text-gray-700 mb-1">Alamat Lengkap</label>
+                                        <textarea
+                                            v-model="form.recipient_address"
+                                            :disabled="isRecipientSelected"
+                                            @focus="!isRecipientSelected && String(form.recipient_address || '').trim().length >= 4 && (showAddressDropdown = true)"
+                                            @blur="handleAddressBlur"
+                                            @input="onRecipientAddressInput"
+                                            rows="2"
+                                            placeholder="Jalan, RT/RW, Patokan Rumah..."
+                                            class="w-full bg-gray-50 border border-gray-200 text-gray-800 rounded-xl px-3.5 py-1.5 text-sm leading-snug focus:bg-white focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-all resize-none disabled:opacity-80 disabled:bg-gray-100 disabled:cursor-not-allowed"
+                                        ></textarea>
+                                        <!-- Deteksi Duplikat / Data Lama Berdasarkan Alamat -->
+                                        <div v-if="showAddressDropdown && matchedAddressRecipients.length > 0"
+                                             @mousedown.prevent
+                                             class="absolute z-30 w-full mt-1 bg-white border border-amber-200 rounded-xl shadow-xl overflow-hidden max-h-48 overflow-y-auto">
+                                            <div class="px-3 py-1.5 bg-amber-50 border-b border-amber-100 text-[10px] font-bold text-amber-800 flex items-center gap-1">
+                                                <i class="ri-sparkling-line"></i> Alamat serupa ditemukan — klik untuk isi otomatis
+                                            </div>
+                                            <ul>
+                                                <li v-for="recipient in matchedAddressRecipients" :key="`addr-${recipient.recipient_name}-${recipient.recipient_phone}-${recipient.recipient_address}`"
+                                                    @mousedown.prevent="selectRecipient(recipient)"
+                                                    @click="selectRecipient(recipient)"
+                                                    class="px-3.5 py-2 hover:bg-primary/5 cursor-pointer border-b border-gray-50 last:border-0 transition-colors flex items-center justify-between gap-2 group">
+                                                    <div class="min-w-0 flex-1">
+                                                        <div class="font-bold text-xs text-gray-800 group-hover:text-primary truncate">{{ recipient.recipient_address }}</div>
+                                                        <div class="text-[11px] text-gray-500 truncate mt-0.5">
+                                                            {{ recipient.recipient_name }} &bull; {{ formatRecipientRegion(recipient) }}
+                                                        </div>
+                                                    </div>
+                                                    <div class="text-[11px] font-medium text-gray-500 bg-gray-100 px-2 py-0.5 rounded-md shrink-0">{{ recipient.recipient_phone }}</div>
+                                                </li>
+                                            </ul>
+                                        </div>
+                                    </div>
 
-                            <div class="col-span-1 md:col-span-2">
-                                <label class="block text-sm font-medium text-gray-700 mb-1">
-                                    Link Google Maps / Sharelok Penerima
-                                    <span class="text-xs font-normal text-gray-400">(Opsional — akurasi pin peta rute supir)</span>
-                                </label>
-                                <div class="relative">
-                                    <i class="ri-map-pin-add-line absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400"></i>
-                                    <input
-                                        v-model="form.recipient_maps_url"
-                                        type="url"
-                                        placeholder="https://maps.app.goo.gl/... atau https://maps.google.com/?q=..."
-                                        class="w-full bg-gray-50 border border-gray-200 text-gray-800 rounded-xl pl-10 pr-4 py-2.5 text-sm focus:bg-white focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-all"
-                                    />
+                                    <div class="col-span-1 md:col-span-5 flex flex-col justify-between">
+                                        <div>
+                                            <label class="block text-xs font-semibold text-gray-700 mb-1 truncate">
+                                                Link Google Maps / Sharelok
+                                                <span class="text-[11px] font-normal text-gray-400">(Opsional)</span>
+                                            </label>
+                                            <div class="relative">
+                                                <i class="ri-map-pin-add-line absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-base"></i>
+                                                <input
+                                                    v-model="form.recipient_maps_url"
+                                                    type="url"
+                                                    placeholder="https://maps.app.goo.gl/..."
+                                                    class="w-full bg-gray-50 border border-gray-200 text-gray-800 rounded-xl pl-9 pr-3 py-2 text-sm focus:bg-white focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none transition-all"
+                                                />
+                                            </div>
+                                        </div>
+                                        <p class="text-[10px] text-gray-400 mt-1 leading-tight">Akurasi pin peta rute supir</p>
+                                    </div>
                                 </div>
                             </div>
-                        </div>
-                        </div>
                         </div>
 
                         <!-- Tombol Navigasi Penerima -->
-                        <div class="flex justify-between items-center gap-3 pt-2">
-                            <button @click="goToStep(1)" type="button" class="px-5 py-3 border border-gray-200 text-gray-700 rounded-xl font-bold hover:bg-gray-100 flex items-center gap-1.5 transition-all text-sm">
+                        <div class="flex justify-between items-center gap-3 pt-0.5">
+                            <button @click="goToStep(1)" type="button" class="px-4 py-2.5 border border-gray-200 text-gray-700 rounded-xl font-bold hover:bg-gray-100 flex items-center gap-1.5 transition-all text-sm">
                                 <i class="ri-arrow-left-line"></i> Kembali
                             </button>
-                            <button @click="nextStep" type="button" :disabled="!form.recipient_name || !form.recipient_phone || !selectedProvinceId || !selectedCityId || !selectedDistrictId" class="px-8 py-3.5 bg-[#8B5E34] text-white rounded-xl font-bold hover:bg-[#724C2A] transition-all disabled:opacity-50 flex items-center justify-center gap-2 shadow-lg hover:shadow-xl transform hover:-translate-y-1 text-sm md:text-base">
+                            <button @click="nextStep" type="button" :disabled="!form.recipient_name || !form.recipient_phone || !selectedProvinceId || !selectedCityId || !selectedDistrictId" class="px-6 py-2.5 bg-[#8B5E34] text-white rounded-xl font-bold hover:bg-[#724C2A] transition-all disabled:opacity-50 flex items-center justify-center gap-2 shadow-lg hover:shadow-xl text-sm md:text-base">
                                 Lanjut ke Barang <i class="ri-arrow-right-line"></i>
                             </button>
                         </div>
@@ -2170,6 +2638,133 @@ const processRecipientWithAi = async () => {
                         >
                             <i :class="isParsingMessage ? 'ri-loader-4-line animate-spin' : 'ri-sparkling-line'"></i>
                             <span>{{ isParsingMessage ? 'Mengolah dengan AI...' : 'Proses & Isi Otomatis' }}</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </Teleport>
+
+        <!-- ==========================================
+             MODAL EDIT MASTER PENERIMA
+             ========================================== -->
+        <Teleport to="body">
+            <div v-if="isEditRecipientModalOpen" @click.self="isEditRecipientModalOpen = false" class="fixed inset-0 bg-black/60 backdrop-blur-sm z-[10000] flex items-center justify-center p-4">
+                <div class="bg-white rounded-2xl shadow-2xl max-w-xl w-full overflow-hidden border border-gray-100 flex flex-col max-h-[90vh]">
+                    <div class="px-5 py-3.5 border-b border-gray-100 bg-gray-50 flex justify-between items-center">
+                        <div>
+                            <h3 class="font-bold text-gray-900 text-base flex items-center gap-2">
+                                <i class="ri-user-settings-line text-primary"></i> Edit Master Penerima
+                            </h3>
+                            <p class="text-[11px] text-gray-500">Perubahan tersimpan untuk pemakaian ulang di resi-resi berikutnya</p>
+                        </div>
+                        <button type="button" @click="isEditRecipientModalOpen = false" class="text-gray-400 hover:text-red-500 p-1 rounded-lg">
+                            <i class="ri-close-line text-xl"></i>
+                        </button>
+                    </div>
+                    <div class="p-5 space-y-3 overflow-y-auto">
+                        <div v-if="editRecipientError" class="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-700">
+                            {{ editRecipientError }}
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-semibold text-gray-700 mb-1">Nama Lengkap <span class="text-red-500">*</span></label>
+                                <input type="text" v-model="editRecipientData.recipient_name" class="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2 text-sm focus:bg-white focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-gray-700 mb-1">No. WhatsApp <span class="text-red-500">*</span></label>
+                                <input type="tel" v-model="editRecipientData.recipient_phone" class="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2 text-sm focus:bg-white focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none">
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <div>
+                                <label class="block text-xs font-medium text-gray-600 mb-1">Provinsi <span class="text-red-500">*</span></label>
+                                <select v-model="editProvinceId" class="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs sm:text-sm outline-none focus:border-primary">
+                                    <option value="">Pilih Provinsi...</option>
+                                    <option v-for="prov in provinces" :key="prov.id" :value="prov.id">{{ prov.name }}</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-600 mb-1">Kota/Kab <span class="text-red-500">*</span></label>
+                                <select v-model="editCityId" :disabled="!editProvinceId || editCities.length === 0" class="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs sm:text-sm outline-none focus:border-primary disabled:opacity-50">
+                                    <option value="">Pilih Kota...</option>
+                                    <option v-for="city in editCities" :key="city.id" :value="city.id">{{ city.name }}</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-600 mb-1">Kecamatan <span class="text-red-500">*</span></label>
+                                <select v-model="editDistrictId" :disabled="!editCityId || editDistricts.length === 0" class="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs sm:text-sm outline-none focus:border-primary disabled:opacity-50">
+                                    <option value="">Pilih Kecamatan...</option>
+                                    <option v-for="dist in editDistricts" :key="dist.id" :value="dist.id">{{ dist.name }}</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-gray-600 mb-1">Kelurahan / Desa</label>
+                                <select v-model="editRecipientData.destination_village" :disabled="!editDistrictId || editVillages.length === 0" class="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs sm:text-sm outline-none focus:border-primary disabled:opacity-50">
+                                    <option value="">Pilih Kelurahan...</option>
+                                    <option v-for="vil in editVillages" :key="vil.id" :value="vil.name">{{ vil.name }}</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-gray-700 mb-1">Alamat Lengkap</label>
+                            <textarea v-model="editRecipientData.recipient_address" rows="2" class="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2 text-sm focus:bg-white focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none resize-none"></textarea>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-gray-700 mb-1">Link Google Maps / Sharelok</label>
+                            <input type="url" v-model="editRecipientData.recipient_maps_url" placeholder="https://maps.app.goo.gl/..." class="w-full bg-gray-50 border border-gray-200 rounded-xl px-3.5 py-2 text-sm focus:bg-white focus:ring-2 focus:ring-primary/30 focus:border-primary outline-none">
+                        </div>
+                    </div>
+                    <div class="px-5 py-3.5 bg-gray-50 border-t border-gray-100 flex justify-end gap-2.5">
+                        <button type="button" @click="isEditRecipientModalOpen = false" class="px-4 py-2 border border-gray-300 rounded-xl text-xs sm:text-sm font-semibold text-gray-700 hover:bg-white">
+                            Batal
+                        </button>
+                        <button type="button" @click="saveEditedRecipient" :disabled="isSavingRecipient" class="px-5 py-2 bg-[#8B5E34] hover:bg-[#724C2A] disabled:opacity-50 text-white rounded-xl text-xs sm:text-sm font-bold shadow-md flex items-center gap-1.5">
+                            <i v-if="isSavingRecipient" class="ri-loader-4-line animate-spin"></i>
+                            <span>{{ isSavingRecipient ? 'Menyimpan...' : 'Simpan Perubahan' }}</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </Teleport>
+
+        <!-- ==========================================
+             MODAL KONFIRMASI KELUAR HALAMAN
+             ========================================== -->
+        <Teleport to="body">
+            <div v-if="isLeaveConfirmModalOpen" @click.self="cancelLeavePage" class="fixed inset-0 bg-black/60 backdrop-blur-sm z-[10000] flex items-center justify-center p-4">
+                <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-gray-100">
+                    <div class="p-5 sm:p-6">
+                        <div class="flex items-start gap-3.5">
+                            <div class="w-11 h-11 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center shrink-0">
+                                <i class="ri-error-warning-line text-2xl"></i>
+                            </div>
+                            <div class="flex-1 min-w-0">
+                                <h3 class="font-bold text-gray-900 text-base sm:text-lg leading-snug">Data Resi Belum Selesai</h3>
+                                <p class="text-xs sm:text-sm text-gray-600 mt-1.5 leading-relaxed">
+                                    Anda sudah menginput data resi yang belum disimpan. Jika berpindah ke halaman lain, data yang sudah diisi akan hilang.
+                                </p>
+                                <div class="mt-3 px-3 py-2 rounded-xl bg-amber-50/80 border border-amber-200/70 text-[11px] text-amber-900 flex flex-wrap items-center gap-x-2 gap-y-1">
+                                    <span class="font-bold">Langkah {{ currentStep }} dari 4</span>
+                                    <span v-if="senderSummary" class="text-amber-700">&bull; Pengirim: {{ senderSummary.name }}</span>
+                                    <span v-else-if="form.recipient_name" class="text-amber-700">&bull; Penerima: {{ form.recipient_name }}</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="px-5 py-3.5 bg-gray-50 border-t border-gray-100 flex flex-col-reverse sm:flex-row justify-end gap-2.5">
+                        <button
+                            type="button"
+                            @click="confirmLeavePage"
+                            class="px-4 py-2.5 border border-red-200 bg-red-50 text-red-700 hover:bg-red-100 rounded-xl text-xs sm:text-sm font-bold transition-colors"
+                        >
+                            Ya, Tinggalkan Halaman
+                        </button>
+                        <button
+                            type="button"
+                            @click="cancelLeavePage"
+                            class="px-5 py-2.5 bg-[#8B5E34] hover:bg-[#724C2A] text-white rounded-xl text-xs sm:text-sm font-bold transition-all shadow-md"
+                        >
+                            Lanjutkan Input
                         </button>
                     </div>
                 </div>
