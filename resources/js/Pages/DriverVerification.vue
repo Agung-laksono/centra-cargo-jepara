@@ -3,6 +3,7 @@ import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { Head, router, usePage } from '@inertiajs/vue3';
 import axios from 'axios';
 import AdminLayout from '@/Layouts/AdminLayout.vue';
+import ExpeditionHandshakeModal from '@/Components/ExpeditionHandshakeModal.vue';
 import { useEcho } from '@/Composables/useEcho';
 
 const props = defineProps({
@@ -24,6 +25,7 @@ const previewPhoto = ref(null);
 const blockModalDriver = ref(null);
 const blockReasonInput = ref('');
 const isBlockingDriver = ref(false);
+const isHandshakeModalOpen = ref(false);
 
 const isVerifiedOrActive = (drv) => {
     return drv.effective_status === 'VERIFIED' || drv.effective_status === 'ACTIVE';
@@ -277,7 +279,16 @@ onUnmounted(() => {
                         </p>
                     </div>
 
-                    <div class="flex items-center gap-2 shrink-0 text-xs">
+                    <div class="flex items-center gap-2 flex-wrap shrink-0 text-xs">
+                        <button
+                            v-if="!isSuperAdmin && page.props.auth?.user?.expedition_id"
+                            type="button"
+                            @click="isHandshakeModalOpen = true"
+                            class="px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-700 font-bold flex items-center gap-1.5 transition"
+                        >
+                            <i class="ri-qr-code-line text-sm"></i>
+                            <span>QR Kemitraan Supir</span>
+                        </button>
                         <div class="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 font-bold">
                             Menunggu: {{ stats.pending }}
                         </div>
@@ -709,6 +720,13 @@ onUnmounted(() => {
                     </div>
                 </div>
             </div>
+
+            <ExpeditionHandshakeModal
+                v-if="!isSuperAdmin && page.props.auth?.user?.expedition_id"
+                :show="isHandshakeModalOpen"
+                :expedition-id="page.props.auth?.user?.expedition_id"
+                @close="isHandshakeModalOpen = false"
+            />
         </AdminLayout>
     </div>
 </template>
