@@ -2,6 +2,7 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { router, useForm, usePage, Link } from '@inertiajs/vue3';
 import AdminLayout from '@/Layouts/AdminLayout.vue';
+import SwipeableTabs from '@/Components/SwipeableTabs.vue';
 import { useEcho } from '@/Composables/useEcho';
 
 const props = defineProps({
@@ -546,7 +547,7 @@ watch(activeTab, () => {
 </script>
 
 <template>
-    <AdminLayout title="Keuangan & Rekonsiliasi">
+    <AdminLayout title="Keuangan">
         <!-- STICKY HEADER TABS (Mobile + Desktop) -->
         <template #header_tabs>
             <nav class="flex bg-gray-100/90 p-0.5 xl:p-1 rounded-lg xl:rounded-xl border border-gray-200/60 items-center overflow-x-auto no-scrollbar max-w-full" aria-label="Tab Keuangan">
@@ -572,22 +573,9 @@ watch(activeTab, () => {
             </nav>
         </template>
 
-        <!-- HEADER QUICK ACTIONS (Live Status + Refresh + Export CSV) -->
+        <!-- HEADER QUICK ACTIONS (Export CSV) -->
         <template #header_actions>
             <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                <button
-                    type="button"
-                    @click="triggerRealtimeReload"
-                    class="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 xl:py-1.5 rounded-full sm:rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-[10px] sm:text-xs font-bold text-gray-700 transition shrink-0"
-                    :title="connectionState === 'connected' ? 'Realtime aktif · Klik untuk muat ulang' : 'Klik untuk muat ulang data'"
-                >
-                    <span
-                        class="w-2 h-2 rounded-full shrink-0"
-                        :class="connectionState === 'connected' ? 'bg-emerald-500 animate-pulse' : 'bg-gray-300'"
-                    ></span>
-                    <span class="hidden md:inline">{{ connectionState === 'connected' ? 'Live' : 'Muat Ulang' }}</span>
-                    <i class="ri-refresh-line text-xs" :class="{ 'animate-spin text-primary': isRefreshing }"></i>
-                </button>
                 <a
                     :href="exportCsvUrl"
                     class="inline-flex items-center justify-center gap-1.5 w-7 h-7 sm:w-auto sm:h-auto sm:px-2.5 sm:py-1 xl:px-3 xl:py-1.5 rounded-full sm:rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition shrink-0"
@@ -629,9 +617,12 @@ watch(activeTab, () => {
             </div>
 
             <!-- ========================================================= -->
-            <!-- TAB 0: RINGKASAN LENGKAP                                  -->
+            <!-- TAB SWIPEABLE CONTENT                                     -->
             <!-- ========================================================= -->
-            <div v-if="activeTab === 'summary'" class="space-y-4 sm:space-y-5">
+            <SwipeableTabs v-model="activeTab" :tabs="financeTabs">
+                <!-- TAB 0: RINGKASAN LENGKAP -->
+                <template #summary>
+                    <div class="space-y-4 sm:space-y-5">
                 <div class="flex items-center justify-between gap-2">
                     <div>
                         <div class="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-bold text-primary bg-primary/10 px-2.5 py-1 rounded-full">
@@ -877,12 +868,12 @@ watch(activeTab, () => {
                         </div>
                     </div>
                 </div>
-            </div>
+                    </div>
+                </template>
 
-            <!-- ========================================================= -->
-            <!-- TAB 1: MONITORING SEMUA RESI                              -->
-            <!-- ========================================================= -->
-            <div v-if="activeTab === 'all'" class="space-y-3 sm:space-y-4">
+                <!-- TAB 1: MONITORING SEMUA RESI -->
+                <template #all>
+                    <div class="space-y-3 sm:space-y-4">
                 <!-- Filter Bar (Live Search + Clean Responsive Layout) -->
                 <div class="bg-white rounded-xl sm:rounded-2xl border border-gray-200/90 p-3 sm:p-4 shadow-sm space-y-2.5">
                     <!-- Top Row: Live Search + Actions -->
@@ -1320,12 +1311,12 @@ watch(activeTab, () => {
                         <span v-else class="px-2.5 py-1.5 rounded-lg text-xs text-gray-400 border border-gray-100" v-html="link.label" />
                     </template>
                 </div>
-            </div>
+                    </div>
+                </template>
 
-            <!-- ========================================================= -->
-            <!-- TAB 2: SETORAN KURIR, CEK MUTASI & PELUNASAN ONGKIR       -->
-            <!-- ========================================================= -->
-            <div v-if="activeTab === 'inbound'" class="space-y-4 sm:space-y-6">
+                <!-- TAB 2: SETORAN KURIR, CEK MUTASI & PELUNASAN ONGKIR -->
+                <template #inbound>
+                    <div class="space-y-4 sm:space-y-6">
                 <!-- A. Setoran Tunai per Kurir -->
                 <div class="bg-white rounded-xl sm:rounded-2xl border border-gray-200 shadow-sm p-3.5 sm:p-5 space-y-3 sm:space-y-4">
                     <div>
@@ -1497,12 +1488,12 @@ watch(activeTab, () => {
                         </label>
                     </div>
                 </div>
-            </div>
+                    </div>
+                </template>
 
-            <!-- ========================================================= -->
-            <!-- TAB 3: TERUSKAN KE PENGIRIM (PENCAIRAN TAGIHAN COD)       -->
-            <!-- ========================================================= -->
-            <div v-if="activeTab === 'disbursement'" class="space-y-4 sm:space-y-5">
+                <!-- TAB 3: TERUSKAN KE PENGIRIM (PENCAIRAN TAGIHAN COD) -->
+                <template #disbursement>
+                    <div class="space-y-4 sm:space-y-5">
                 <div v-if="!senderPayables || senderPayables.length === 0" class="bg-white rounded-xl sm:rounded-2xl border border-gray-200 p-8 sm:p-10 text-center text-gray-500">
                     <i class="ri-checkbox-circle-line text-4xl text-emerald-500 mb-2 block"></i>
                     <p class="font-bold text-gray-800">Semua tagihan pengirim sudah diteruskan!</p>
@@ -1594,12 +1585,12 @@ watch(activeTab, () => {
                         </label>
                     </div>
                 </div>
-            </div>
+                    </div>
+                </template>
 
-            <!-- ========================================================= -->
-            <!-- TAB 4: RIWAYAT SETORAN & PENCAIRAN                        -->
-            <!-- ========================================================= -->
-            <div v-if="activeTab === 'history'" class="space-y-4 sm:space-y-6">
+                <!-- TAB 4: RIWAYAT SETORAN & PENCAIRAN -->
+                <template #history>
+                    <div class="space-y-4 sm:space-y-6">
                 <!-- Riwayat Pencairan ke Pengirim -->
                 <div class="bg-white rounded-xl sm:rounded-2xl border border-gray-200 shadow-sm p-3.5 sm:p-5 space-y-3 sm:space-y-4">
                     <h2 class="text-base sm:text-lg font-black text-gray-900">Riwayat Penerusan Dana ke Pengirim</h2>
@@ -1774,7 +1765,9 @@ watch(activeTab, () => {
                         </div>
                     </template>
                 </div>
-            </div>
+                    </div>
+                </template>
+            </SwipeableTabs>
         </div>
 
         <!-- ========================================================= -->

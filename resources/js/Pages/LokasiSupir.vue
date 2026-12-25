@@ -1,7 +1,9 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import AdminLayout from '@/Layouts/AdminLayout.vue';
+import ArmadaHeaderTabs from '@/Components/ArmadaHeaderTabs.vue';
 import { router, usePage } from '@inertiajs/vue3';
+import { usePageSwipe } from '@/Composables/usePageSwipe';
 import axios from 'axios';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -21,6 +23,19 @@ const props = defineProps({
 });
 
 const page = usePage();
+const isDriverUser = computed(() => ['DRIVER_PICKUP', 'DRIVER_LINTAS'].includes(page.props.auth?.user?.role));
+const canSwipeToVerification = computed(() => !page.props.auth?.is_super_admin && !['DRIVER_PICKUP', 'DRIVER_LINTAS', 'GUDANG', 'KEUANGAN'].includes(page.props.auth?.user?.role));
+const pageTitle = computed(() => (isDriverUser.value ? 'Peta GPS Armada' : 'Armada & Supir'));
+
+const {
+    onTouchStart: onArmadaTouchStart,
+    onTouchMove: onArmadaTouchMove,
+    onTouchEnd: onArmadaTouchEnd,
+    pageSwipeStyle,
+} = usePageSwipe({
+    getNextUrl: () => route('drivers.verification'),
+    isEnabled: () => canSwipeToVerification.value && !isMapFullscreen.value,
+});
 const { getEcho, connectionState } = useEcho();
 let driverLocationsChannel = null;
 const driverLocationsChannelName = page.props.auth?.user?.expedition_id
@@ -793,7 +808,10 @@ onUnmounted(() => {
 </script>
 
 <template>
-    <AdminLayout title="Lokasi Supir" :noPaddingTop="true">
+    <AdminLayout :title="pageTitle" :noPaddingTop="true">
+        <template #header_tabs>
+            <ArmadaHeaderTabs />
+        </template>
         <template #header_actions>
             <div class="flex items-center gap-1.5">
                 <div v-if="!isLoadingDistance" class="hidden md:flex items-center gap-1 px-2 py-1 rounded-lg border border-emerald-200 bg-emerald-50/80" title="Jarak lapor GPS supir">
@@ -814,65 +832,63 @@ onUnmounted(() => {
                 <span class="hidden xl:inline-block text-[11px] text-gray-500 font-medium px-1.5">
                     <b class="text-gray-800">{{ activeDrivers().length }}</b>/{{ driversList.length }} aktif · {{ lastRefresh.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) }}
                 </span>
-
-                <button
-                    type="button"
-                    @click="toggleSatellite"
-                    class="h-7 px-2 rounded-lg text-[11px] font-bold transition border flex items-center gap-1 active:scale-95"
-                    :class="isSatelliteView ? 'bg-blue-50 text-blue-600 border-blue-200' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'"
-                    :title="isSatelliteView ? 'Tampilan Peta' : 'Tampilan Satelit'"
-                >
-                    <i :class="isSatelliteView ? 'ri-earth-fill' : 'ri-satellite-fill'" class="text-xs"></i>
-                    <span class="hidden sm:inline">{{ isSatelliteView ? 'Peta' : 'Satelit' }}</span>
-                </button>
-
-                <button
-                    type="button"
-                    @click="toggleMapFullscreen"
-                    class="h-7 px-2 rounded-lg text-[11px] font-bold bg-white text-gray-600 border border-gray-200 hover:bg-gray-50 transition flex items-center gap-1 active:scale-95"
-                    :title="isMapFullscreen ? 'Keluar Layar Penuh' : 'Layar Penuh'"
-                >
-                    <i :class="isMapFullscreen ? 'ri-fullscreen-exit-line' : 'ri-fullscreen-line'" class="text-xs"></i>
-                    <span class="hidden md:inline">{{ isMapFullscreen ? 'Keluar' : 'Penuh' }}</span>
-                </button>
-
-                <button
-                    type="button"
-                    @click="refreshLocation"
-                    class="h-7 px-2.5 rounded-lg text-[11px] font-bold bg-primary text-white hover:bg-primary/90 transition flex items-center gap-1 active:scale-95"
-                    title="Muat ulang lokasi"
-                >
-                    <i class="ri-refresh-line text-xs"></i>
-                    <span class="hidden sm:inline">Muat Ulang</span>
-                </button>
             </div>
         </template>
 
-        <div class="absolute inset-x-0 bottom-0 top-[44px] md:top-[48px] xl:top-[56px] flex pb-16 lg:pb-0 z-10">
+        <div
+            class="absolute inset-x-0 bottom-0 top-[44px] md:top-[48px] xl:top-[56px] flex pb-16 lg:pb-0 z-10"
+            :style="pageSwipeStyle"
+            @touchstart="onArmadaTouchStart"
+            @touchmove="onArmadaTouchMove"
+            @touchend="onArmadaTouchEnd"
+        >
             <div class="flex flex-1 overflow-hidden relative border-t border-gray-200">
-                <!-- Area Peta -->
-                <div :class="isMapFullscreen ? 'fixed inset-0 z-[9999]' : 'flex-1 relative z-0'">
+                <!-- Area Peta (data-no-swipe & data-no-ptr agar geser peta tetap responsif) -->
+                <div :class="isMapFullscreen ? 'fixed inset-0 z-[9999]' : 'flex-1 relative z-0'" data-no-swipe data-no-ptr>
                     <div id="driverMap" class="w-full h-full"></div>
 
-                    <!-- Kontrol Zoom Ringkas (+ / -) -->
-                    <div class="absolute top-2.5 left-2.5 z-[500] flex flex-col bg-white/95 backdrop-blur-md rounded-xl border border-gray-200 shadow-md overflow-hidden">
+                    <!-- Kontrol Peta: Zoom (+ / -), Layar Penuh & Satelit -->
+                    <div class="absolute top-2.5 left-2.5 z-[500] flex flex-col gap-1.5">
+                        <div class="flex flex-col bg-white/95 backdrop-blur-md rounded-xl border border-gray-200 shadow-md overflow-hidden">
+                            <button
+                                type="button"
+                                @click="zoomInMap"
+                                class="w-7 h-7 flex items-center justify-center text-gray-700 hover:bg-gray-100 active:bg-gray-200 transition border-b border-gray-200"
+                                title="Perbesar peta (+)"
+                                aria-label="Perbesar peta"
+                            >
+                                <i class="ri-add-line text-sm font-bold"></i>
+                            </button>
+                            <button
+                                type="button"
+                                @click="zoomOutMap"
+                                class="w-7 h-7 flex items-center justify-center text-gray-700 hover:bg-gray-100 active:bg-gray-200 transition"
+                                title="Perkecil peta (-)"
+                                aria-label="Perkecil peta"
+                            >
+                                <i class="ri-subtract-line text-sm font-bold"></i>
+                            </button>
+                        </div>
+
                         <button
                             type="button"
-                            @click="zoomInMap"
-                            class="w-7 h-7 flex items-center justify-center text-gray-700 hover:bg-gray-100 active:bg-gray-200 transition border-b border-gray-200"
-                            title="Perbesar peta (+)"
-                            aria-label="Perbesar peta"
+                            @click="toggleMapFullscreen"
+                            class="w-7 h-7 flex items-center justify-center bg-white/95 backdrop-blur-md rounded-xl border border-gray-200 shadow-md text-gray-700 hover:bg-gray-100 active:scale-95 transition"
+                            :title="isMapFullscreen ? 'Keluar Layar Penuh Peta' : 'Layar Penuh Peta'"
+                            :aria-label="isMapFullscreen ? 'Keluar Layar Penuh Peta' : 'Layar Penuh Peta'"
                         >
-                            <i class="ri-add-line text-sm font-bold"></i>
+                            <i :class="isMapFullscreen ? 'ri-fullscreen-exit-line' : 'ri-fullscreen-line'" class="text-sm"></i>
                         </button>
+
                         <button
                             type="button"
-                            @click="zoomOutMap"
-                            class="w-7 h-7 flex items-center justify-center text-gray-700 hover:bg-gray-100 active:bg-gray-200 transition"
-                            title="Perkecil peta (-)"
-                            aria-label="Perkecil peta"
+                            @click="toggleSatellite"
+                            class="w-7 h-7 flex items-center justify-center backdrop-blur-md rounded-xl border shadow-md active:scale-95 transition focus:outline-none"
+                            :class="isSatelliteView ? 'bg-blue-50/95 text-blue-600 border-blue-200' : 'bg-white/95 text-gray-700 border-gray-200 hover:bg-gray-100'"
+                            :title="isSatelliteView ? 'Tampilan Peta' : 'Tampilan Satelit'"
+                            :aria-label="isSatelliteView ? 'Tampilan Peta' : 'Tampilan Satelit'"
                         >
-                            <i class="ri-subtract-line text-sm font-bold"></i>
+                            <i :class="isSatelliteView ? 'ri-map-2-line' : 'ri-earth-line'" class="text-sm leading-none"></i>
                         </button>
                     </div>
 

@@ -47,8 +47,27 @@ const touchCurrentX = ref(0);
 const isDragging = ref(false);
 const isScrolling = ref(false);
 
+const hasHorizontalScrollAncestor = (target, boundary) => {
+    if (!target || typeof target.closest !== 'function' || typeof window === 'undefined') {
+        return false;
+    }
+    if (target.closest('[data-no-swipe]')) {
+        return true;
+    }
+    let el = target;
+    while (el && el !== boundary) {
+        const overflowX = window.getComputedStyle(el).overflowX;
+        if ((overflowX === 'auto' || overflowX === 'scroll') && el.scrollWidth > el.clientWidth + 1) {
+            return true;
+        }
+        el = el.parentElement;
+    }
+    return false;
+};
+
 const handleTouchStart = (e) => {
     if (e.touches && e.touches.length > 1) return;
+    if (hasHorizontalScrollAncestor(e.target, e.currentTarget)) return;
     
     const startX = e.changedTouches[0].screenX;
     const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 400;

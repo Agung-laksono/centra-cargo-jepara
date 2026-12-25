@@ -16,7 +16,7 @@ export function usePullToRefresh({ isDisabled = () => false, onRefresh } = {}) {
 
     const canStartFromTarget = (target) => {
         if (!target || typeof target.closest !== 'function') return true;
-        if (target.closest('input, textarea, select, [data-no-ptr]')) return false;
+        if (target.closest('input, textarea, select, [data-no-ptr], [aria-modal="true"]')) return false;
 
         // Jangan picu PTR jika menyentuh area yang sedang punya scroll internal (mis. container horizontal/vertical)
         let el = target;

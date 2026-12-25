@@ -3,8 +3,10 @@ import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { Head, router, usePage } from '@inertiajs/vue3';
 import axios from 'axios';
 import AdminLayout from '@/Layouts/AdminLayout.vue';
+import ArmadaHeaderTabs from '@/Components/ArmadaHeaderTabs.vue';
 import ExpeditionHandshakeModal from '@/Components/ExpeditionHandshakeModal.vue';
 import { useEcho } from '@/Composables/useEcho';
+import { usePageSwipe } from '@/Composables/usePageSwipe';
 
 const props = defineProps({
     drivers: { type: Array, default: () => [] },
@@ -26,6 +28,18 @@ const blockModalDriver = ref(null);
 const blockReasonInput = ref('');
 const isBlockingDriver = ref(false);
 const isHandshakeModalOpen = ref(false);
+
+const canSwipeToLocation = computed(() => !props.isSuperAdmin && !['DRIVER_PICKUP', 'DRIVER_LINTAS', 'GUDANG', 'KEUANGAN'].includes(page.props.auth?.user?.role));
+
+const {
+    onTouchStart: onArmadaTouchStart,
+    onTouchMove: onArmadaTouchMove,
+    onTouchEnd: onArmadaTouchEnd,
+    pageSwipeStyle,
+} = usePageSwipe({
+    getPrevUrl: () => route('lokasi-supir'),
+    isEnabled: () => canSwipeToLocation.value,
+});
 
 const isVerifiedOrActive = (drv) => {
     return drv.effective_status === 'VERIFIED' || drv.effective_status === 'ACTIVE';
@@ -254,10 +268,19 @@ onUnmounted(() => {
 
 <template>
     <div>
-        <Head title="Verifikasi Pendaftar Supir" />
+        <Head :title="isSuperAdmin ? 'Verifikasi Pendaftar Supir' : 'Armada & Supir - Verifikasi'" />
 
-        <AdminLayout title="Verifikasi Pendaftar Supir">
-            <div class="p-4 sm:p-6 max-w-7xl mx-auto space-y-6">
+        <AdminLayout :title="isSuperAdmin ? 'Verifikasi Pendaftar Supir' : 'Armada & Supir'">
+            <template #header_tabs>
+                <ArmadaHeaderTabs />
+            </template>
+            <div
+                class="p-4 sm:p-6 max-w-7xl mx-auto space-y-6"
+                :style="pageSwipeStyle"
+                @touchstart="onArmadaTouchStart"
+                @touchmove="onArmadaTouchMove"
+                @touchend="onArmadaTouchEnd"
+            >
                 <!-- Header -->
                 <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div>
