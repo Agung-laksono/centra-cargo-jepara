@@ -53,8 +53,14 @@ class AuthenticatedSessionController extends Controller
 
         $user = Auth::user();
         if ($user) {
-            if ($user->role === 'GUDANG') {
-                return redirect()->intended(route('inbound', absolute: false));
+            if ($user->isWarehouseStaff()) {
+                $user->loadMissing('warehouse');
+
+                return redirect()->intended(
+                    $user->isDropWarehouseStaff()
+                        ? route('inbound.drop', absolute: false)
+                        : route('inbound', absolute: false)
+                );
             } elseif ($user->role === 'KEUANGAN') {
                 return redirect()->intended(route('finance.index', absolute: false));
             } elseif ($user->role === 'DRIVER_PICKUP') {

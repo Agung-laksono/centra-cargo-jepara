@@ -16,7 +16,7 @@ use Spatie\Permission\Traits\HasRoles;
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
-    use HasFactory, Notifiable, HasRoles, \App\Traits\BelongsToExpedition;
+    use \App\Traits\BelongsToExpedition, HasFactory, HasRoles, Notifiable;
 
     public function warehouse()
     {
@@ -26,6 +26,21 @@ class User extends Authenticatable
     public function driver()
     {
         return $this->hasOne(Driver::class);
+    }
+
+    public function isWarehouseStaff(): bool
+    {
+        return in_array($this->role, ['GUDANG', 'STAFF'], true);
+    }
+
+    public function isDropWarehouseStaff(): bool
+    {
+        return $this->isWarehouseStaff() && $this->warehouse !== null && $this->warehouse->isDrop();
+    }
+
+    public function isMainWarehouseStaff(): bool
+    {
+        return $this->isWarehouseStaff() && ($this->warehouse === null || $this->warehouse->isMain());
     }
 
     /**

@@ -212,7 +212,12 @@ class SyncController extends Controller
                 Log::info('Inbound Sync Received. Koli IDs: '.implode(',', $koliIds));
 
                 if (! empty($koliIds)) {
-                    $result = $this->warehouseInboundService->receiveKolis($koliIds, $warehouseId, $manifestId);
+                    $result = $this->warehouseInboundService->receiveKolis(
+                        $koliIds,
+                        $warehouseId,
+                        $manifestId,
+                        auth()->user()?->name
+                    );
 
                     return response()->json([
                         'status' => 'success',

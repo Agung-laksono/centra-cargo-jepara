@@ -7,6 +7,7 @@ use App\Http\Controllers\BiometricAuthController;
 use App\Http\Controllers\DriverOnboardingController;
 use App\Http\Controllers\DriverPortalController;
 use App\Http\Controllers\DriverRouteMapController;
+use App\Http\Controllers\DropWarehouseController;
 use App\Http\Controllers\ExpeditionController;
 use App\Http\Controllers\FinanceController;
 use App\Http\Controllers\ManifestReassignController;
@@ -587,8 +588,10 @@ Route::get('/dashboard', function (Request $request) {
 
     // Auto-redirect jika pengguna adalah Petugas Gudang atau Supir Lapangan
     if ($user) {
-        if ($user->role === 'GUDANG') {
-            return redirect()->route('inbound');
+        if ($user->isWarehouseStaff()) {
+            $user->loadMissing('warehouse');
+
+            return redirect()->route($user->isDropWarehouseStaff() ? 'inbound.drop' : 'inbound');
         } elseif ($user->role === 'DRIVER_PICKUP') {
             return redirect('/supir/pickup');
         } elseif ($user->role === 'DRIVER_LINTAS') {
@@ -1171,7 +1174,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         // Ambil hanya supir yang terverifikasi & aktif bermitra
         $drivers = DriverOnboardingController::getAssignableDriversForUser(auth()->user());
         $userWarehouseId = auth()->user()?->warehouse_id;
-        $originWarehouseId = Warehouse::orderBy('id')->value('id');
+        $originWarehouseId = Warehouse::mainWarehouseIdFor(auth()->user()?->expedition_id);
 
         // Resi yang sudah di gudang dan siap dimuat ke truk (hanya yang berada di gudang petugas ini)
         $shipmentsQuery = Shipment::with(['sender', 'kolis', 'currentWarehouse'])
@@ -1470,47 +1473,28 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ]);
     })->name('manifest.store');
 
-    Route::get('/inbound', function () {
-        $userWarehouseId = auth()->user()?->warehouse_id;
-        $originWarehouseId = Warehouse::orderBy('id')->value('id');
+    Route::get('/inbound', function (Request $request) {
+        $user = auth()->user();
 
-        // Daftar surat jalan lintas tujuan gudang yang sedang menuju gudang ini
-        $incomingManifestsQuery = Manifest::with(['driver', 'originWarehouse', 'destinationWarehouse', 'kolis.shipment'])
-            ->where('manifest_type', 'DELIVERY')
-            ->whereNotNull('destination_warehouse_id')
-            ->whereIn('status', ['PREPARING', 'IN_TRANSIT']);
-
-        if ($userWarehouseId) {
-            $incomingManifestsQuery->where('destination_warehouse_id', $userWarehouseId);
+        if ($user && $user->isDropWarehouseStaff()) {
+            return redirect()->route('inbound.drop');
         }
 
-        $incomingManifests = $incomingManifestsQuery
-            ->orderBy('created_at', 'desc')
-            ->get()
-            ->map(function ($m) {
-                $koliIds = $m->kolis->pluck('id')->values();
-                $scannedCount = $m->kolis->where('physical_status', Koli::STATUS_DI_GUDANG)->count();
+        $userWarehouseId = $user?->warehouse_id;
+        $mainWarehouseId = Warehouse::mainWarehouseIdFor($user?->expedition_id);
+        $warehouses = Warehouse::orderBy('id')->get();
+        $selectedWarehouseId = $userWarehouseId
+            ?: ($request->query('warehouse_id') ? (int) $request->query('warehouse_id') : $mainWarehouseId);
 
-                return [
-                    'id' => $m->id,
-                    'token' => $m->magic_link_token,
-                    'status' => $m->status,
-                    'driver_name' => $m->driver?->name ?? ($m->vendor_name ? 'Vendor: '.$m->vendor_name : 'Armada Lintas'),
-                    'vehicle_name' => $m->driver?->vehicle_name ?? '-',
-                    'origin_warehouse_name' => $m->originWarehouse?->name ?? 'Gudang Asal',
-                    'destination_warehouse_id' => $m->destination_warehouse_id,
-                    'destination_warehouse_name' => $m->destinationWarehouse?->name ?? 'Gudang Tujuan',
-                    'koli_ids' => $koliIds,
-                    'total_koli' => $koliIds->count(),
-                    'scanned_koli_count' => $scannedCount,
-                ];
-            })->values();
-
-        // Tampilkan daftar resi yang masih memiliki koli belum masuk gudang atau sedang tiba di gudang ini
+        // Gudang Utama: tampilkan hanya resi masuk dari pickup / drop-off pengirim (bukan kiriman keluar/antar-gudang)
         $shipmentsQuery = Shipment::with(['sender', 'kolis', 'currentWarehouse'])
             ->where(function ($q) {
                 $q->whereHas('kolis', function ($kq) {
-                    $kq->where('physical_status', '!=', Koli::STATUS_DI_GUDANG);
+                    $kq->whereIn('physical_status', [
+                        Koli::STATUS_MENUNGGU_PICKUP,
+                        Koli::STATUS_MENUNGGU_DROPOFF,
+                        Koli::STATUS_DI_ANGKUT,
+                    ]);
                 })
                     ->orWhereIn('current_status', [
                         'Diterima',
@@ -1518,8 +1502,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
                         'Sebagian di Gudang',
                         'SEBAGIAN_DI_GUDANG',
                         'DI_ANGKUT',
-                        'Dalam Perjalanan',
-                        'Dalam Perjalanan ke Gudang',
                         'Minta Dijemput Armada',
                     ])
                     ->orWhereNull('current_status')
@@ -1528,22 +1510,21 @@ Route::middleware(['auth', 'verified'])->group(function () {
                             ->whereDate('updated_at', '>=', now()->subDays(1));
                     });
             })
-            ->whereNotIn('current_status', ['SELESAI', 'Selesai', 'Terkirim', 'Batal']);
+            ->whereNotIn('current_status', [
+                'Dalam Perjalanan',
+                'Dalam Perjalanan ke Gudang',
+                'SELESAI',
+                'Selesai',
+                'Terkirim',
+                'Batal',
+            ]);
 
         if ($userWarehouseId) {
-            $shipmentsQuery->where(function ($wq) use ($userWarehouseId, $originWarehouseId) {
-                $wq->where('current_warehouse_id', $userWarehouseId)
-                    ->orWhereHas('kolis.manifests', function ($mq) use ($userWarehouseId) {
-                        $mq->where('manifest_type', 'DELIVERY')
-                            ->where('destination_warehouse_id', $userWarehouseId)
-                            ->whereIn('status', ['PREPARING', 'IN_TRANSIT']);
-                    });
+            $shipmentsQuery->where(function ($wq) use ($userWarehouseId, $mainWarehouseId) {
+                $wq->where('current_warehouse_id', $userWarehouseId);
 
-                if (! $originWarehouseId || $userWarehouseId === $originWarehouseId) {
-                    $wq->orWhere(function ($lq) {
-                        $lq->whereNull('current_warehouse_id')
-                            ->where('current_status', '!=', 'Dalam Perjalanan ke Gudang');
-                    });
+                if (! $mainWarehouseId || $userWarehouseId === $mainWarehouseId) {
+                    $wq->orWhereNull('current_warehouse_id');
                 }
             });
         }
@@ -1576,21 +1557,37 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         return Inertia::render('Inbound', [
             'shipments' => $shipments,
-            'incomingManifests' => $incomingManifests,
+            'warehouses' => $warehouses->map(fn (Warehouse $w): array => [
+                'id' => $w->id,
+                'name' => $w->name,
+                'city' => $w->city,
+                'type' => $w->type,
+            ])->values(),
+            'selectedWarehouseId' => $selectedWarehouseId,
+            'mainWarehouseId' => $mainWarehouseId,
         ]);
     })->name('inbound');
+
+    Route::get('/gudang-drop', [DropWarehouseController::class, 'index'])->name('inbound.drop');
+    Route::post('/gudang-drop/self-pickup', [DropWarehouseController::class, 'selfPickup'])->name('inbound.drop.self_pickup');
 
     Route::post('/inbound/scan', function (Request $request, WarehouseInboundService $inboundService) {
         $request->validate([
             'koli_ids' => 'required|array|min:1',
             'koli_ids.*' => 'integer|exists:kolis,id',
             'manifest_id' => 'nullable|integer|exists:manifests,id',
+            'warehouse_id' => 'nullable|integer|exists:warehouses,id',
         ]);
+
+        $user = auth()->user();
+        $targetWarehouseId = $user?->warehouse_id
+            ?: ($request->input('warehouse_id') ? (int) $request->input('warehouse_id') : Warehouse::mainWarehouseIdFor($user?->expedition_id));
 
         $result = $inboundService->receiveKolis(
             $request->koli_ids,
-            auth()->user()?->warehouse_id,
-            $request->input('manifest_id') ? (int) $request->input('manifest_id') : null
+            $targetWarehouseId,
+            $request->input('manifest_id') ? (int) $request->input('manifest_id') : null,
+            $user?->name
         );
 
         if ($request->expectsJson()) {
@@ -1633,7 +1630,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         if ($request->boolean('receive_all')) {
             $targetWarehouseId = $user?->warehouse_id ?: $manifest->destination_warehouse_id;
-            $result = $inboundService->receiveKolis($koliIds, $targetWarehouseId, $manifest->id);
+            $result = $inboundService->receiveKolis($koliIds, $targetWarehouseId, $manifest->id, $user?->name);
 
             $destLabel = $manifest->destinationWarehouse?->name ?? 'Gudang';
 

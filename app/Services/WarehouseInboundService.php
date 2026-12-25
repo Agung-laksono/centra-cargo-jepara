@@ -22,7 +22,7 @@ class WarehouseInboundService
      * @param  array<int, int>  $koliIds
      * @return array{affected_shipments: array<int, array<string, mixed>>, completed_manifests: array<int, int>}
      */
-    public function receiveKolis(array $koliIds, ?int $warehouseId = null, ?int $manifestId = null): array
+    public function receiveKolis(array $koliIds, ?int $warehouseId = null, ?int $manifestId = null, ?string $actorName = null): array
     {
         $cleanIds = array_values(array_unique(array_filter(array_map('intval', $koliIds))));
         if (empty($cleanIds)) {
@@ -41,7 +41,7 @@ class WarehouseInboundService
         $affectedShipments = [];
         $completedManifests = [];
 
-        DB::transaction(function () use ($cleanIds, $targetWarehouse, $targetWarehouseId, $explicitManifest, &$affectedShipments, &$completedManifests) {
+        DB::transaction(function () use ($cleanIds, $targetWarehouse, $targetWarehouseId, $explicitManifest, $actorName, &$affectedShipments, &$completedManifests) {
             Koli::whereIn('id', $cleanIds)->update([
                 'physical_status' => Koli::STATUS_DI_GUDANG,
             ]);
@@ -81,10 +81,12 @@ class WarehouseInboundService
 
                 $shipment->update($updateData);
 
+                $actorSuffix = $actorName ? " (Petugas: {$actorName})" : '';
+
                 $this->trackingService->logStatus(
                     $shipmentId,
                     $newStatus,
-                    "Barang telah tiba dan diverifikasi masuk {$warehouseLabel}."
+                    "Barang telah tiba dan diverifikasi masuk {$warehouseLabel}{$actorSuffix}."
                 );
 
                 $affectedShipments[] = [

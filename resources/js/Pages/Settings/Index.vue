@@ -295,6 +295,7 @@ const editingWarehouse = ref(null);
 
 const warehouseForm = useForm({
     name: '',
+    type: 'DROP',
     city: '',
     address: '',
     phone: '',
@@ -305,12 +306,14 @@ const openWarehouseModal = (warehouse = null) => {
     editingWarehouse.value = warehouse;
     if (warehouse) {
         warehouseForm.name = warehouse.name;
+        warehouseForm.type = warehouse.type || 'DROP';
         warehouseForm.city = warehouse.city;
         warehouseForm.address = warehouse.address || '';
         warehouseForm.phone = warehouse.phone || '';
         warehouseForm.maps_url = warehouse.maps_url || '';
     } else {
         warehouseForm.reset();
+        warehouseForm.type = (props.warehouses || []).some(w => w.type === 'MAIN') ? 'DROP' : 'MAIN';
     }
     isWarehouseModalOpen.value = true;
 };
@@ -1560,8 +1563,15 @@ const testFcmConnection = async () => {
                                         </td>
 
                                         <td class="p-4 text-gray-600 text-xs">
-                                            <span v-if="user.warehouse" class="inline-flex items-center gap-1 font-medium text-gray-700">
-                                                <i class="ri-store-2-line text-gray-400"></i> {{ user.warehouse.name }}
+                                            <span v-if="user.warehouse" class="inline-flex items-center gap-1.5 font-medium text-gray-700">
+                                                <i class="ri-store-2-line text-gray-400"></i>
+                                                <span>{{ user.warehouse.name }}</span>
+                                                <span
+                                                    class="px-1.5 py-0.5 rounded text-[10px] font-bold"
+                                                    :class="user.warehouse.type === 'MAIN' ? 'bg-blue-100 text-blue-700' : 'bg-amber-100 text-amber-800'"
+                                                >
+                                                    {{ user.warehouse.type === 'MAIN' ? 'Utama' : 'Drop' }}
+                                                </span>
                                             </span>
                                             <span v-else class="text-gray-400">-</span>
                                         </td>
@@ -1620,7 +1630,15 @@ const testFcmConnection = async () => {
                                                     <i class="ri-store-2-fill"></i>
                                                 </div>
                                                 <div>
-                                                    <span class="font-bold text-dark block">{{ w.name }}</span>
+                                                    <div class="flex items-center gap-2">
+                                                        <span class="font-bold text-dark">{{ w.name }}</span>
+                                                        <span
+                                                            class="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase"
+                                                            :class="w.type === 'MAIN' ? 'bg-blue-100 text-blue-700' : 'bg-amber-100 text-amber-800'"
+                                                        >
+                                                            {{ w.type === 'MAIN' ? 'Gudang Utama' : 'Gudang Drop' }}
+                                                        </span>
+                                                    </div>
                                                     <span class="text-xs text-gray-500">{{ w.address || 'Alamat tidak tersedia' }}</span>
                                                 </div>
                                             </div>
@@ -2919,7 +2937,9 @@ const testFcmConnection = async () => {
                         <label class="block text-sm font-bold text-gray-700 mb-1">Penempatan Gudang <span class="text-red-500">*</span></label>
                         <select v-model="userForm.warehouse_id" class="w-full px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary text-sm font-medium" required>
                             <option value="" disabled>Pilih Gudang Cabang</option>
-                            <option v-for="w in warehouses" :key="w.id" :value="w.id">{{ w.name }} ({{ w.city }})</option>
+                            <option v-for="w in warehouses" :key="w.id" :value="w.id">
+                                {{ w.name }} ({{ w.city }}) · {{ w.type === 'MAIN' ? 'Utama' : 'Drop' }}
+                            </option>
                         </select>
                         <p v-if="warehouses.length === 0" class="text-xs text-orange-500 mt-1">
                             Belum ada gudang terdaftar. Tambahkan gudang terlebih dahulu.
@@ -2954,6 +2974,15 @@ const testFcmConnection = async () => {
                         <label class="block text-sm font-bold text-gray-700 mb-1">Nama Gudang <span class="text-red-500">*</span></label>
                         <input v-model="warehouseForm.name" type="text" placeholder="Misal: Gudang Transit Jakarta" class="w-full px-4 py-2 bg-gray-50 border border-gray-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary" required>
                         <InputError class="mt-1" :message="warehouseForm.errors.name" />
+                    </div>
+
+                    <div>
+                        <label class="block text-sm font-bold text-gray-700 mb-1">Tipe Gudang <span class="text-red-500">*</span></label>
+                        <select v-model="warehouseForm.type" class="w-full px-4 py-2 bg-gray-50 border border-gray-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-primary/20 focus:border-primary text-sm font-medium" required>
+                            <option value="MAIN">Gudang Utama (Terima Pickup &amp; Drop-off Pengirim)</option>
+                            <option value="DROP">Gudang Drop / Cabang (Terima Truk Antar-Gudang &amp; Ambil di Tempat)</option>
+                        </select>
+                        <InputError class="mt-1" :message="warehouseForm.errors.type" />
                     </div>
 
                     <div>

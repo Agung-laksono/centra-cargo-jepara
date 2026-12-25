@@ -139,7 +139,7 @@ class HandleInertiaRequests extends Middleware
         return [
             ...parent::share($request),
             'auth' => [
-                'user' => $request->user() ? $request->user()->load('expedition') : null,
+                'user' => $request->user() ? $request->user()->load(['expedition', 'warehouse']) : null,
                 'driver_photo_url' => $driverPhotoUrl,
                 'driver_block' => $driverBlock,
                 'is_super_admin' => $request->user() ? ($request->user()->expedition_id === null) : false,

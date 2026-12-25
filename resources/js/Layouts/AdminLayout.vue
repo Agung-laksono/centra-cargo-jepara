@@ -334,7 +334,8 @@ const isDragging = ref(false);
 
 const isSuperAdmin = computed(() => page.props.auth?.is_super_admin);
 const userRole = computed(() => page.props.auth?.user?.role);
-const isGudang = computed(() => userRole.value === 'GUDANG');
+const isGudang = computed(() => userRole.value === 'GUDANG' || userRole.value === 'STAFF');
+const isDropWarehouse = computed(() => page.props.auth?.user?.warehouse?.type === 'DROP');
 const isKeuangan = computed(() => userRole.value === 'KEUANGAN');
 const isDriverPickup = computed(() => userRole.value === 'DRIVER_PICKUP');
 const isDriverLintas = computed(() => userRole.value === 'DRIVER_LINTAS');
@@ -346,7 +347,9 @@ const pages = computed(() => {
         return ['dashboard', 'expeditions.index', 'drivers.verification', 'settings.index', 'dokumentasi'];
     }
     if (isGudang.value) {
-        return ['inbound', 'manifest', 'dokumentasi'];
+        return isDropWarehouse.value
+            ? ['inbound.drop', 'manifest', 'dokumentasi']
+            : ['inbound', 'manifest', 'dokumentasi'];
     }
     if (isKeuangan.value) {
         return ['dashboard', 'finance.index', 'dokumentasi'];
@@ -357,7 +360,7 @@ const pages = computed(() => {
     if (isDriverLintas.value) {
         return ['manifest', 'lokasi-supir'];
     }
-    return ['dashboard', 'buat-resi', 'pickup', 'inbound', 'manifest', 'lokasi-supir', 'drivers.verification', 'finance.index', 'dokumentasi', 'settings.index'];
+    return ['dashboard', 'buat-resi', 'pickup', 'inbound', 'inbound.drop', 'manifest', 'lokasi-supir', 'drivers.verification', 'finance.index', 'dokumentasi', 'settings.index'];
 });
 
 // Konfigurasi menu sidebar terstruktur per role (Opsi A + B: grup alur kerja + submenu di header + keuangan terpisah + utility bawah)
@@ -398,11 +401,16 @@ const sidebarSections = computed(() => {
         return [
             {
                 id: 'warehouse',
-                label: 'Gudang',
-                items: [
-                    { label: 'Terima Gudang', icon: 'ri-qr-scan-2-line', routeName: 'inbound', activePattern: 'inbound' },
-                    { label: 'Surat Jalan', icon: 'ri-truck-fill', routeName: 'manifest', activePattern: 'manifest' },
-                ],
+                label: isDropWarehouse.value ? 'Gudang Drop' : 'Gudang Utama',
+                items: isDropWarehouse.value
+                    ? [
+                        { label: 'Terima Drop', icon: 'ri-store-2-line', routeName: 'inbound.drop', activePattern: 'inbound.drop' },
+                        { label: 'Surat Jalan', icon: 'ri-truck-fill', routeName: 'manifest', activePattern: 'manifest' },
+                    ]
+                    : [
+                        { label: 'Terima Gudang', icon: 'ri-qr-scan-2-line', routeName: 'inbound', activePattern: 'inbound' },
+                        { label: 'Surat Jalan', icon: 'ri-truck-fill', routeName: 'manifest', activePattern: 'manifest' },
+                    ],
             },
         ];
     }
@@ -467,6 +475,7 @@ const sidebarSections = computed(() => {
                 { label: 'Resi', icon: 'ri-add-box-line', routeName: 'buat-resi', activePattern: 'buat-resi' },
                 { label: 'Pickup', icon: 'ri-truck-line inline-block -scale-x-100', routeName: 'pickup', activePattern: 'pickup' },
                 { label: 'Terima Gudang', icon: 'ri-qr-scan-2-line', routeName: 'inbound', activePattern: 'inbound' },
+                { label: 'Terima Drop', icon: 'ri-store-2-line', routeName: 'inbound.drop', activePattern: 'inbound.drop' },
                 { label: 'Surat Jalan', icon: 'ri-truck-fill', routeName: 'manifest', activePattern: 'manifest' },
             ],
         },
@@ -1130,16 +1139,16 @@ const transitionProps = computed(() => {
                 <!-- KHUSUS PETUGAS GUDANG DI MOBILE -->
                 <template v-else-if="isGudang">
                     <Link 
-                        :href="route('inbound')" 
+                        :href="isDropWarehouse ? route('inbound.drop') : route('inbound')" 
                         class="flex flex-col items-center justify-center w-full h-full transition-all duration-200 relative py-1"
-                        :class="route().current('inbound') ? 'text-primary font-bold' : 'text-gray-400 hover:text-gray-600'"
+                        :class="(route().current('inbound') || route().current('inbound.drop')) ? 'text-primary font-bold' : 'text-gray-400 hover:text-gray-600'"
                     >
                         <span 
-                            v-if="route().current('inbound')"
+                            v-if="route().current('inbound') || route().current('inbound.drop')"
                             class="absolute top-0 left-1/2 -translate-x-1/2 w-7 h-1 bg-primary rounded-b-full shadow-[0_2px_4px_rgba(37,99,235,0.4)]"
                         ></span>
-                        <i class="ri-qr-scan-2-line text-[22px] transition-transform duration-200" :class="route().current('inbound') ? 'scale-110 drop-shadow-sm' : ''"></i>
-                        <span v-if="route().current('inbound')" class="text-[10px] tracking-tight leading-none mt-1 animate-fadeIn">Masuk</span>
+                        <i :class="[isDropWarehouse ? 'ri-store-2-line' : 'ri-qr-scan-2-line', (route().current('inbound') || route().current('inbound.drop')) ? 'scale-110 drop-shadow-sm' : '']" class="text-[22px] transition-transform duration-200"></i>
+                        <span v-if="route().current('inbound') || route().current('inbound.drop')" class="text-[10px] tracking-tight leading-none mt-1 animate-fadeIn">{{ isDropWarehouse ? 'Drop' : 'Masuk' }}</span>
                     </Link>
 
                     <Link 
@@ -1364,6 +1373,17 @@ const transitionProps = computed(() => {
                     </div>
                     
                     <div class="space-y-2">
+                        <Link 
+                            v-if="isOperationalAdmin"
+                            :href="route('inbound.drop')" 
+                            class="w-full flex items-center gap-3 p-4 rounded-xl transition font-medium"
+                            :class="route().current('inbound.drop') ? 'bg-primary/10 text-primary border border-primary/20' : 'bg-gray-50 text-gray-700 hover:bg-gray-100'"
+                            @click="showMobileMenu = false"
+                        >
+                            <i class="ri-store-2-line text-xl"></i>
+                            Terima Gudang Drop
+                        </Link>
+
                         <Link 
                             v-if="isOperationalAdmin"
                             :href="route('finance.index')" 

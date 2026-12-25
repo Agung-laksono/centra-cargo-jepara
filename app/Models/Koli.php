@@ -35,4 +35,9 @@ class Koli extends Model
     {
         return $this->belongsTo(Shipment::class);
     }
+
+    public function manifests()
+    {
+        return $this->belongsToMany(Manifest::class, 'manifest_items');
+    }
 }
