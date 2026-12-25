@@ -84,7 +84,7 @@ const openDriverManifestModal = async (driver) => {
         const res = await axios.get(`/api/lokasi-supir/drivers/${driver.id}/manifests`);
         manifestModalItems.value = Array.isArray(res.data?.manifests) ? res.data.manifests : [];
     } catch (error) {
-        manifestModalError.value = error?.response?.data?.message || 'Gagal memuat informasi manifes supir.';
+        manifestModalError.value = error?.response?.data?.message || 'Gagal memuat informasi muatan supir.';
     } finally {
         isLoadingManifestModal.value = false;
     }
@@ -219,7 +219,7 @@ const renderMarkers = (forceFitBounds = false) => {
             ? new Date(driver.last_location_update).toLocaleString('id-ID')
             : 'Belum update';
         const manifestCount = Number(driver.active_manifests_count || 0);
-        const manifestBtnLabel = manifestCount > 1 ? `Lihat ${manifestCount} Manifes` : 'Lihat Manifes';
+        const manifestBtnLabel = manifestCount > 1 ? `Lihat Muatan (${manifestCount})` : 'Lihat Muatan';
         marker.bindPopup(`
             <div style="min-width: 170px;">
                 <b style="font-size:13px;color:#111827;">${escapeHtml(driver.name)}</b><br>
@@ -481,7 +481,7 @@ onUnmounted(() => {
                                         class="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white hover:bg-gray-900 text-gray-700 hover:text-white border border-gray-200 hover:border-gray-900 text-[11px] font-bold transition shadow-sm active:scale-95"
                                     >
                                         <i class="ri-file-list-3-line text-xs"></i>
-                                        <span>{{ Number(driver.active_manifests_count || 0) > 1 ? `Lihat ${driver.active_manifests_count} Manifes` : 'Lihat Manifes' }}</span>
+                                        <span>{{ Number(driver.active_manifests_count || 0) > 1 ? `Lihat Muatan (${driver.active_manifests_count})` : 'Lihat Muatan' }}</span>
                                     </button>
                                 </div>
                             </div>

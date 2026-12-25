@@ -83,7 +83,7 @@ onUnmounted(() => {
                                     {{ driver?.name || 'Supir' }}
                                 </h3>
                                 <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 shrink-0">
-                                    IN TRANSIT
+                                    Sedang Jalan
                                 </span>
                             </div>
                             <p class="text-xs text-gray-500 truncate mt-0.5">
@@ -96,7 +96,7 @@ onUnmounted(() => {
                         type="button"
                         @click="emit('close')"
                         class="w-9 h-9 rounded-xl bg-white border border-gray-200 text-gray-500 hover:text-gray-800 hover:bg-gray-100 flex items-center justify-center transition shrink-0"
-                        aria-label="Tutup modal manifes"
+                        aria-label="Tutup detail muatan"
                     >
                         <i class="ri-close-line text-lg"></i>
                     </button>
@@ -107,7 +107,7 @@ onUnmounted(() => {
                     <!-- Loading -->
                     <div v-if="loading" class="py-12 text-center space-y-2.5">
                         <div class="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin mx-auto"></div>
-                        <p class="text-xs font-semibold text-gray-500">Memuat info manifes aktif...</p>
+                        <p class="text-xs font-semibold text-gray-500">Memuat informasi surat jalan &amp; muatan...</p>
                     </div>
 
                     <!-- Error -->
@@ -130,8 +130,8 @@ onUnmounted(() => {
                         <div class="w-12 h-12 rounded-2xl bg-gray-100 text-gray-400 flex items-center justify-center text-2xl mx-auto">
                             <i class="ri-file-list-3-line"></i>
                         </div>
-                        <p class="text-sm font-bold text-gray-700">Tidak ada manifes aktif saat ini</p>
-                        <p class="text-xs text-gray-400">Supir ini belum atau sudah menyelesaikan manifes IN_TRANSIT.</p>
+                        <p class="text-sm font-bold text-gray-700">Belum ada tugas aktif saat ini</p>
+                        <p class="text-xs text-gray-400">Supir ini belum memiliki surat jalan atau sudah menyelesaikan pengirimannya.</p>
                     </div>
 
                     <!-- Manifest List -->
@@ -146,7 +146,7 @@ onUnmounted(() => {
                                 <div class="space-y-1 min-w-0">
                                     <div class="flex flex-wrap items-center gap-2">
                                         <span class="text-sm font-black text-gray-900 font-mono">
-                                            Manifes #{{ manifest.id }}
+                                            {{ manifest.manifest_type === 'PICKUP' ? 'Surat Tugas' : 'Surat Jalan' }} #{{ manifest.id }}
                                         </span>
                                         <span
                                             class="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wide"
@@ -228,7 +228,7 @@ onUnmounted(() => {
                                 </div>
 
                                 <div v-if="manifest.shipments.length === 0" class="px-4 py-5 text-center text-xs text-gray-400">
-                                    Belum ada resi terdaftar di manifes ini.
+                                    Belum ada resi terdaftar di surat jalan ini.
                                 </div>
                             </div>
                         </div>
