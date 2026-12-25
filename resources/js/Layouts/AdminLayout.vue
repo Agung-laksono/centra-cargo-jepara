@@ -302,6 +302,7 @@ const cleanupGlobalEcho = () => {
 // Fungsi untuk melipat/melebarkan sidebar di desktop
 const toggleCollapse = () => {
     isCollapsed.value = !isCollapsed.value;
+    activeFlyout.value = null;
     localStorage.setItem('sidebarCollapsed', isCollapsed.value);
 };
 
@@ -342,8 +343,50 @@ const pages = computed(() => {
     return ['dashboard', 'buat-resi', 'pickup', 'inbound', 'manifest', 'lokasi-supir', 'finance.index', 'dokumentasi', 'settings.index'];
 });
 
-// Konfigurasi menu sidebar terstruktur per role (Opsi A + B: grup alur kerja + utility bawah)
+// Konfigurasi menu sidebar terstruktur per role (Opsi A + B: grup alur kerja + submenu armada + keuangan terpisah + utility bawah)
 const isOperationalAdmin = computed(() => !isSuperAdmin.value && !isGudang.value && !isKeuangan.value && !isDriver.value);
+
+const openSubmenus = ref({
+    armada: (typeof localStorage !== 'undefined' && localStorage.getItem('sidebarSubmenu_armada') === 'true') ||
+        route().current('lokasi-supir') ||
+        route().current('drivers.verification'),
+});
+
+const activeFlyout = ref(null); // { item, top } saat sidebar collapsed
+
+const isItemActive = (item) => {
+    if (item.children) {
+        return item.children.some((child) => route().current(child.activePattern));
+    }
+    return item.activePattern ? route().current(item.activePattern) : false;
+};
+
+const isSubmenuOpen = (item) => Boolean(openSubmenus.value[item.id]);
+
+const toggleSubmenu = (item, event) => {
+    if (isCollapsed.value) {
+        if (activeFlyout.value?.item?.id === item.id) {
+            activeFlyout.value = null;
+        } else {
+            const rect = event?.currentTarget?.getBoundingClientRect();
+            activeFlyout.value = {
+                item,
+                top: rect ? Math.max(12, Math.min(rect.top, window.innerHeight - 140)) : 180,
+            };
+        }
+        return;
+    }
+
+    const next = !openSubmenus.value[item.id];
+    openSubmenus.value[item.id] = next;
+    if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(`sidebarSubmenu_${item.id}`, String(next));
+    }
+};
+
+const closeFlyout = () => {
+    activeFlyout.value = null;
+};
 
 const sidebarSections = computed(() => {
     const pendingDrivers = page.props.auth?.pending_driver_verifications_count || 0;
@@ -374,8 +417,8 @@ const sidebarSections = computed(() => {
                 id: 'warehouse',
                 label: 'Gudang',
                 items: [
-                    { label: 'Barang Masuk', icon: 'ri-qr-scan-2-line', routeName: 'inbound', activePattern: 'inbound' },
-                    { label: 'Muat Truk (Surat Jalan)', shortTitle: 'Surat Jalan', icon: 'ri-truck-fill', routeName: 'manifest', activePattern: 'manifest' },
+                    { label: 'Terima Gudang', icon: 'ri-qr-scan-2-line', routeName: 'inbound', activePattern: 'inbound' },
+                    { label: 'Surat Jalan', icon: 'ri-truck-fill', routeName: 'manifest', activePattern: 'manifest' },
                 ],
             },
         ];
@@ -440,16 +483,30 @@ const sidebarSections = computed(() => {
             items: [
                 { label: 'Resi', icon: 'ri-add-box-line', routeName: 'buat-resi', activePattern: 'buat-resi' },
                 { label: 'Pickup', icon: 'ri-truck-line inline-block -scale-x-100', routeName: 'pickup', activePattern: 'pickup' },
-                { label: 'Barang Masuk', icon: 'ri-qr-scan-2-line', routeName: 'inbound', activePattern: 'inbound' },
-                { label: 'Pengiriman', icon: 'ri-truck-fill', routeName: 'manifest', activePattern: 'manifest' },
+                { label: 'Terima Gudang', icon: 'ri-qr-scan-2-line', routeName: 'inbound', activePattern: 'inbound' },
+                { label: 'Surat Jalan', icon: 'ri-truck-fill', routeName: 'manifest', activePattern: 'manifest' },
             ],
         },
         {
-            id: 'fleet-finance',
-            label: 'Armada & Keuangan',
+            id: 'fleet',
+            label: 'Armada',
             items: [
-                { label: 'Lokasi Supir', icon: 'ri-map-pin-user-line', routeName: 'lokasi-supir', activePattern: 'lokasi-supir' },
-                { label: 'Verifikasi Supir', icon: 'ri-shield-user-line', routeName: 'drivers.verification', activePattern: 'drivers.verification', badge: pendingDrivers },
+                {
+                    id: 'armada',
+                    label: 'Armada & Supir',
+                    icon: 'ri-steering-2-line',
+                    badge: pendingDrivers,
+                    children: [
+                        { label: 'Lokasi Supir', icon: 'ri-map-pin-user-line', routeName: 'lokasi-supir', activePattern: 'lokasi-supir' },
+                        { label: 'Verifikasi Supir', icon: 'ri-shield-user-line', routeName: 'drivers.verification', activePattern: 'drivers.verification', badge: pendingDrivers },
+                    ],
+                },
+            ],
+        },
+        {
+            id: 'finance',
+            label: 'Keuangan',
+            items: [
                 { label: 'Keuangan', icon: 'ri-wallet-3-fill', routeName: 'finance.index', activePattern: 'finance.*' },
             ],
         },
@@ -781,8 +838,68 @@ const transitionProps = computed(() => {
                     </div>
 
                     <template v-for="item in section.items" :key="item.label">
+                        <div v-if="item.children" class="flex flex-col">
+                            <button
+                                type="button"
+                                @click="toggleSubmenu(item, $event)"
+                                :title="isCollapsed ? item.label : ''"
+                                class="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg font-medium text-sm transition relative text-left"
+                                :class="isItemActive(item) ? 'bg-primary/10 text-primary font-semibold' : 'text-gray-600 hover:bg-primary/10 hover:text-primary'"
+                            >
+                                <div class="flex items-center gap-3 min-w-0">
+                                    <i :class="item.icon" class="text-lg shrink-0"></i>
+                                    <span
+                                        class="whitespace-nowrap transition-all duration-300 truncate"
+                                        :class="isCollapsed ? 'opacity-0 w-0 hidden' : 'opacity-100 w-auto'"
+                                    >
+                                        {{ item.label }}
+                                    </span>
+                                </div>
+                                <div v-if="!isCollapsed" class="flex items-center gap-1.5 shrink-0">
+                                    <span
+                                        v-if="(item.badge || 0) > 0 && !isSubmenuOpen(item)"
+                                        class="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-500 text-white"
+                                    >
+                                        {{ item.badge }}
+                                    </span>
+                                    <i
+                                        class="ri-arrow-down-s-line text-base transition-transform duration-200"
+                                        :class="isSubmenuOpen(item) ? 'rotate-180' : ''"
+                                    ></i>
+                                </div>
+                                <span
+                                    v-else-if="(item.badge || 0) > 0"
+                                    class="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-amber-500"
+                                ></span>
+                            </button>
+
+                            <div
+                                v-if="!isCollapsed && isSubmenuOpen(item)"
+                                class="mt-0.5 ml-4 pl-2.5 border-l border-gray-200 flex flex-col gap-0.5"
+                            >
+                                <Link
+                                    v-for="child in item.children"
+                                    :key="child.routeName"
+                                    :href="route(child.routeName)"
+                                    class="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg font-medium text-xs transition"
+                                    :class="route().current(child.activePattern) ? 'bg-primary text-white shadow-sm shadow-primary/20 pointer-events-none' : 'text-gray-600 hover:bg-primary/10 hover:text-primary'"
+                                >
+                                    <div class="flex items-center gap-2.5 min-w-0">
+                                        <i :class="child.icon" class="text-base shrink-0"></i>
+                                        <span class="truncate">{{ child.label }}</span>
+                                    </div>
+                                    <span
+                                        v-if="(child.badge || 0) > 0"
+                                        class="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-amber-500 text-white shrink-0"
+                                    >
+                                        {{ child.badge }}
+                                    </span>
+                                </Link>
+                            </div>
+                        </div>
+
                         <a
-                            v-if="item.href"
+                            v-else-if="item.href"
                             :href="item.href"
                             :title="isCollapsed ? (item.shortTitle || item.label) : ''"
                             class="flex items-center gap-3 px-3 py-2.5 rounded-lg font-medium text-sm transition text-gray-600 hover:bg-primary/10 hover:text-primary"
@@ -888,6 +1005,37 @@ const transitionProps = computed(() => {
                     <i class="ri-logout-box-r-line text-lg"></i>
                 </Link>
             </div>
+            <!-- Flyout Popover Submenu (saat Sidebar Collapsed) -->
+            <template v-if="isCollapsed && activeFlyout">
+                <div class="fixed inset-0 z-40" @click="closeFlyout"></div>
+                <div
+                    class="fixed left-[68px] z-50 w-52 bg-white border border-gray-200 rounded-xl shadow-xl p-2 flex flex-col gap-1"
+                    :style="{ top: `${activeFlyout.top}px` }"
+                >
+                    <p class="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                        {{ activeFlyout.item.label }}
+                    </p>
+                    <Link
+                        v-for="child in activeFlyout.item.children"
+                        :key="child.routeName"
+                        :href="route(child.routeName)"
+                        @click="closeFlyout"
+                        class="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition"
+                        :class="route().current(child.activePattern) ? 'bg-primary text-white shadow-sm' : 'text-gray-700 hover:bg-primary/10 hover:text-primary'"
+                    >
+                        <div class="flex items-center gap-2 min-w-0">
+                            <i :class="child.icon" class="text-base shrink-0"></i>
+                            <span class="truncate">{{ child.label }}</span>
+                        </div>
+                        <span
+                            v-if="(child.badge || 0) > 0"
+                            class="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-amber-500 text-white shrink-0"
+                        >
+                            {{ child.badge }}
+                        </span>
+                    </Link>
+                </div>
+            </template>
         </aside>
 
         <!-- Area Konten Utama -->
@@ -1229,7 +1377,7 @@ const transitionProps = computed(() => {
                             class="absolute top-0 left-1/2 -translate-x-1/2 w-7 h-1 bg-primary rounded-b-full shadow-[0_2px_4px_rgba(37,99,235,0.4)]"
                         ></span>
                         <i class="ri-qr-scan-2-line text-[22px] transition-transform duration-200" :class="route().current('inbound') ? 'scale-110 drop-shadow-sm' : ''"></i>
-                        <span v-if="route().current('inbound')" class="text-[10px] tracking-tight leading-none mt-1 animate-fadeIn">Masuk</span>
+                        <span v-if="route().current('inbound')" class="text-[10px] tracking-tight leading-none mt-1 animate-fadeIn">Terima</span>
                     </Link>
 
                     <Link 
@@ -1242,7 +1390,7 @@ const transitionProps = computed(() => {
                             class="absolute top-0 left-1/2 -translate-x-1/2 w-7 h-1 bg-primary rounded-b-full shadow-[0_2px_4px_rgba(37,99,235,0.4)]"
                         ></span>
                         <i class="ri-truck-fill text-[22px] transition-transform duration-200" :class="route().current('manifest') ? 'scale-110 drop-shadow-sm' : ''"></i>
-                        <span v-if="route().current('manifest')" class="text-[10px] tracking-tight leading-none mt-1 animate-fadeIn">Pengiriman</span>
+                        <span v-if="route().current('manifest')" class="text-[10px] tracking-tight leading-none mt-1 animate-fadeIn">Surat Jalan</span>
                     </Link>
 
                     <button 
