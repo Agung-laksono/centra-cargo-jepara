@@ -75,6 +75,49 @@ const currentPlaybackPoint = computed(() => {
     return routeTrail.value[idx] || null;
 });
 
+const googleMapsRouteUrl = computed(() => {
+    const validStops = routeStops.value.filter(
+        (s) => typeof s.lat === 'number' && typeof s.lng === 'number'
+    );
+    if (validStops.length === 0) return null;
+
+    const pendingStops = validStops.filter((s) => !s.completed);
+    const targets = pendingStops.length > 0 ? pendingStops : validStops;
+
+    const hasDriverPos =
+        typeof selectedDriver.value?.last_lat === 'number' &&
+        typeof selectedDriver.value?.last_lng === 'number';
+
+    if (!hasDriverPos && targets.length === 1) {
+        return `https://www.google.com/maps/search/?api=1&query=${targets[0].lat},${targets[0].lng}`;
+    }
+
+    const origin = hasDriverPos
+        ? `${selectedDriver.value.last_lat},${selectedDriver.value.last_lng}`
+        : `${targets[0].lat},${targets[0].lng}`;
+
+    const routeTargets = hasDriverPos ? targets : targets.slice(1);
+    if (routeTargets.length === 0) return null;
+
+    const destinationStop = routeTargets[routeTargets.length - 1];
+    const waypoints = routeTargets
+        .slice(0, Math.max(0, routeTargets.length - 1))
+        .slice(0, 9)
+        .map((s) => `${s.lat},${s.lng}`);
+
+    const params = new URLSearchParams({
+        api: '1',
+        origin,
+        destination: `${destinationStop.lat},${destinationStop.lng}`,
+        travelmode: 'driving',
+    });
+    if (waypoints.length > 0) {
+        params.set('waypoints', waypoints.join('|'));
+    }
+
+    return `https://www.google.com/maps/dir/?${params.toString()}`;
+});
+
 const getGpsFreshness = (driver) => {
     if (!driver?.last_lat || !driver?.last_lng || !driver?.last_location_update) {
         return {
@@ -330,9 +373,8 @@ const renderRouteOverlays = (fitToContext = true) => {
         const latLngs = routeTrail.value.map((p) => [p.lat, p.lng]);
         L.polyline(latLngs, {
             color: '#2563eb',
-            weight: 4,
-            opacity: 0.75,
-            dashArray: '6, 6',
+            weight: 3.5,
+            opacity: 0.85,
         }).addTo(trailLayer);
 
         // Start point marker
@@ -348,6 +390,33 @@ const renderRouteOverlays = (fitToContext = true) => {
             .addTo(trailLayer);
 
         latLngs.forEach((pt) => boundsPoints.push(pt));
+    }
+
+    // Garis lurus rute dari posisi supir ke titik tujuan (tidak mengikuti jalan)
+    const validStops = routeStops.value.filter(
+        (stop) => typeof stop.lat === 'number' && typeof stop.lng === 'number'
+    );
+    const pendingStops = validStops.filter((stop) => !stop.completed);
+    const lineTargets = pendingStops.length > 0 ? pendingStops : validStops;
+
+    const plannedLinePoints = [];
+    if (
+        typeof selectedDriver.value?.last_lat === 'number' &&
+        typeof selectedDriver.value?.last_lng === 'number'
+    ) {
+        plannedLinePoints.push([selectedDriver.value.last_lat, selectedDriver.value.last_lng]);
+    }
+    lineTargets.forEach((stop) => {
+        plannedLinePoints.push([stop.lat, stop.lng]);
+    });
+
+    if (plannedLinePoints.length >= 2) {
+        L.polyline(plannedLinePoints, {
+            color: '#ea580c',
+            weight: 3,
+            opacity: 0.9,
+            dashArray: '7, 6',
+        }).addTo(trailLayer);
     }
 
     routeStops.value.forEach((stop) => {
@@ -520,6 +589,14 @@ const toggleMapFullscreen = async () => {
     if (mapInstance) mapInstance.invalidateSize();
 };
 
+const zoomInMap = () => {
+    if (mapInstance) mapInstance.zoomIn();
+};
+
+const zoomOutMap = () => {
+    if (mapInstance) mapInstance.zoomOut();
+};
+
 const refreshLocation = () => {
     router.reload({ only: ['drivers_location'], preserveScroll: true, preserveState: true });
     lastRefresh.value = new Date();
@@ -614,7 +691,7 @@ onMounted(async () => {
     await nextTick();
 
     if (document.getElementById('driverMap')) {
-        mapInstance = L.map('driverMap', { preferCanvas: true }).setView([-2.5489, 118.0149], 5);
+        mapInstance = L.map('driverMap', { preferCanvas: true, zoomControl: false }).setView([-2.5489, 118.0149], 5);
 
         streetLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
             attribution: '&copy; OpenStreetMap contributors',
@@ -777,6 +854,28 @@ onUnmounted(() => {
                 <div :class="isMapFullscreen ? 'fixed inset-0 z-[9999]' : 'flex-1 relative z-0'">
                     <div id="driverMap" class="w-full h-full"></div>
 
+                    <!-- Kontrol Zoom Ringkas (+ / -) -->
+                    <div class="absolute top-2.5 left-2.5 z-[500] flex flex-col bg-white/95 backdrop-blur-md rounded-xl border border-gray-200 shadow-md overflow-hidden">
+                        <button
+                            type="button"
+                            @click="zoomInMap"
+                            class="w-7 h-7 flex items-center justify-center text-gray-700 hover:bg-gray-100 active:bg-gray-200 transition border-b border-gray-200"
+                            title="Perbesar peta (+)"
+                            aria-label="Perbesar peta"
+                        >
+                            <i class="ri-add-line text-sm font-bold"></i>
+                        </button>
+                        <button
+                            type="button"
+                            @click="zoomOutMap"
+                            class="w-7 h-7 flex items-center justify-center text-gray-700 hover:bg-gray-100 active:bg-gray-200 transition"
+                            title="Perkecil peta (-)"
+                            aria-label="Perkecil peta"
+                        >
+                            <i class="ri-subtract-line text-sm font-bold"></i>
+                        </button>
+                    </div>
+
                     <!-- Tombol Ringkas Daftar Armada (Khusus HP & Tablet Portrait) -->
                     <button
                         v-if="!isMapFullscreen && !isMobileSheetOpen"
@@ -805,6 +904,17 @@ onUnmounted(() => {
                                     </span>
                                 </div>
                                 <div class="flex items-center gap-1 shrink-0">
+                                    <a
+                                        v-if="googleMapsRouteUrl"
+                                        :href="googleMapsRouteUrl"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        class="h-6 px-2 rounded-md bg-emerald-600 text-white text-[10px] font-bold hover:bg-emerald-700 transition inline-flex items-center gap-1"
+                                        title="Buka rute tujuan di Google Maps"
+                                    >
+                                        <i class="ri-map-2-line text-[11px]"></i>
+                                        <span>Maps</span>
+                                    </a>
                                     <button
                                         type="button"
                                         @click="openDriverManifestModal(selectedDriver)"

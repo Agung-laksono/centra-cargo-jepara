@@ -392,13 +392,24 @@ class Driver extends Model
 
             $byShipment = $manifest->kolis
                 ->filter(fn ($koli) => $koli->shipment !== null)
-                ->groupBy('shipment_id');
+                ->groupBy('shipment_id')
+                ->sortBy(function ($kolis) {
+                    $shipment = $kolis->first()->shipment;
+
+                    return [$shipment->route_order ?? PHP_INT_MAX, $shipment->id];
+                });
 
             foreach ($byShipment as $shipmentId => $kolis) {
                 $shipment = $kolis->first()->shipment;
                 $cityName = is_array($shipment->destination_city)
                     ? ($shipment->destination_city['name'] ?? null)
                     : $shipment->destination_city;
+                $districtName = is_array($shipment->destination_district)
+                    ? ($shipment->destination_district['name'] ?? null)
+                    : $shipment->destination_district;
+                $provinceName = is_array($shipment->destination_province)
+                    ? ($shipment->destination_province['name'] ?? null)
+                    : $shipment->destination_province;
                 $completed = self::isManifestShipmentDone($manifest, $kolis, $shipment);
 
                 $rawStops[] = [
@@ -414,9 +425,9 @@ class Driver extends Model
                     'lng' => $shipment->longitude,
                     'maps_url' => $shipment->recipient_maps_url,
                     'village' => $shipment->destination_village,
-                    'district' => $shipment->destination_district,
+                    'district' => $districtName,
                     'city' => $cityName,
-                    'province' => $shipment->destination_province,
+                    'province' => $provinceName,
                     'address' => $shipment->recipient_address,
                 ];
             }
