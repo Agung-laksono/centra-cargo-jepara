@@ -117,7 +117,7 @@ const chartData = computed(() => {
       labels: props.platform_chart?.labels || ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'],
       datasets: [
         {
-          label: 'Total Pengiriman Agregator',
+          label: 'Total Semua Pengiriman',
           backgroundColor: 'rgb(var(--color-primary))',
           borderRadius: 8,
           data: props.platform_chart?.data || [0, 0, 0, 0, 0, 0, 0]
@@ -364,7 +364,7 @@ onUnmounted(() => {
                         <span class="text-xs text-gray-400">• Pantauan Real-Time</span>
                     </div>
                     <h1 class="text-2xl font-bold text-gray-800 mt-1">
-                        Ikhtisar Agregator Kargo
+                        Ringkasan Pusat Kargo
                     </h1>
                     <p class="text-sm text-gray-500 mt-0.5">
                         Kelola seluruh ekosistem ekspedisi, volume kiriman, dan staf dari satu pusat kontrol.

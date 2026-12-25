@@ -1001,7 +1001,7 @@ const handleScan = (decodedText) => {
                         v-else
                         type="text" 
                         v-model="searchQueryList" 
-                        placeholder="Cari nomor manifest, supir, resi vendor..." 
+                        placeholder="Cari nomor surat jalan, supir, resi vendor..." 
                         class="flex-1 border-none bg-transparent outline-none text-xs font-medium px-1 focus:ring-0" 
                         autofocus
                     />

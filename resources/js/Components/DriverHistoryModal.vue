@@ -237,7 +237,7 @@ const formatCurrency = (val) => {
                                         target="_blank"
                                         class="inline-flex items-center gap-1 text-[10px] font-semibold text-primary hover:underline"
                                     >
-                                        <i class="ri-image-line"></i> Foto POD
+                                        <i class="ri-image-line"></i> Bukti Terima
                                     </a>
                                 </div>
                             </div>

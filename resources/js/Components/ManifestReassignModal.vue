@@ -287,7 +287,7 @@ onBeforeUnmount(() => {
                                         {{ item.koli_count }} Koli
                                     </span>
                                     <span v-if="item.manifest_status === 'IN_TRANSIT'" class="px-2 py-0.5 rounded-lg bg-rose-100 text-rose-700 text-[10px] font-bold">
-                                        Sedang Jalan (IN_TRANSIT)
+                                        Sedang Jalan
                                     </span>
                                 </div>
                                 <p class="text-[11px] text-gray-400 mt-1">

@@ -20,6 +20,7 @@ use App\Services\FcmService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -286,7 +287,7 @@ class DriverOnboardingController extends Controller
         $redirectUrl = $user->role === 'DRIVER_PICKUP' ? '/supir/pickup' : '/supir/lintas';
         $successMessage = $expedition
             ? "Pendaftaran berhasil! Permohonan kemitraan telah dikirim ke {$expedition->name} dan sedang menunggu persetujuan."
-            : 'Pendaftaran berhasil! Identitas (KYC) Anda sedang menunggu verifikasi Super Admin. Anda juga dapat scan QR Ekspedisi lewat menu Profil.';
+            : 'Pendaftaran berhasil! Data diri Anda sedang menunggu verifikasi Super Admin. Anda juga dapat scan QR Ekspedisi lewat menu Profil.';
 
         return redirect($redirectUrl)->with('success', $successMessage);
     }
@@ -485,7 +486,7 @@ class DriverOnboardingController extends Controller
         if (! $manifest) {
             return response()->json([
                 'status' => 'error',
-                'message' => 'Surat Jalan (Manifest) tidak ditemukan. Pastikan QR code atau kode yang di-scan sesuai.',
+                'message' => 'Surat Jalan tidak ditemukan. Pastikan QR code atau kode yang di-scan sesuai.',
             ], 404);
         }
 
@@ -970,7 +971,7 @@ class DriverOnboardingController extends Controller
                         'role' => $role,
                         'role_label' => $role === 'DRIVER_PICKUP' ? 'Supir Jemput (Lokal)' : 'Supir Pengantaran (Gudang / Konsumen)',
                         'expedition_name' => $isIndependent
-                            ? 'Supir Independen (Agregator)'
+                            ? 'Supir Independen (Pusat)'
                             : ($primaryPartnership['expedition_name'] ?? 'Ekspedisi'),
                         'partnerships' => $partnerships,
                         'created_at' => $driver->created_at ? $driver->created_at->format('d/m/Y H:i') : '-',
@@ -1131,9 +1132,9 @@ class DriverOnboardingController extends Controller
             $driverRole = $driver->user?->role ?? 'DRIVER_LINTAS';
             $driverUrl = $driverRole === 'DRIVER_PICKUP' ? '/supir/pickup' : '/supir/lintas';
             $msg = match ($newStatus) {
-                'VERIFIED' => 'Selamat! Identitas (KYC) Anda telah diverifikasi oleh Super Admin.',
-                'REJECTED' => 'Verifikasi identitas (KYC) Anda ditolak oleh Super Admin.',
-                default => 'Status verifikasi identitas (KYC) Anda dikembalikan ke Menunggu Verifikasi.',
+                'VERIFIED' => 'Selamat! Data diri Anda telah diverifikasi oleh Super Admin.',
+                'REJECTED' => 'Verifikasi data diri Anda ditolak oleh Super Admin.',
+                default => 'Status verifikasi data diri Anda dikembalikan ke Menunggu Verifikasi.',
             };
             app(FcmService::class)->sendToDriver(
                 $driver,
@@ -1432,7 +1433,7 @@ class DriverOnboardingController extends Controller
     /**
      * Kompres dan simpan avatar berukuran ringan (maks 400x400 WebP/JPEG) di disk public.
      */
-    protected function storeCompressedAvatar(\Illuminate\Http\UploadedFile $file, int $driverId): string
+    protected function storeCompressedAvatar(UploadedFile $file, int $driverId): string
     {
         $raw = @file_get_contents($file->getRealPath());
         if ($raw === false || ! function_exists('imagecreatefromstring')) {
@@ -1653,7 +1654,7 @@ class DriverOnboardingController extends Controller
         if ($driver->kyc_status === 'REJECTED') {
             return response()->json([
                 'status' => 'error',
-                'message' => 'Verifikasi identitas (KYC) akun Anda ditolak. Silakan hubungi admin atau ajukan ulang kemitraan.',
+                'message' => 'Verifikasi data diri akun Anda ditolak. Silakan hubungi admin atau ajukan ulang kemitraan.',
             ], 403);
         }
 
@@ -1682,7 +1683,7 @@ class DriverOnboardingController extends Controller
         if ($requiresKycApproval && $driver->kyc_status !== 'VERIFIED') {
             return response()->json([
                 'status' => 'error',
-                'message' => 'Akun Anda masih menunggu verifikasi identitas (KYC) sebelum dapat mengambil surat tugas.',
+                'message' => 'Akun Anda masih menunggu verifikasi data diri sebelum dapat mengambil surat tugas.',
             ], 403);
         }
 

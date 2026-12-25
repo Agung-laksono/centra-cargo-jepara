@@ -1043,7 +1043,7 @@ const selesaikanAntaran = async () => {
     podValidationError.value = '';
     if (selectedAntaran.value) {
         if (!uploadedImage.value && !selectedAntaran.value.fotoBase64) {
-            podValidationError.value = 'Foto Bukti Terima (POD) wajib diambil terlebih dahulu.';
+            podValidationError.value = 'Foto Bukti Terima wajib diambil terlebih dahulu.';
             return;
         }
         if (!namaPenerima.value.trim()) {
@@ -1081,7 +1081,7 @@ const selesaikanAntaran = async () => {
                 : null,
         });
     }
-    showNativeToast('POD & konfirmasi pembayaran tersimpan aman.', 'success');
+    showNativeToast('Bukti terima & konfirmasi pembayaran tersimpan aman.', 'success');
     isModalOpen.value = false;
 };
 

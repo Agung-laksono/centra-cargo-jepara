@@ -49,7 +49,7 @@ class ManifestReassignController extends Controller
         if (! $manifest) {
             return response()->json([
                 'status' => 'error',
-                'message' => 'Surat Jalan (Manifest) tidak ditemukan.',
+                'message' => 'Surat Jalan tidak ditemukan.',
             ], 404);
         }
 
@@ -610,7 +610,7 @@ class ManifestReassignController extends Controller
             'manifest_status' => $manifest?->status,
             'koli_count' => (int) $koliCount,
             'expedition_id' => $item->expedition_id,
-            'expedition_name' => $item->expedition?->name ?? 'Agregator Pusat',
+            'expedition_name' => $item->expedition?->name ?? 'Admin Pusat',
             'from_driver_id' => $item->from_driver_id,
             'from_driver_name' => $item->fromDriver?->name ?? 'Supir Sebelumnya',
             'from_driver_phone' => $item->fromDriver?->phone_number,

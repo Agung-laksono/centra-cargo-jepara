@@ -158,7 +158,7 @@ const handlePrint = () => {
                         <div class="relative bg-gradient-to-b from-gray-50 to-white p-4 rounded-2xl border-2 border-dashed border-gray-200 flex flex-col items-center justify-center mb-3.5 shadow-inner">
                             <img 
                                 :src="qrImageUrl" 
-                                alt="QR Handshake Manifest" 
+                                alt="QR Serah Terima Surat Jalan" 
                                 class="w-52 h-52 object-contain rounded-xl shadow-sm bg-white p-1"
                             />
                             <div class="mt-2.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-extrabold uppercase">

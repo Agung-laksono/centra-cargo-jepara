@@ -626,7 +626,7 @@ const transitionProps = computed(() => {
                         :class="isCollapsed ? 'opacity-0 w-0' : 'opacity-100'"
                     >
                         <div class="premium-title">
-                            {{ $page.props.auth?.is_super_admin ? ($page.props.app?.name || 'Agregator Cargo') : ($page.props.company?.name || 'Aplikasi Cargo') }}
+                            {{ $page.props.auth?.is_super_admin ? ($page.props.app?.name || 'Pusat Kargo') : ($page.props.company?.name || 'Aplikasi Kargo') }}
                         </div>
                     </div>
                 </div>
@@ -708,12 +708,12 @@ const transitionProps = computed(() => {
                 <template v-else-if="isGudang">
                     <Link 
                         :href="route('inbound')" 
-                        :title="isCollapsed ? 'Inbound Gudang' : ''"
+                        :title="isCollapsed ? 'Barang Masuk' : ''"
                         class="flex items-center gap-3 px-3 py-3 rounded-lg font-medium transition"
                         :class="route().current('inbound') ? 'bg-primary text-white shadow-md shadow-primary/20 pointer-events-none' : 'text-gray-600 hover:bg-primary/10 hover:text-primary'"
                     >
                         <i class="ri-qr-scan-2-line text-lg shrink-0"></i>
-                        <span class="whitespace-nowrap transition-all duration-300" :class="isCollapsed ? 'opacity-0 w-0 hidden' : 'opacity-100 w-auto'">Inbound Gudang</span>
+                        <span class="whitespace-nowrap transition-all duration-300" :class="isCollapsed ? 'opacity-0 w-0 hidden' : 'opacity-100 w-auto'">Barang Masuk</span>
                     </Link>
 
                     <Link 
@@ -838,12 +838,12 @@ const transitionProps = computed(() => {
 
                     <Link 
                         :href="route('inbound')" 
-                        :title="isCollapsed ? 'Inbound' : ''"
+                        :title="isCollapsed ? 'Barang Masuk' : ''"
                         class="flex items-center gap-3 px-3 py-3 rounded-lg font-medium transition"
                         :class="route().current('inbound') ? 'bg-primary text-white shadow-md shadow-primary/20 pointer-events-none' : 'text-gray-600 hover:bg-primary/10 hover:text-primary'"
                     >
                         <i class="ri-qr-scan-2-line text-lg shrink-0"></i>
-                        <span class="whitespace-nowrap transition-all duration-300" :class="isCollapsed ? 'opacity-0 w-0 hidden' : 'opacity-100 w-auto'">Inbound</span>
+                        <span class="whitespace-nowrap transition-all duration-300" :class="isCollapsed ? 'opacity-0 w-0 hidden' : 'opacity-100 w-auto'">Barang Masuk</span>
                     </Link>
 
                     <Link 
@@ -920,7 +920,7 @@ const transitionProps = computed(() => {
                     <div class="transition-all duration-300 flex-1 min-w-0" :class="isCollapsed ? 'opacity-0 w-0' : 'opacity-100'">
                         <p class="text-sm font-bold text-dark truncate">{{ $page.props.auth.user.name }}</p>
                         <p class="text-xs text-gray-500 truncate">
-                            {{ $page.props.auth.is_super_admin ? 'Super Admin (Agregator)' : ($page.props.auth.user.expedition?.name || 'Ekspedisi') }}
+                            {{ $page.props.auth.is_super_admin ? 'Super Admin (Pusat)' : ($page.props.auth.user.expedition?.name || 'Ekspedisi') }}
                         </p>
                     </div>
                 </Link>
@@ -1131,7 +1131,7 @@ const transitionProps = computed(() => {
                             class="absolute top-0 left-1/2 -translate-x-1/2 w-7 h-1 bg-primary rounded-b-full shadow-[0_2px_4px_rgba(37,99,235,0.4)]"
                         ></span>
                         <i class="ri-qr-scan-2-line text-[22px] transition-transform duration-200" :class="route().current('inbound') ? 'scale-110 drop-shadow-sm' : ''"></i>
-                        <span v-if="route().current('inbound')" class="text-[10px] tracking-tight leading-none mt-1 animate-fadeIn">Inbound</span>
+                        <span v-if="route().current('inbound')" class="text-[10px] tracking-tight leading-none mt-1 animate-fadeIn">Masuk</span>
                     </Link>
 
                     <Link 
@@ -1298,7 +1298,7 @@ const transitionProps = computed(() => {
                             class="absolute top-0 left-1/2 -translate-x-1/2 w-7 h-1 bg-primary rounded-b-full shadow-[0_2px_4px_rgba(37,99,235,0.4)]"
                         ></span>
                         <i class="ri-qr-scan-2-line text-[22px] transition-transform duration-200" :class="route().current('inbound') ? 'scale-110 drop-shadow-sm' : ''"></i>
-                        <span v-if="route().current('inbound')" class="text-[10px] tracking-tight leading-none mt-1 animate-fadeIn">Inbound</span>
+                        <span v-if="route().current('inbound')" class="text-[10px] tracking-tight leading-none mt-1 animate-fadeIn">Masuk</span>
                     </Link>
 
                     <Link 

@@ -776,7 +776,7 @@ const submitAllScan = async () => {
                 <!-- Baris Info Status & Commit -->
                 <div class="flex items-center justify-between gap-2 px-0.5">
                     <div class="flex items-center gap-2 min-w-0">
-                        <span class="font-black text-xs sm:text-sm text-gray-900 truncate">Inbound Gudang</span>
+                        <span class="font-black text-xs sm:text-sm text-gray-900 truncate">Barang Masuk Gudang</span>
                         <span class="bg-primary/10 text-primary text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0 font-mono">
                             {{ scannedBarcodes.length }}/{{ expectedKolis.length }} Koli
                         </span>
@@ -794,7 +794,7 @@ const submitAllScan = async () => {
                             class="px-2.5 sm:px-3 py-1 rounded-xl text-xs font-bold bg-green-600 hover:bg-green-700 text-white flex items-center gap-1 transition-all shadow-sm active:scale-95 cursor-pointer"
                         >
                             <i class="ri-check-double-line text-sm"></i>
-                            <span>Commit ({{ koliIdsToSubmit.length }})</span>
+                            <span>Simpan ({{ koliIdsToSubmit.length }})</span>
                         </button>
                     </div>
                 </div>

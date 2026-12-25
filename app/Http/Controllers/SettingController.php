@@ -37,7 +37,7 @@ class SettingController extends Controller
             'tagline' => $appSettings['app_tagline'] ?? 'Sistem Ekspedisi & Kargo Terpadu',
             'theme' => $appSettings['app_theme'] ?? '#8B5A2B',
             'contact' => $appSettings['app_contact'] ?? '',
-            'description' => $appSettings['app_description'] ?? 'Platform Agregator Logistik & Ekspedisi Terintegrasi',
+            'description' => $appSettings['app_description'] ?? 'Sistem Manajemen Kargo & Ekspedisi Terpadu',
             'apk_url' => $appSettings['app_apk_url'] ?? '',
         ];
         $apkInfo = $this->getApkStatusInfo($appData['apk_url']);

@@ -82,7 +82,7 @@ const apkSourceLabel = computed(() => {
     if (source === 'custom_url') return 'URL Eksternal / Kustom';
     if (source === 'uploaded_file') return 'File APK Upload Server (Direct Download)';
     if (source === 'builtin_file') return 'File APK Bawaan Repo (Direct Download)';
-    return 'Link Fallback Default';
+    return 'Link Bawaan Sistem';
 });
 
 const showApkNotice = (message, type = 'success') => {
@@ -201,12 +201,12 @@ const selectedExpeditionFilter = ref('ALL');
 const availableRoles = computed(() => {
     if (isSuperAdmin.value) {
         return [
-            { id: 'SUPER_ADMIN', name: 'Super Admin (Agregator Platform)', desc: 'Akses penuh seluruh sistem & ekspedisi' },
+            { id: 'SUPER_ADMIN', name: 'Super Admin (Pusat)', desc: 'Akses penuh seluruh sistem & ekspedisi' },
             { id: 'ADMIN', name: 'Admin Ekspedisi', desc: 'Kelola operasional ekspedisi tertentu' },
             { id: 'KEUANGAN', name: 'Staff Keuangan', desc: 'Verifikasi setoran kurir, mutasi, tagihan & pencairan ke pengirim' },
             { id: 'DRIVER_PICKUP', name: 'Supir Jemput (Dalam Kota)', desc: 'Ambil & jemput koli dari pengrajin/toko' },
             { id: 'DRIVER_LINTAS', name: 'Supir Pengantaran', desc: 'Antar ke gudang tujuan atau langsung ke konsumen' },
-            { id: 'GUDANG', name: 'Staff Gudang', desc: 'Inbound, muat manifest & verifikasi koli' },
+            { id: 'GUDANG', name: 'Staff Gudang', desc: 'Barang masuk gudang, muat surat jalan & cek koli' },
         ];
     }
     return [
@@ -214,7 +214,7 @@ const availableRoles = computed(() => {
         { id: 'KEUANGAN', name: 'Staff Keuangan', desc: 'Verifikasi setoran kurir, mutasi, tagihan & pencairan ke pengirim' },
         { id: 'DRIVER_PICKUP', name: 'Supir Jemput (Dalam Kota)', desc: 'Ambil & jemput koli dari pengrajin/toko' },
         { id: 'DRIVER_LINTAS', name: 'Supir Pengantaran', desc: 'Antar ke gudang tujuan atau langsung ke konsumen' },
-        { id: 'GUDANG', name: 'Staff Gudang', desc: 'Inbound, muat manifest & verifikasi koli' },
+        { id: 'GUDANG', name: 'Staff Gudang', desc: 'Barang masuk gudang, muat surat jalan & cek koli' },
     ];
 });
 
@@ -607,9 +607,9 @@ const toggleOfflineCache = async () => {
             const keys = await caches.keys();
             await Promise.all(keys.map(k => caches.delete(k)));
         }
-        cacheToastMessage.value = 'Mode Live Network diaktifkan! Cache browser dinonaktifkan. Memuat ulang...';
+        cacheToastMessage.value = 'Mode Selalu Online diaktifkan! Data tersimpan di HP dinonaktifkan. Memuat ulang...';
     } else {
-        cacheToastMessage.value = 'Mode Offline-First diaktifkan! Aplikasi akan menyimpan cache untuk supir & gudang. Memuat ulang...';
+        cacheToastMessage.value = 'Mode Offline diaktifkan! Aplikasi akan menyimpan data di HP untuk supir & gudang. Memuat ulang...';
     }
 
     setTimeout(() => {
@@ -619,7 +619,7 @@ const toggleOfflineCache = async () => {
 
 const purgeAllCache = async () => {
     isPurgingCache.value = true;
-    cacheToastMessage.value = 'Sedang membersihkan seluruh cache tersimpan...';
+    cacheToastMessage.value = 'Sedang menghapus seluruh data tersimpan...';
     try {
         if ('serviceWorker' in navigator) {
             const registrations = await navigator.serviceWorker.getRegistrations();
@@ -631,13 +631,13 @@ const purgeAllCache = async () => {
             const keys = await caches.keys();
             await Promise.all(keys.map(k => caches.delete(k)));
         }
-        cacheToastMessage.value = 'Seluruh cache berhasil dibersihkan! Halaman akan dimuat ulang...';
+        cacheToastMessage.value = 'Seluruh data tersimpan berhasil dihapus! Halaman akan dimuat ulang...';
         setTimeout(() => {
             window.location.reload();
         }, 800);
     } catch (e) {
         isPurgingCache.value = false;
-        cacheToastMessage.value = 'Gagal membersihkan cache: ' + (e.message || e);
+        cacheToastMessage.value = 'Gagal menghapus data tersimpan: ' + (e.message || e);
     }
 };
 
@@ -1352,14 +1352,14 @@ const testFcmConnection = async () => {
                                     <div class="flex items-center gap-2">
                                         <h3 class="font-bold text-dark text-lg leading-tight">Informasi Perusahaan</h3>
                                         <span v-if="$page.props.auth?.is_super_admin" class="px-2 py-0.5 text-[11px] font-bold bg-slate-800 text-white rounded-md">
-                                            Platform Agregator
+                                            Admin Pusat
                                         </span>
                                         <span v-else-if="$page.props.auth?.user?.expedition" class="px-2 py-0.5 text-[11px] font-bold bg-primary/10 text-primary rounded-md">
                                             {{ $page.props.auth.user.expedition.name }}
                                         </span>
                                     </div>
                                     <p class="text-xs text-gray-500 mt-0.5">
-                                        {{ $page.props.auth?.is_super_admin ? 'Atur identitas default platform agregator pusat.' : 'Atur identitas, nama, resi, dan tema khusus ekspedisi Anda.' }}
+                                        {{ $page.props.auth?.is_super_admin ? 'Atur nama dan identitas utama aplikasi pusat.' : 'Atur identitas, nama, resi, dan tema khusus ekspedisi Anda.' }}
                                     </p>
                                 </div>
                             </div>
@@ -2543,10 +2543,10 @@ const testFcmConnection = async () => {
                                 </div>
                                 <div>
                                     <div class="flex flex-wrap items-center gap-2">
-                                        <h4 class="font-bold text-dark text-base">Mode Offline & Cache Browser (PWA)</h4>
+                                        <h4 class="font-bold text-dark text-base">Mode Offline &amp; Penyimpanan HP</h4>
                                         <span class="text-[11px] font-bold px-2 py-0.5 rounded-full"
                                               :class="isOfflineCacheEnabled ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'">
-                                            {{ isOfflineCacheEnabled ? 'Offline-First Aktif' : 'Live Network (Tanpa Cache)' }}
+                                            {{ isOfflineCacheEnabled ? 'Mode Offline Aktif' : 'Selalu Online (Tanpa Simpan Data)' }}
                                         </span>
                                     </div>
                                     <p class="text-xs text-gray-500 mt-0.5">
@@ -2582,7 +2582,7 @@ const testFcmConnection = async () => {
                                     ></span>
                                 </button>
                                 <span class="text-xs font-bold text-gray-700 cursor-pointer" @click="toggleOfflineCache">
-                                    {{ isOfflineCacheEnabled ? 'Nonaktifkan Cache (Ganti ke Live Network)' : 'Aktifkan Cache Offline (Mode Supir/Gudang)' }}
+                                    {{ isOfflineCacheEnabled ? 'Matikan Mode Offline (Selalu Online)' : 'Aktifkan Mode Offline (Untuk Supir/Gudang)' }}
                                 </span>
                             </div>
 
@@ -2594,7 +2594,7 @@ const testFcmConnection = async () => {
                                 class="px-4 py-2 rounded-xl text-xs font-bold text-gray-700 bg-gray-100 hover:bg-red-50 hover:text-red-700 transition flex items-center justify-center gap-1.5 border border-gray-200/60 shadow-sm"
                             >
                                 <i :class="isPurgingCache ? 'ri-loader-4-line animate-spin text-red-600' : 'ri-delete-bin-line text-gray-500'"></i>
-                                {{ isPurgingCache ? 'Membersihkan...' : 'Bersihkan Cache Sekarang' }}
+                                {{ isPurgingCache ? 'Menghapus...' : 'Hapus Data Tersimpan Sekarang' }}
                             </button>
                         </div>
                     </div>

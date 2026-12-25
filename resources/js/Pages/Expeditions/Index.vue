@@ -90,7 +90,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-    <Head title="Manajemen Ekspedisi (Agregator)" />
+    <Head title="Manajemen Ekspedisi" />
 
     <AdminLayout title="Manajemen Ekspedisi">
         <div class="p-4 sm:p-6 max-w-7xl mx-auto space-y-6">
@@ -102,7 +102,7 @@ onUnmounted(() => {
                         Daftar Ekspedisi Mitra
                     </h1>
                     <p class="text-sm text-gray-500 mt-1">
-                        Kelola seluruh ekspedisi yang terdaftar dalam platform Agregator Anda.
+                        Kelola seluruh ekspedisi mitra yang terdaftar di sistem Anda.
                     </p>
                 </div>
                 <button

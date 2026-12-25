@@ -205,8 +205,8 @@ export function useDriverPartnershipSync() {
                         message: nextKyc === 'VERIFIED'
                             ? 'Selamat! Akun supir Anda telah diverifikasi oleh Super Admin.'
                             : (nextKyc === 'REJECTED'
-                                ? 'Verifikasi identitas (KYC) Anda ditolak oleh Super Admin.'
-                                : 'Status verifikasi identitas Anda sedang menunggu pemeriksaan.'),
+                                ? 'Verifikasi data diri Anda ditolak oleh Super Admin.'
+                                : 'Status verifikasi data diri Anda sedang menunggu pemeriksaan.'),
                     };
                     markNotified(`kyc:${nextDriver.id}`, nextKyc);
                     latestStatusEvent.value = { ...eventPayload, _ts: Date.now() };

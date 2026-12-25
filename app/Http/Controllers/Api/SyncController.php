@@ -6,7 +6,6 @@ use App\Events\PickupCompleted;
 use App\Events\ShipmentDelivered;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\DriverOnboardingController;
-use App\Models\Driver;
 use App\Models\Koli;
 use App\Models\Manifest;
 use App\Models\Sender;
@@ -259,7 +258,7 @@ class SyncController extends Controller
                     ->with(['driver' => fn ($q) => $q->withoutGlobalScope('expedition')])
                     ->first();
                 if (! $manifest) {
-                    return response()->json(['status' => 'error', 'message' => 'Manifest tidak ditemukan'], 404);
+                    return response()->json(['status' => 'error', 'message' => 'Surat Jalan tidak ditemukan'], 404);
                 }
                 if ($manifest->driver && $manifest->driver->isBlocked()) {
                     return response()->json([

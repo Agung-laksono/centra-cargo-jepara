@@ -585,7 +585,7 @@ watch(activeTab, () => {
                         class="w-2 h-2 rounded-full shrink-0"
                         :class="connectionState === 'connected' ? 'bg-emerald-500 animate-pulse' : 'bg-gray-300'"
                     ></span>
-                    <span class="hidden md:inline">{{ connectionState === 'connected' ? 'Live' : 'Sync' }}</span>
+                    <span class="hidden md:inline">{{ connectionState === 'connected' ? 'Live' : 'Muat Ulang' }}</span>
                     <i class="ri-refresh-line text-xs" :class="{ 'animate-spin text-primary': isRefreshing }"></i>
                 </button>
                 <a
@@ -1053,7 +1053,7 @@ watch(activeTab, () => {
                                     @click="previewImageUrl = s.pod_photo_url"
                                     class="mt-1 text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md font-bold text-[10px] inline-flex items-center gap-1"
                                 >
-                                    <i class="ri-camera-fill"></i> POD
+                                    <i class="ri-camera-fill"></i> Bukti Terima
                                 </button>
                             </div>
                         </div>
@@ -1193,7 +1193,7 @@ watch(activeTab, () => {
                                                 @click="previewImageUrl = s.pod_photo_url"
                                                 class="text-emerald-700 hover:underline font-bold inline-flex items-center gap-1 whitespace-nowrap"
                                             >
-                                                <i class="ri-camera-fill"></i> POD
+                                                <i class="ri-camera-fill"></i> Bukti Terima
                                             </button>
                                         </div>
                                         <div v-if="s.received_by_name" class="text-[11px] text-emerald-700 font-medium mt-0.5">
@@ -1425,7 +1425,7 @@ watch(activeTab, () => {
                                         @click="previewImageUrl = s.pod_photo_url"
                                         class="mt-1 text-[11px] font-bold text-emerald-700 hover:underline inline-flex items-center gap-1"
                                     >
-                                        <i class="ri-camera-fill"></i> Foto Terima Barang (POD)
+                                        <i class="ri-camera-fill"></i> Foto Bukti Terima
                                     </button>
                                 </div>
                                 <button
