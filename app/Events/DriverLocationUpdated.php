@@ -2,6 +2,7 @@
 
 namespace App\Events;
 
+use App\Http\Controllers\DriverOnboardingController;
 use App\Models\Driver;
 use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\InteractsWithSockets;
@@ -18,6 +19,8 @@ class DriverLocationUpdated implements ShouldBroadcastNow
     public $driverName;
 
     public $vehicleName;
+
+    public $avatarUrl;
 
     public $lat;
 
@@ -40,6 +43,7 @@ class DriverLocationUpdated implements ShouldBroadcastNow
         $this->driverId = $driver->id;
         $this->driverName = $driver->name;
         $this->vehicleName = $driver->vehicle_name;
+        $this->avatarUrl = DriverOnboardingController::resolvePublicPhotoUrl($driver->avatar_path ?: $driver->selfie_photo_path);
         $this->lat = (float) $lat;
         $this->lng = (float) $lng;
         $this->timestamp = now()->toIso8601String();

@@ -1,0 +1,1 @@
+import{A as e,D as t,H as n,Y as r,at as i,x as a}from"./app-iTXiMo1a.js";var o={class:`text-sm text-red-600 dark:text-red-400`},s={__name:`InputError`,props:{message:{type:String}},setup(s){return(c,l)=>r((n(),e(`div`,null,[t(`p`,o,i(s.message),1)],512)),[[a,s.message]])}};export{s as t};

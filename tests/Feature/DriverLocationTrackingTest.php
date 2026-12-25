@@ -6,7 +6,10 @@ use App\Events\DriverLocationUpdated;
 use App\Models\Driver;
 use App\Models\DriverExpedition;
 use App\Models\Expedition;
+use App\Models\Koli;
 use App\Models\Manifest;
+use App\Models\Sender;
+use App\Models\Shipment;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
@@ -167,6 +170,7 @@ class DriverLocationTrackingTest extends TestCase
             'vehicle_name' => 'Fuso K 7788 SC',
             'phone_number' => '081399887766',
             'expedition_id' => $firstExpedition->id,
+            'avatar_path' => 'driver-avatars/partner-driver.jpg',
             'kyc_status' => 'VERIFIED',
             'last_lat' => -6.6001,
             'last_lng' => 110.6701,
@@ -217,6 +221,7 @@ class DriverLocationTrackingTest extends TestCase
                 ->has('drivers_location', 1)
                 ->where('drivers_location.0.id', $partnerDriver->id)
                 ->where('drivers_location.0.name', 'Supir Mitra Lintas Ekspedisi')
+                ->where('drivers_location.0.avatar_url', '/storage/driver-avatars/partner-driver.jpg')
             );
 
         // First expedition admin should not see Sexy Cargo's active manifest driver if no active manifest at firstExpedition
@@ -232,5 +237,118 @@ class DriverLocationTrackingTest extends TestCase
                 ->component('LokasiSupir')
                 ->has('drivers_location', 0)
             );
+    }
+
+    public function test_admin_can_fetch_active_in_transit_manifests_with_shipments_for_driver_on_lokasi_supir(): void
+    {
+        $sexyCargo = Expedition::create([
+            'name' => 'Sexy Cargo',
+            'domain_slug' => 'sexy-cargo-manifest-detail',
+            'partnership_token' => 'EXP-SCMD01',
+            'is_active' => true,
+        ]);
+
+        $otherExpedition = Expedition::create([
+            'name' => 'Ekspedisi Lain',
+            'domain_slug' => 'other-manifest-detail',
+            'partnership_token' => 'EXP-OTMD01',
+            'is_active' => true,
+        ]);
+
+        $sexyAdmin = User::factory()->create([
+            'role' => 'ADMIN',
+            'expedition_id' => $sexyCargo->id,
+        ]);
+
+        $driverUser = User::factory()->create([
+            'role' => 'DRIVER_LINTAS',
+            'expedition_id' => $sexyCargo->id,
+        ]);
+
+        $driver = Driver::create([
+            'name' => 'Fian munazar',
+            'vehicle_name' => 'Canter K 1234 SC',
+            'phone_number' => '081355667788',
+            'expedition_id' => $sexyCargo->id,
+            'user_id' => $driverUser->id,
+            'kyc_status' => 'VERIFIED',
+        ]);
+
+        $sender = Sender::create([
+            'expedition_id' => $sexyCargo->id,
+            'business_name' => 'Mebel Jaya Jepara',
+            'owner_name' => 'Pak Jaya',
+            'phone' => '081122334455',
+            'address' => 'Jl. Pemuda No. 10',
+        ]);
+
+        $shipment = Shipment::create([
+            'expedition_id' => $sexyCargo->id,
+            'sender_id' => $sender->id,
+            'tracking_number' => 'SC-RESI-001',
+            'recipient_name' => 'Budi Penerima',
+            'recipient_phone' => '081987654321',
+            'recipient_address' => 'Jl. Merdeka 1',
+            'destination_province' => 'Jawa Timur',
+            'destination_city' => 'Surabaya',
+            'destination_district' => 'Gubeng',
+            'payment_type' => 'COD',
+            'total_cod' => 500000,
+            'current_status' => 'Dalam Perjalanan',
+        ]);
+
+        $koli = Koli::create([
+            'shipment_id' => $shipment->id,
+            'koli_number' => 1,
+            'total_koli' => 1,
+            'barcode_id' => 'SC-KOLI-001',
+            'description' => 'Kursi Jati',
+            'physical_status' => Koli::STATUS_DALAM_PERJALANAN,
+        ]);
+
+        $activeManifest = Manifest::create([
+            'expedition_id' => $sexyCargo->id,
+            'manifest_type' => 'DELIVERY',
+            'driver_id' => $driver->id,
+            'vehicle_name' => 'Canter K 1234 SC',
+            'magic_link_token' => 'tok-active-detail',
+            'status' => 'IN_TRANSIT',
+        ]);
+        $activeManifest->kolis()->attach($koli->id);
+
+        // PREPARING and COMPLETED manifests, plus IN_TRANSIT belonging to another expedition, must not leak
+        Manifest::create([
+            'expedition_id' => $sexyCargo->id,
+            'manifest_type' => 'DELIVERY',
+            'driver_id' => $driver->id,
+            'magic_link_token' => 'tok-preparing-detail',
+            'status' => 'PREPARING',
+        ]);
+        Manifest::create([
+            'expedition_id' => $otherExpedition->id,
+            'manifest_type' => 'DELIVERY',
+            'driver_id' => $driver->id,
+            'magic_link_token' => 'tok-other-exp-detail',
+            'status' => 'IN_TRANSIT',
+        ]);
+
+        $this->actingAs($sexyAdmin)
+            ->getJson("/api/lokasi-supir/drivers/{$driver->id}/manifests")
+            ->assertOk()
+            ->assertJsonPath('status', 'success')
+            ->assertJsonCount(1, 'manifests')
+            ->assertJsonPath('manifests.0.id', $activeManifest->id)
+            ->assertJsonPath('manifests.0.manifest_type', 'DELIVERY')
+            ->assertJsonPath('manifests.0.total_shipments', 1)
+            ->assertJsonPath('manifests.0.total_kolis', 1)
+            ->assertJsonPath('manifests.0.total_cod', 500000)
+            ->assertJsonPath('manifests.0.shipments.0.tracking_number', 'SC-RESI-001')
+            ->assertJsonPath('manifests.0.shipments.0.party_name', 'Budi Penerima')
+            ->assertJsonPath('manifests.0.shipments.0.destination', 'Surabaya');
+
+        // Driver role cannot access admin manifest lookup endpoint
+        $this->actingAs($driverUser)
+            ->getJson("/api/lokasi-supir/drivers/{$driver->id}/manifests")
+            ->assertForbidden();
     }
 }

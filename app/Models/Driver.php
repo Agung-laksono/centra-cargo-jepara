@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Http\Controllers\DriverOnboardingController;
 use App\Traits\BelongsToExpedition;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
@@ -120,10 +121,103 @@ class Driver extends Model
         }
 
         return $query
+            ->withCount([
+                'manifests as active_manifests_count' => function ($q) use ($user) {
+                    $q->withoutGlobalScope('expedition')
+                        ->where('status', 'IN_TRANSIT');
+
+                    if ($user->expedition_id !== null) {
+                        $q->where('expedition_id', $user->expedition_id);
+                    }
+                },
+            ])
             ->orderByRaw('last_location_update IS NULL ASC')
             ->orderByDesc('last_location_update')
             ->orderBy('name')
+            ->get()
+            ->each(function (self $driver): void {
+                $driver->setAttribute(
+                    'avatar_url',
+                    DriverOnboardingController::resolvePublicPhotoUrl($driver->avatar_path ?: $driver->selfie_photo_path)
+                );
+            });
+    }
+
+    /**
+     * Ambil detail manifes aktif (IN_TRANSIT) milik supir sesuai cakupan ekspedisi admin.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public static function activeManifestDetailsFor(?User $user, int $driverId): array
+    {
+        if (! $user) {
+            return [];
+        }
+
+        $manifests = Manifest::withoutGlobalScope('expedition')
+            ->with([
+                'expedition',
+                'originWarehouse',
+                'destinationWarehouse',
+                'kolis' => fn ($q) => $q->withoutGlobalScope('expedition')->with([
+                    'shipment' => fn ($sq) => $sq->withoutGlobalScope('expedition')->with('sender'),
+                ]),
+            ])
+            ->where('driver_id', $driverId)
+            ->where('status', 'IN_TRANSIT')
+            ->when($user->expedition_id !== null, fn ($q) => $q->where('expedition_id', $user->expedition_id))
+            ->orderByDesc('id')
             ->get();
+
+        return $manifests->map(function (Manifest $manifest): array {
+            $shipments = $manifest->kolis
+                ->filter(fn ($koli) => $koli->shipment !== null)
+                ->groupBy('shipment_id')
+                ->map(function ($kolis) use ($manifest): array {
+                    $shipment = $kolis->first()->shipment;
+                    $cityName = is_array($shipment->destination_city)
+                        ? ($shipment->destination_city['name'] ?? '-')
+                        : ($shipment->destination_city ?: '-');
+
+                    $partyName = $manifest->manifest_type === 'PICKUP'
+                        ? ($shipment->sender?->business_name ?? $shipment->sender?->owner_name ?? 'Pengirim')
+                        : ($shipment->recipient_name ?: 'Penerima');
+
+                    return [
+                        'id' => $shipment->id,
+                        'tracking_number' => $shipment->tracking_number,
+                        'party_name' => $partyName,
+                        'destination' => $cityName,
+                        'koli_count' => $kolis->count(),
+                        'status' => $shipment->current_status ?: 'Dalam Perjalanan',
+                        'payment_type' => $shipment->payment_type,
+                        'payment_status' => $shipment->payment_status,
+                        'total_cod' => (float) ($shipment->total_cod ?? 0),
+                    ];
+                })
+                ->values()
+                ->all();
+
+            return [
+                'id' => $manifest->id,
+                'manifest_type' => $manifest->manifest_type,
+                'manifest_type_label' => $manifest->manifest_type === 'PICKUP' ? 'Penjemputan' : 'Pengantaran',
+                'status' => $manifest->status,
+                'expedition_name' => $manifest->expedition?->name ?? 'Ekspedisi',
+                'vehicle_name' => $manifest->vehicle_name ?: '-',
+                'origin_name' => $manifest->originWarehouse?->name,
+                'destination_name' => $manifest->destinationWarehouse?->name,
+                'total_kolis' => $manifest->kolis->count(),
+                'total_shipments' => count($shipments),
+                'total_cod' => (float) collect($shipments)
+                    ->where('payment_type', 'COD')
+                    ->sum('total_cod'),
+                'created_at' => $manifest->created_at?->format('d/m/Y H:i'),
+                'updated_at' => $manifest->updated_at?->format('d/m/Y H:i'),
+                'print_url' => route('manifest.print', $manifest->id),
+                'shipments' => $shipments,
+            ];
+        })->values()->all();
     }
 
     public function partnerExpeditions()

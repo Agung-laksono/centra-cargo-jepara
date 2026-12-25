@@ -6,6 +6,7 @@ import axios from 'axios';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { useEcho } from '@/Composables/useEcho';
+import DriverActiveManifestModal from '@/Components/DriverActiveManifestModal.vue';
 
 import iconRetinaUrl from 'leaflet/dist/images/marker-icon-2x.png';
 import iconUrl from 'leaflet/dist/images/marker-icon.png';
@@ -45,6 +46,73 @@ const lastRefresh = ref(new Date());
 const selectedDriverId = ref(null);
 const currentZoomIndex = ref(0);
 const zoomCycle = [7, 9, 12, 15, 18, 15, 12, 9, 7]; // Maju bertahap lalu mundur bertahap
+const failedAvatarIds = ref({});
+
+const resolveDriverAvatarUrl = (driver) => {
+    if (!driver) return null;
+    if (failedAvatarIds.value[driver.id]) return null;
+
+    const raw = driver.avatar_url || driver.avatar_path || driver.selfie_photo_path;
+    if (!raw) return null;
+    const clean = String(raw).trim();
+    if (!clean) return null;
+    if (clean.startsWith('http://') || clean.startsWith('https://') || clean.startsWith('/storage/')) {
+        return clean;
+    }
+    return `/storage/${clean.replace(/^\/+/, '')}`;
+};
+
+const markAvatarFailed = (driverId) => {
+    failedAvatarIds.value = { ...failedAvatarIds.value, [driverId]: true };
+};
+
+const isManifestModalOpen = ref(false);
+const manifestModalDriver = ref(null);
+const manifestModalItems = ref([]);
+const isLoadingManifestModal = ref(false);
+const manifestModalError = ref('');
+
+const openDriverManifestModal = async (driver) => {
+    if (!driver?.id) return;
+    manifestModalDriver.value = driver;
+    manifestModalItems.value = [];
+    manifestModalError.value = '';
+    isManifestModalOpen.value = true;
+    isLoadingManifestModal.value = true;
+
+    try {
+        const res = await axios.get(`/api/lokasi-supir/drivers/${driver.id}/manifests`);
+        manifestModalItems.value = Array.isArray(res.data?.manifests) ? res.data.manifests : [];
+    } catch (error) {
+        manifestModalError.value = error?.response?.data?.message || 'Gagal memuat informasi manifes supir.';
+    } finally {
+        isLoadingManifestModal.value = false;
+    }
+};
+
+const closeDriverManifestModal = () => {
+    isManifestModalOpen.value = false;
+};
+
+const handleMapContainerClick = (event) => {
+    const button = event.target?.closest?.('[data-manifest-driver-id]');
+    if (!button) return;
+
+    const driverId = Number(button.getAttribute('data-manifest-driver-id'));
+    const driver = driversList.value.find((item) => Number(item.id) === driverId);
+    if (driver) {
+        openDriverManifestModal(driver);
+    }
+};
+
+const escapeHtml = (value) => {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+};
 
 const handleDriverClick = (driverId, lat, lng) => {
     if (!mapInstance || !lat || !lng) return;
@@ -150,7 +218,20 @@ const renderMarkers = (forceFitBounds = false) => {
         const time = driver.last_location_update
             ? new Date(driver.last_location_update).toLocaleString('id-ID')
             : 'Belum update';
-        marker.bindPopup(`<b>${driver.name}</b><br>${driver.vehicle_name}<br><span style="font-size:11px;color:#6b7280">Update: ${time}</span>`);
+        const manifestCount = Number(driver.active_manifests_count || 0);
+        const manifestBtnLabel = manifestCount > 1 ? `Lihat ${manifestCount} Manifes` : 'Lihat Manifes';
+        marker.bindPopup(`
+            <div style="min-width: 170px;">
+                <b style="font-size:13px;color:#111827;">${escapeHtml(driver.name)}</b><br>
+                <span style="font-size:12px;color:#4b5563;">${escapeHtml(driver.vehicle_name || '-')}</span><br>
+                <span style="font-size:11px;color:#6b7280;">Update: ${escapeHtml(time)}</span>
+                <div style="margin-top:8px;">
+                    <button type="button" data-manifest-driver-id="${Number(driver.id)}" style="width:100%;padding:6px 10px;border-radius:8px;border:none;background:#111827;color:#ffffff;font-size:11px;font-weight:700;cursor:pointer;">
+                        📋 ${escapeHtml(manifestBtnLabel)}
+                    </button>
+                </div>
+            </div>
+        `);
         
         if (isSelected) {
             // Beri jeda sedikit agar map selesai animasi pan sebelum open popup
@@ -191,6 +272,11 @@ onMounted(async () => {
 
         streetLayer.addTo(mapInstance);
         renderMarkers(false);
+
+        const mapEl = document.getElementById('driverMap');
+        if (mapEl) {
+            mapEl.addEventListener('click', handleMapContainerClick);
+        }
     }
 
     // Subscribe ke WebSocket Echo untuk live GPS tracking
@@ -203,11 +289,15 @@ onMounted(async () => {
                 found.last_lat = event.lat;
                 found.last_lng = event.lng;
                 found.last_location_update = event.timestamp;
+                if (event.avatarUrl) {
+                    found.avatar_url = event.avatarUrl;
+                }
             } else {
                 driversList.value.push({
                     id: event.driverId,
                     name: event.driverName,
                     vehicle_name: event.vehicleName,
+                    avatar_url: event.avatarUrl || null,
                     last_lat: event.lat,
                     last_lng: event.lng,
                     last_location_update: event.timestamp,
@@ -228,6 +318,10 @@ onMounted(async () => {
 
 onUnmounted(() => {
     if (locationInterval) clearInterval(locationInterval);
+    const mapEl = document.getElementById('driverMap');
+    if (mapEl) {
+        mapEl.removeEventListener('click', handleMapContainerClick);
+    }
     if (driverLocationsChannel) {
         try {
             getEcho()?.leave(driverLocationsChannelName);
@@ -354,11 +448,22 @@ onUnmounted(() => {
                             @click="handleDriverClick(driver.id, driver.last_lat, driver.last_lng)"
                         >
                             <div class="flex items-center gap-3">
-                                <div class="w-10 h-10 rounded-full flex items-center justify-center shrink-0 text-lg transition-colors"
-                                     :class="selectedDriverId === driver.id ? 'bg-blue-600 text-white shadow-lg' : 'bg-primary/10 text-primary'">
+                                <img
+                                    v-if="resolveDriverAvatarUrl(driver)"
+                                    :src="resolveDriverAvatarUrl(driver)"
+                                    :alt="driver.name"
+                                    @error="markAvatarFailed(driver.id)"
+                                    class="w-10 h-10 rounded-full object-cover shrink-0 transition-all border-2 bg-gray-100"
+                                    :class="selectedDriverId === driver.id ? 'border-blue-600 shadow-lg ring-2 ring-blue-200' : 'border-white shadow-sm'"
+                                />
+                                <div
+                                    v-else
+                                    class="w-10 h-10 rounded-full flex items-center justify-center shrink-0 text-lg transition-colors"
+                                    :class="selectedDriverId === driver.id ? 'bg-blue-600 text-white shadow-lg' : 'bg-primary/10 text-primary'"
+                                >
                                     <i class="ri-steering-2-fill"></i>
                                 </div>
-                                <div class="min-w-0">
+                                <div class="min-w-0 flex-1">
                                     <p class="font-bold text-gray-800 text-sm truncate">{{ driver.name }}</p>
                                     <p class="text-xs text-gray-500 font-medium truncate">{{ driver.vehicle_name }}</p>
                                     <div class="flex items-center gap-1 mt-1">
@@ -370,6 +475,14 @@ onUnmounted(() => {
                                     <p v-if="driver.last_location_update" class="text-[10px] text-gray-400 mt-0.5">
                                         {{ new Date(driver.last_location_update).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) }}
                                     </p>
+                                    <button
+                                        type="button"
+                                        @click.stop="openDriverManifestModal(driver)"
+                                        class="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white hover:bg-gray-900 text-gray-700 hover:text-white border border-gray-200 hover:border-gray-900 text-[11px] font-bold transition shadow-sm active:scale-95"
+                                    >
+                                        <i class="ri-file-list-3-line text-xs"></i>
+                                        <span>{{ Number(driver.active_manifests_count || 0) > 1 ? `Lihat ${driver.active_manifests_count} Manifes` : 'Lihat Manifes' }}</span>
+                                    </button>
                                 </div>
                             </div>
                         </div>
@@ -382,5 +495,16 @@ onUnmounted(() => {
                 </div>
             </div>
         </div>
+
+        <DriverActiveManifestModal
+            :show="isManifestModalOpen"
+            :driver="manifestModalDriver"
+            :avatar-url="resolveDriverAvatarUrl(manifestModalDriver)"
+            :manifests="manifestModalItems"
+            :loading="isLoadingManifestModal"
+            :error="manifestModalError"
+            @close="closeDriverManifestModal"
+            @retry="openDriverManifestModal(manifestModalDriver)"
+        />
     </AdminLayout>
 </template>

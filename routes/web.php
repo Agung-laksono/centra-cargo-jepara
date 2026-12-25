@@ -760,6 +760,18 @@ Route::get('/lokasi-supir', function (Request $request) {
     ]);
 })->middleware(['auth', 'verified'])->name('lokasi-supir');
 
+Route::get('/api/lokasi-supir/drivers/{driverId}/manifests', function (Request $request, int $driverId) {
+    $user = $request->user();
+    if (! $user || in_array($user->role, ['DRIVER_PICKUP', 'DRIVER_LINTAS'], true)) {
+        return response()->json(['status' => 'error', 'message' => 'Akses ditolak.'], 403);
+    }
+
+    return response()->json([
+        'status' => 'success',
+        'manifests' => Driver::activeManifestDetailsFor($user, $driverId),
+    ]);
+})->middleware(['auth', 'verified'])->name('lokasi-supir.driver-manifests');
+
 Route::get('/shipments/{trackingNumber}/print', [ShipmentController::class, 'print'])->name('shipments.print');
 
 Route::middleware(['auth', 'verified'])->group(function () {
